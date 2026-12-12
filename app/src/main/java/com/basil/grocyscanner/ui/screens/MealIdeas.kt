@@ -14,6 +14,10 @@ import androidx.activity.compose.BackHandler
 import com.basil.grocyscanner.ui.theme.SheetPurple
 import com.basil.grocyscanner.ui.theme.SheetScrim
 import com.basil.grocyscanner.ui.components.ForwardScannerKeys
+import com.basil.grocyscanner.ui.components.SaladToss
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -217,11 +221,15 @@ fun MealIdeasSheet(
         scrimColor = SheetScrim,
     ) {
         ForwardScannerKeys()
-        // The question is only as tall as it needs; once asked, the ideas get the whole sheet
+        // The question is only as tall as it needs, and the wait keeps that size; the ideas get the whole sheet
+        val ideasShown = !state.asking && !state.isLoading && state.error == null
+        // The question's height, for the wait to keep
+        var formHeight by remember { mutableIntStateOf(0) }
+        val density = LocalDensity.current
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (state.asking) Modifier.padding(bottom = 16.dp) else Modifier.fillMaxHeight())
+                .then(if (ideasShown) Modifier.fillMaxHeight() else Modifier.padding(bottom = 16.dp))
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 8.dp),
         ) {
@@ -254,20 +262,26 @@ fun MealIdeasSheet(
             Spacer(modifier = Modifier.height(12.dp))
 
             Column(modifier = Modifier.padding(end = 12.dp).weight(1f, fill = false)) { when {
-                state.asking -> MealRequestForm(
-                    initial = state.request,
-                    sections = sections,
-                    onSubmit = onSuggest,
-                )
+                state.asking -> Box(Modifier.onSizeChanged { formHeight = it.height }) {
+                    MealRequestForm(
+                        initial = state.request,
+                        sections = sections,
+                        onSubmit = onSuggest,
+                    )
+                }
                 state.isLoading -> Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 220.dp),
+                        .then(
+                            if (formHeight > 0) Modifier.height(with(density) { formHeight.toDp() })
+                            else Modifier.heightIn(min = 320.dp)
+                        )
+                        .testTag("meal_ideas_loading"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    CircularProgressIndicator()
-                    Spacer(modifier = Modifier.height(16.dp))
+                    SaladToss(cutout = SheetPurple)
+                    Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         "Looking through your stock…",
                         style = MaterialTheme.typography.bodyMedium,
