@@ -2,11 +2,6 @@ package com.basil.grocyscanner.ui.screens
 
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.IconButton
-import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
@@ -193,14 +188,10 @@ internal fun goodUntil(due: LocalDate, today: LocalDate): String = when (due) {
     else -> "Good until " + due.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
 }
 
-/**
- * Gemini's ideas, each with what it uses and a day to put it on. A card floating at the
- * bottom of the Plan tab, above the tab bar, over the dimmed plan: a tap outside it,
- * Back or its X closes it. Put it in a Box filling the tab's area.
- */
+/** Gemini's ideas, each with what it uses and a day to put it on, in a sheet up to Basil's header. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BoxScope.MealIdeasSheet(
+fun MealIdeasSheet(
     state: MealIdeasUiState,
     days: List<LocalDate>,
     today: LocalDate,
@@ -215,37 +206,23 @@ fun BoxScope.MealIdeasSheet(
     onAsk: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BackHandler(onBack = onDismiss)
-    // The plan behind it dims, and a tap there closes the card
-    Box(
+    // A sheet up to Basil's header, like Edit product: a swipe down, a tap above it or Back closes it
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier
-            .matchParentSize()
-            .background(SheetScrim)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            ),
-    )
-    Surface(
-        color = SheetPurple,
-        shape = RoundedCornerShape(28.dp),
-        shadowElevation = 8.dp,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(12.dp)
-            .widthIn(max = 720.dp)
-            .fillMaxWidth()
-            .fillMaxHeight(0.86f)
-            .wrapContentHeight(Alignment.Bottom)
-            // Scrolling to the end of the ideas stops here, not at the plan's pull to refresh
-            .nestedScroll(ConsumeLeftoverScroll)
+            .sheetBelowHeader()
             .testTag("meal_ideas_card"),
+        containerColor = SheetPurple,
+        scrimColor = SheetScrim,
     ) {
+        ForwardScannerKeys()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 16.dp),
+                .fillMaxHeight()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -271,9 +248,6 @@ fun BoxScope.MealIdeasSheet(
                             Text(if (state.error != null) "Try again" else "New ideas")
                         }
                     }
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.testTag("meal_ideas_close")) {
-                    Icon(Icons.Default.Close, contentDescription = "Close meal ideas")
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -335,12 +309,6 @@ fun BoxScope.MealIdeasSheet(
             } }
         }
     }
-}
-
-/** Takes whatever scroll a list inside the card didn't use, so it goes no further up. */
-private val ConsumeLeftoverScroll = object : NestedScrollConnection {
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = available
-    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
 }
 
 /**
