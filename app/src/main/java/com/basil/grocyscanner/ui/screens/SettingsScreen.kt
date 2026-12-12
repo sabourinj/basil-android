@@ -1,5 +1,12 @@
 package com.basil.grocyscanner.ui.screens
 
+import android.content.Context
+import android.os.VibrationEffect
+import android.os.VibratorManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import com.basil.grocyscanner.ui.ScanSounds
+import com.basil.grocyscanner.viewmodel.ScanSound
 import com.basil.grocyscanner.ui.components.ChoiceChips
 import com.basil.grocyscanner.ui.components.ChoiceChip
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
@@ -162,6 +169,14 @@ fun SettingsScreen(
     var showLicenses by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     var confirmForgetGemini by remember { mutableStateOf(false) }
+    // Turning Sounds or Vibration on gives a sample of it, so you know it works
+    val context = LocalContext.current
+    val sounds = remember { ScanSounds(context.applicationContext) }
+    DisposableEffect(sounds) { onDispose { sounds.release() } }
+    val vibrator = remember {
+        (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)
+            ?.defaultVibrator?.takeIf { it.hasVibrator() }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -247,14 +262,20 @@ fun SettingsScreen(
                         icon = Icons.AutoMirrored.Filled.VolumeUp,
                         title = "Sounds",
                         checked = device.isSoundEnabled,
-                        onCheckedChange = device.onToggleSound,
+                        onCheckedChange = { on ->
+                            device.onToggleSound(on)
+                            if (on) sounds.play(ScanSound.PRINTED)
+                        },
                     )
                     RowDivider()
                     SwitchRow(
                         icon = Icons.Default.Vibration,
                         title = "Vibration",
                         checked = device.isVibrationEnabled,
-                        onCheckedChange = device.onToggleVibration,
+                        onCheckedChange = { on ->
+                            device.onToggleVibration(on)
+                            if (on) vibrator?.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE))
+                        },
                     )
                     device.isVolumeScanEnabled?.let { enabled ->
                         RowDivider()
