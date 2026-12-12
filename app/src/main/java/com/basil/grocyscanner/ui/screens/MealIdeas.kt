@@ -188,7 +188,7 @@ internal fun goodUntil(due: LocalDate, today: LocalDate): String = when (due) {
     else -> "Good until " + due.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
 }
 
-/** Gemini's ideas, each with what it uses and a day to put it on, in a sheet up to Basil's header. */
+/** What to ask Gemini, then its ideas, each with what it uses and a day to put it on, in a sheet up to Basil's header. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MealIdeasSheet(
@@ -217,10 +217,11 @@ fun MealIdeasSheet(
         scrimColor = SheetScrim,
     ) {
         ForwardScannerKeys()
+        // The question is only as tall as it needs; once asked, the ideas get the whole sheet
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight()
+                .then(if (state.asking) Modifier.padding(bottom = 16.dp) else Modifier.fillMaxHeight())
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 8.dp),
         ) {
@@ -252,7 +253,6 @@ fun MealIdeasSheet(
             }
             Spacer(modifier = Modifier.height(12.dp))
 
-            // The 8dp the X sits in on the right, given back to the content below it
             Column(modifier = Modifier.padding(end = 12.dp).weight(1f, fill = false)) { when {
                 state.asking -> MealRequestForm(
                     initial = state.request,
