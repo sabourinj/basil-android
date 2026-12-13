@@ -18,7 +18,7 @@ import com.basil.grocyscanner.data.optDouble
 import com.basil.grocyscanner.data.optInt
 import com.basil.grocyscanner.data.optString
 import kotlinx.serialization.json.JsonObject
-import retrofit2.HttpException
+import com.basil.grocyscanner.data.remote.GrocyHttpException
 import java.io.IOException
 
 // Fills in what a shopping-mode purchase skipped so the scan never waited on
@@ -62,9 +62,9 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
             Result.success()
         } catch (e: IOException) {
             retryOrGiveUp(e)
-        } catch (e: HttpException) {
-            if (e.code() >= 500) retryOrGiveUp(e) else {
-                Log.e(TAG, "Enrichment refused by Grocy: HTTP ${e.code()}")
+        } catch (e: GrocyHttpException) {
+            if (e.code >= 500) retryOrGiveUp(e) else {
+                Log.e(TAG, "Enrichment refused by Grocy: HTTP ${e.code}")
                 Result.failure()
             }
         } catch (e: Exception) {

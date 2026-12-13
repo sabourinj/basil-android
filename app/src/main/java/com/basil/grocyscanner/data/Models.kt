@@ -60,6 +60,7 @@ data class ProductGroupUserfields(
     val expiration_strategy: String? = null
 )
 
+@kotlinx.serialization.Serializable
 data class UserfieldCreateRequest(
     val name: String = "expiration_strategy",
     val caption: String = "Expiration Strategy",

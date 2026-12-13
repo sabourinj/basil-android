@@ -2,7 +2,9 @@ package com.basil.grocyscanner
 
 import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.data.UserfieldCreateRequest
-import com.basil.grocyscanner.data.remote.GrocyClientFactory
+import com.basil.grocyscanner.data.remote.GrocyHttpException
+import com.basil.grocyscanner.data.remote.GrocyJson
+import com.basil.grocyscanner.data.remote.toFields
 import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
 import com.basil.grocyscanner.data.remote.GrocyStockAddRequest
 import com.basil.grocyscanner.data.remote.GrocyStockConsumeRequest
@@ -19,10 +21,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import retrofit2.HttpException
 
 // The Scan screen's calls on the shared Grocy client, checked at the HTTP level
-// against what the old Retrofit + Gson client sent and accepted. Replies use the
+// against what the old Retrofit + Gson client sent and accepted, through the real
+// OkHttp engine. Replies use the
 // old-Grocy habit of numbers as strings.
 class GrocyScanApiTest {
 
@@ -46,7 +48,7 @@ class GrocyScanApiTest {
 
     private fun taken(): RecordedRequest = server.takeRequest()
 
-    private fun json(text: String): Map<*, *> = GrocyClientFactory.moshi.adapter(Map::class.java).fromJson(text)!!
+    private fun json(text: String): Map<*, *> = GrocyJson.parseToJsonElement(text).toFields()!!
 
     @Test
     fun `product by barcode, with the scanner's fields`() = runBlocking {
@@ -75,14 +77,14 @@ class GrocyScanApiTest {
     }
 
     @Test
-    fun `unknown barcode throws HttpException with Grocy's message`() = runBlocking {
+    fun `unknown barcode throws GrocyHttpException with Grocy's message`() = runBlocking {
         reply("""{"error_message":"No product with barcode 999 found"}""", code = 400)
         try {
             api.getProductByBarcode("999")
-            fail("expected HttpException")
-        } catch (e: HttpException) {
-            assertEquals(400, e.code())
-            assertTrue(e.response()!!.errorBody()!!.string().contains("No product"))
+            fail("expected GrocyHttpException")
+        } catch (e: GrocyHttpException) {
+            assertEquals(400, e.code)
+            assertTrue(e.body.contains("No product"))
         }
     }
 
@@ -130,9 +132,9 @@ class GrocyScanApiTest {
         reply("""{"error_message":"This transaction was already undone"}""", code = 400)
         try {
             api.undoTransaction("t1")
-            fail("expected HttpException")
-        } catch (e: HttpException) {
-            assertEquals(400, e.code())
+            fail("expected GrocyHttpException")
+        } catch (e: GrocyHttpException) {
+            assertEquals(400, e.code)
         }
     }
 

@@ -1,6 +1,8 @@
 package com.basil.grocyscanner.data
 
 import com.basil.grocyscanner.data.remote.GrocyApi
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import com.basil.grocyscanner.data.remote.GrocyClientFactory
 import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
 import com.basil.grocyscanner.data.remote.GrocyCreatedObjectResponse
@@ -16,18 +18,17 @@ import com.basil.grocyscanner.data.remote.GrocyStockLogEntryDto
 import com.basil.grocyscanner.data.remote.GrocyStockOpenRequest
 import com.basil.grocyscanner.data.remote.GrocyStockProductDetailsDto
 import com.basil.grocyscanner.data.remote.GrocyStockTransferRequest
+import com.basil.grocyscanner.data.remote.GrocyHttpException
+import com.basil.grocyscanner.data.remote.GrocyJson
+import com.basil.grocyscanner.data.remote.GrocyReply
 import com.basil.grocyscanner.data.remote.GrocyUserfieldDto
-import com.squareup.moshi.Types
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.ResponseBody
-import retrofit2.HttpException
-import retrofit2.Response
+import com.basil.grocyscanner.data.remote.jsonFields
+import com.basil.grocyscanner.data.remote.toPlainValue
 
 /**
  * The Scan screen's view of Grocy, on the app's one Grocy client ([GrocyApi]).
- * It hands the scanner its own models (ProductDetails, StockEntry, ...) and, like
- * any Retrofit call, throws [HttpException] for an error status.
+ * It hands the scanner its own models (ProductDetails, StockEntry, ...) and throws
+ * [GrocyHttpException] for an error status.
  */
 class GrocyScanApi(private val api: GrocyApi) {
 
@@ -36,8 +37,7 @@ class GrocyScanApi(private val api: GrocyApi) {
     // --- products ---
 
     suspend fun getProductByBarcode(barcode: String): ProductResponse =
-        api.getProductByBarcode(barcode).orThrow().body()?.toScanModel()
-            ?: throw IllegalStateException("Grocy sent no product for $barcode")
+        api.getProductByBarcode(barcode).orThrow().decode<GrocyStockProductDetailsDto>().toScanModel()
 
     suspend fun getProductById(productId: Int): ProductResponse = api.getProductDetails(productId).toScanModel()
 
@@ -45,15 +45,14 @@ class GrocyScanApi(private val api: GrocyApi) {
 
     // Returns the new product's id
     suspend fun createProduct(productData: Map<String, Any>): Int? {
-        val raw = api.createProductRaw(jsonBody(productData)).orThrow().body()?.string()
-        return raw?.let { createdAdapter.fromJson(it)?.createdObjectId }
+        return api.createProductRaw(jsonBody(productData)).orThrow().decode<GrocyCreatedObjectResponse>().createdObjectId
     }
 
     suspend fun updateProduct(productId: Int, productData: Map<String, Any>) {
         api.updateProductRaw(productId, jsonBody(productData)).orThrow()
     }
 
-    suspend fun deleteProduct(productId: Int): Response<ResponseBody> = api.deleteProduct(productId)
+    suspend fun deleteProduct(productId: Int): GrocyReply = api.deleteProduct(productId)
 
     // Asks Grocy to look the barcode up (OpenFoodFacts) and, with add, create the product
     suspend fun externalBarcodeLookup(barcode: String, add: Boolean) {
@@ -135,14 +134,13 @@ class GrocyScanApi(private val api: GrocyApi) {
     suspend fun getUserfieldDefinitions(): List<GrocyUserfieldDto> = api.getUserfieldDefinitions(emptyList())
 
     suspend fun createUserfield(request: UserfieldCreateRequest) {
-        val json = GrocyClientFactory.moshi.adapter(UserfieldCreateRequest::class.java).toJson(request)
-        api.createUserfieldRaw(json.toRequestBody(JSON)).orThrow()
+        api.createUserfieldRaw(GrocyJson.encodeToJsonElement(request).jsonObject).orThrow()
     }
 
     // The name of the Grocy user the API key belongs to, if Grocy says
     suspend fun getCurrentUserName(): String? {
-        val raw = api.getCurrentUser().orThrow().body()?.string() ?: return null
-        val parsed = GrocyClientFactory.moshi.adapter(Any::class.java).fromJson(raw)
+        val raw = api.getCurrentUser().orThrow().text.takeIf { it.isNotBlank() } ?: return null
+        val parsed = GrocyJson.parseToJsonElement(raw).toPlainValue()
         val user = (if (parsed is List<*>) parsed.firstOrNull() else parsed) as? Map<*, *> ?: return null
         fun field(name: String) = (user[name] as? String)?.takeIf { it.isNotBlank() }
         return field("display_name") ?: field("username")
@@ -150,30 +148,12 @@ class GrocyScanApi(private val api: GrocyApi) {
 
     // --- plumbing ---
 
-    private fun bookings(response: Response<ResponseBody>): List<GrocyStockLogEntryDto> {
-        val raw = response.orThrow().body()?.string()
-        if (raw.isNullOrBlank()) return emptyList()
-        return bookingsAdapter.fromJson(raw).orEmpty()
+    private fun bookings(reply: GrocyReply): List<GrocyStockLogEntryDto> {
+        if (reply.orThrow().text.isBlank()) return emptyList()
+        return reply.decode()
     }
 
-    private fun jsonBody(fields: Map<String, Any?>) = GrocyClientFactory.mapToJsonRequestBody(fields, serializeNulls = false)
-
-    private companion object {
-        val JSON = "application/json".toMediaType()
-
-        val bookingsAdapter by lazy {
-            GrocyClientFactory.moshi.adapter<List<GrocyStockLogEntryDto>>(
-                Types.newParameterizedType(List::class.java, GrocyStockLogEntryDto::class.java)
-            )
-        }
-        val createdAdapter by lazy { GrocyClientFactory.moshi.adapter(GrocyCreatedObjectResponse::class.java) }
-    }
-}
-
-// An error status throws, as a Retrofit call with a plain return type does
-fun <T> Response<T>.orThrow(): Response<T> {
-    if (!isSuccessful) throw HttpException(this)
-    return this
+    private fun jsonBody(fields: Map<String, Any?>) = jsonFields(fields, keepNulls = false)
 }
 
 // --- Grocy's replies as the scanner's models ---

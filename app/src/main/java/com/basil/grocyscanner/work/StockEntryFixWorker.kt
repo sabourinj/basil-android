@@ -6,7 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.data.SecurePrefs
-import retrofit2.HttpException
+import com.basil.grocyscanner.data.remote.GrocyHttpException
 import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -57,9 +57,9 @@ class StockEntryFixWorker(context: Context, params: WorkerParameters) : Coroutin
             Result.success()
         } catch (e: IOException) {
             retryOrGiveUp(e)
-        } catch (e: HttpException) {
-            if (e.code() >= 500) retryOrGiveUp(e) else {
-                Log.e(TAG, "Stock entry fix refused: HTTP ${e.code()}")
+        } catch (e: GrocyHttpException) {
+            if (e.code >= 500) retryOrGiveUp(e) else {
+                Log.e(TAG, "Stock entry fix refused: HTTP ${e.code}")
                 Result.failure()
             }
         }

@@ -73,7 +73,6 @@ dependencies {
     implementation(libs.androidx.compose.material3)
 
     // ADDED
-    implementation(libs.retrofit)
     implementation(libs.androidx.security.crypto)
     implementation(libs.coil.compose)
     implementation(libs.ktor.client.core)
@@ -87,9 +86,6 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.aboutlibraries.core)
 
-    // Stock, Plan, Shop and alert screens: Grocy over Retrofit and Moshi
-    implementation(libs.retrofit.moshi)
-    implementation(libs.moshi.kotlin)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 

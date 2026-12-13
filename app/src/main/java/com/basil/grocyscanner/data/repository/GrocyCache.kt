@@ -1,7 +1,7 @@
 package com.basil.grocyscanner.data.repository
 
 import android.util.Log
-import com.basil.grocyscanner.data.remote.GrocyClientFactory
+import com.basil.grocyscanner.data.remote.GrocyJson
 import com.basil.grocyscanner.data.remote.GrocyLocationDto
 import com.basil.grocyscanner.data.remote.GrocyLocationStockEntryDto
 import com.basil.grocyscanner.data.remote.GrocyMealPlanEntryDto
@@ -15,9 +15,11 @@ import com.basil.grocyscanner.data.remote.GrocyRecipeFulfillmentDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingListDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingListItemDto
 import com.basil.grocyscanner.data.remote.GrocyStockEntryDto
+import kotlinx.serialization.Serializable
 import java.io.File
 
 /** Grocy's replies behind Stock and Shop, as last fetched from [serverUrl]. */
+@Serializable
 data class InventoryCacheBundle(
     val serverUrl: String,
     val stock: List<GrocyStockEntryDto>,
@@ -32,6 +34,7 @@ data class InventoryCacheBundle(
 )
 
 /** Grocy's replies behind one week of the Plan tab, starting [start] (yyyy-MM-dd). */
+@Serializable
 data class MealPlanCacheBundle(
     val serverUrl: String,
     val start: String,
@@ -52,20 +55,17 @@ data class MealPlanCacheBundle(
  */
 class GrocyCache(private val dir: File?) {
 
-    private val inventoryAdapter by lazy { GrocyClientFactory.moshi.adapter(InventoryCacheBundle::class.java) }
-    private val mealPlanAdapter by lazy { GrocyClientFactory.moshi.adapter(MealPlanCacheBundle::class.java) }
-
     fun readInventory(serverUrl: String): InventoryCacheBundle? =
-        read(INVENTORY_FILE) { inventoryAdapter.fromJson(it) }?.takeIf { it.serverUrl == serverUrl }
+        read(INVENTORY_FILE) { GrocyJson.decodeFromString<InventoryCacheBundle>(it) }?.takeIf { it.serverUrl == serverUrl }
 
     fun writeInventory(bundle: InventoryCacheBundle) =
-        write(INVENTORY_FILE) { inventoryAdapter.toJson(bundle) }
+        write(INVENTORY_FILE) { GrocyJson.encodeToString(bundle) }
 
     fun readMealPlan(serverUrl: String, start: String): MealPlanCacheBundle? =
-        read(mealPlanFile(start)) { mealPlanAdapter.fromJson(it) }?.takeIf { it.serverUrl == serverUrl }
+        read(mealPlanFile(start)) { GrocyJson.decodeFromString<MealPlanCacheBundle>(it) }?.takeIf { it.serverUrl == serverUrl }
 
     fun writeMealPlan(bundle: MealPlanCacheBundle) {
-        write(mealPlanFile(bundle.start)) { mealPlanAdapter.toJson(bundle) }
+        write(mealPlanFile(bundle.start)) { GrocyJson.encodeToString(bundle) }
         // Only the most recent weeks are worth keeping
         dir?.listFiles { f -> f.name.startsWith(MEAL_PLAN_PREFIX) }
             ?.sortedByDescending { it.lastModified() }

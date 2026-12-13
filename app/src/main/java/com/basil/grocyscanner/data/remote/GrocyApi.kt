@@ -1,796 +1,587 @@
 package com.basil.grocyscanner.data.remote
 
-import com.squareup.moshi.Json
-import com.squareup.moshi.JsonAdapter
-import com.squareup.moshi.JsonReader
-import com.squareup.moshi.JsonWriter
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.Types
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
-import java.lang.reflect.Type
-import okhttp3.Interceptor
-import okhttp3.MediaType
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.ResponseBody
-import okio.BufferedSink
-import retrofit2.Response
-import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
-import retrofit2.http.Body
-import retrofit2.http.DELETE
-import retrofit2.http.GET
-import retrofit2.http.POST
-import retrofit2.http.PUT
-import retrofit2.http.Path
-import retrofit2.http.Query
-import java.io.IOException
-import java.util.concurrent.TimeUnit
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.content.TextContent
+import io.ktor.http.encodeURLPathPart
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
+@Serializable
 data class GrocySystemInfoDto(
-    @Json(name = "grocy_version") val grocyVersion: GrocyVersionDto? = null,
+    @SerialName("grocy_version") val grocyVersion: GrocyVersionDto? = null,
 )
 
+@Serializable
 data class GrocyVersionDto(
-    @Json(name = "Version") val version: String? = null,
-    @Json(name = "ReleaseDate") val releaseDate: String? = null,
+    @SerialName("Version") val version: String? = null,
+    @SerialName("ReleaseDate") val releaseDate: String? = null,
 )
 
+@Serializable
 data class GrocyLocationDto(
-    val id: Int = 0,
+    val id: GrocyInt = 0,
     val name: String = "",
     val description: String? = null,
     // 1 for a freezer: stock put here gets the product's days-after-freezing
-    @Json(name = "is_freezer") val isFreezer: Int? = null,
+    @SerialName("is_freezer") val isFreezer: GrocyIntOrNull = null,
 )
 
+@Serializable
 data class GrocyProductGroupDto(
-    val id: Int = 0,
+    val id: GrocyInt = 0,
     val name: String = "",
     val description: String? = null,
     // Basil's expiration_strategy userfield lives here
-    val userfields: Map<String, Any?>? = null,
+    val userfields: GrocyFieldsOrNull = null,
 )
 
+@Serializable
 data class GrocyQuantityUnitDto(
-    val id: Int = 0,
+    val id: GrocyInt = 0,
     val name: String = "",
-    @Json(name = "name_plural") val namePlural: String? = null,
+    @SerialName("name_plural") val namePlural: String? = null,
 )
 
+@Serializable
 data class GrocyProductDto(
-    val id: Int = 0,
+    val id: GrocyInt = 0,
     val name: String = "",
     val description: String? = null,
-    @Json(name = "location_id") val locationId: Int? = null,
-    @Json(name = "product_group_id") val productGroupId: Int? = null,
-    @Json(name = "qu_id_stock") val quIdStock: Int? = null,
-    @Json(name = "qu_id_purchase") val quIdPurchase: Int? = null,
-    @Json(name = "qu_id_consume") val quIdConsume: Int? = null,
-    @Json(name = "qu_id_price") val quIdPrice: Int? = null,
-    @Json(name = "min_stock_amount") val minStockAmount: Double? = null,
-    @Json(name = "default_best_before_days") val defaultBestBeforeDays: Int? = null,
-    @Json(name = "default_best_before_days_after_open") val defaultBestBeforeDaysAfterOpen: Int? = null,
-    @Json(name = "default_best_before_days_after_freezing") val defaultBestBeforeDaysAfterFreezing: Int? = null,
-    @Json(name = "default_best_before_days_after_thawing") val defaultBestBeforeDaysAfterThawing: Int? = null,
-    @Json(name = "due_type") val dueType: Int? = null,
-    @Json(name = "should_not_be_frozen") val shouldNotBeFrozen: Int? = null,
-    @Json(name = "picture_file_name") val pictureFileName: String? = null,
-    @Json(name = "row_created_timestamp") val rowCreatedTimestamp: String? = null,
-    val userfields: Map<String, Any?>? = null,
-    @Json(name = "shopping_location_id") val shoppingLocationId: Int? = null,
-    @Json(name = "parent_product_id") val parentProductId: Int? = null,
-    @Json(name = "no_own_stock") val noOwnStock: Int? = null,
-    @Json(name = "qu_factor_purchase_to_stock") val quFactorPurchaseToStock: Double? = null,
-    @Json(name = "default_price") val defaultPrice: Double? = null,
-    @Json(name = "is_parent") val isParent: Int? = null,
+    @SerialName("location_id") val locationId: GrocyIntOrNull = null,
+    @SerialName("product_group_id") val productGroupId: GrocyIntOrNull = null,
+    @SerialName("qu_id_stock") val quIdStock: GrocyIntOrNull = null,
+    @SerialName("qu_id_purchase") val quIdPurchase: GrocyIntOrNull = null,
+    @SerialName("qu_id_consume") val quIdConsume: GrocyIntOrNull = null,
+    @SerialName("qu_id_price") val quIdPrice: GrocyIntOrNull = null,
+    @SerialName("min_stock_amount") val minStockAmount: GrocyDoubleOrNull = null,
+    @SerialName("default_best_before_days") val defaultBestBeforeDays: GrocyIntOrNull = null,
+    @SerialName("default_best_before_days_after_open") val defaultBestBeforeDaysAfterOpen: GrocyIntOrNull = null,
+    @SerialName("default_best_before_days_after_freezing") val defaultBestBeforeDaysAfterFreezing: GrocyIntOrNull = null,
+    @SerialName("default_best_before_days_after_thawing") val defaultBestBeforeDaysAfterThawing: GrocyIntOrNull = null,
+    @SerialName("due_type") val dueType: GrocyIntOrNull = null,
+    @SerialName("should_not_be_frozen") val shouldNotBeFrozen: GrocyIntOrNull = null,
+    @SerialName("picture_file_name") val pictureFileName: String? = null,
+    @SerialName("row_created_timestamp") val rowCreatedTimestamp: String? = null,
+    val userfields: GrocyFieldsOrNull = null,
+    @SerialName("shopping_location_id") val shoppingLocationId: GrocyIntOrNull = null,
+    @SerialName("parent_product_id") val parentProductId: GrocyIntOrNull = null,
+    @SerialName("no_own_stock") val noOwnStock: GrocyIntOrNull = null,
+    @SerialName("qu_factor_purchase_to_stock") val quFactorPurchaseToStock: GrocyDoubleOrNull = null,
+    @SerialName("default_price") val defaultPrice: GrocyDoubleOrNull = null,
+    @SerialName("is_parent") val isParent: GrocyIntOrNull = null,
 )
 
+@Serializable
 data class GrocyProductBarcodeDto(
-    val id: Int = 0,
-    @Json(name = "product_id") val productId: Int = 0,
+    val id: GrocyInt = 0,
+    @SerialName("product_id") val productId: GrocyInt = 0,
     val barcode: String = "",
-    val amount: Double? = null,
+    val amount: GrocyDoubleOrNull = null,
     val note: String? = null,
 )
 
+@Serializable
 data class GrocyStockEntryDto(
-    @Json(name = "product_id") val productId: Int = 0,
-    val amount: Double? = null,
-    @Json(name = "amount_aggregated") val amountAggregated: Double? = null,
-    @Json(name = "best_before_date") val bestBeforeDate: String? = null,
+    @SerialName("product_id") val productId: GrocyInt = 0,
+    val amount: GrocyDoubleOrNull = null,
+    @SerialName("amount_aggregated") val amountAggregated: GrocyDoubleOrNull = null,
+    @SerialName("best_before_date") val bestBeforeDate: String? = null,
     val product: GrocyProductDto? = null,
 )
 
 // One stock entry of a product: its numeric id prints its label
+@Serializable
 data class GrocyProductStockEntryDto(
-    val id: Int = 0,
-    val amount: Double? = null,
-    @Json(name = "best_before_date") val bestBeforeDate: String? = null,
-    val open: Int? = null,
-    @Json(name = "location_id") val locationId: Int? = null,
-    @Json(name = "stock_id") val stockId: String? = null,
-    @Json(name = "purchased_date") val purchasedDate: String? = null,
-    @Json(name = "opened_date") val openedDate: String? = null,
-    val price: Double? = null,
-    @Json(name = "shopping_location_id") val shoppingLocationId: Int? = null,
+    val id: GrocyInt = 0,
+    val amount: GrocyDoubleOrNull = null,
+    @SerialName("best_before_date") val bestBeforeDate: String? = null,
+    val open: GrocyIntOrNull = null,
+    @SerialName("location_id") val locationId: GrocyIntOrNull = null,
+    @SerialName("stock_id") val stockId: String? = null,
+    @SerialName("purchased_date") val purchasedDate: String? = null,
+    @SerialName("opened_date") val openedDate: String? = null,
+    val price: GrocyDoubleOrNull = null,
+    @SerialName("shopping_location_id") val shoppingLocationId: GrocyIntOrNull = null,
     val note: String? = null,
 )
 
 // One booking an add or consume made. Every booking of one call shares a
 // transaction_id; undoing it reverts them all.
+@Serializable
 data class GrocyStockLogEntryDto(
-    val id: Int = 0,
-    @Json(name = "product_id") val productId: Int = 0,
-    val amount: Double = 0.0,
-    @Json(name = "best_before_date") val bestBeforeDate: String? = null,
-    @Json(name = "stock_id") val stockId: String? = null,
-    @Json(name = "transaction_id") val transactionId: String? = null,
+    val id: GrocyInt = 0,
+    @SerialName("product_id") val productId: GrocyInt = 0,
+    val amount: GrocyDouble = 0.0,
+    @SerialName("best_before_date") val bestBeforeDate: String? = null,
+    @SerialName("stock_id") val stockId: String? = null,
+    @SerialName("transaction_id") val transactionId: String? = null,
     // Where the booking happened (which location a consume came from)
-    @Json(name = "location_id") val locationId: Int? = null,
+    @SerialName("location_id") val locationId: GrocyIntOrNull = null,
 )
 
+@Serializable
 data class GrocyLocationStockEntryDto(
-    val id: Int = 0,
-    @Json(name = "product_id") val productId: Int = 0,
-    val amount: Double? = null,
-    @Json(name = "location_id") val locationId: Int? = null,
-    @Json(name = "stock_id") val stockId: String? = null,
-    @Json(name = "best_before_date") val bestBeforeDate: String? = null,
-    @Json(name = "purchased_date") val purchasedDate: String? = null,
+    val id: GrocyInt = 0,
+    @SerialName("product_id") val productId: GrocyInt = 0,
+    val amount: GrocyDoubleOrNull = null,
+    @SerialName("location_id") val locationId: GrocyIntOrNull = null,
+    @SerialName("stock_id") val stockId: String? = null,
+    @SerialName("best_before_date") val bestBeforeDate: String? = null,
+    @SerialName("purchased_date") val purchasedDate: String? = null,
     // 1 once opened in Grocy
-    val open: Int? = null,
+    val open: GrocyIntOrNull = null,
 )
 
+@Serializable
 data class GrocyStockProductDetailsDto(
     val product: GrocyProductDto? = null,
-    @Json(name = "stock_amount") val stockAmount: Double? = null,
-    @Json(name = "stock_amount_aggregated") val stockAmountAggregated: Double? = null,
-    @Json(name = "last_price") val lastPrice: Double? = null,
+    @SerialName("stock_amount") val stockAmount: GrocyDoubleOrNull = null,
+    @SerialName("stock_amount_aggregated") val stockAmountAggregated: GrocyDoubleOrNull = null,
+    @SerialName("last_price") val lastPrice: GrocyDoubleOrNull = null,
     val barcode: GrocyProductBarcodeDto? = null,
-    @Json(name = "quantity_unit_stock") val quantityUnitStock: GrocyQuantityUnitDto? = null,
+    @SerialName("quantity_unit_stock") val quantityUnitStock: GrocyQuantityUnitDto? = null,
     val location: GrocyLocationDto? = null,
-    @Json(name = "product_barcodes") val productBarcodes: List<GrocyProductBarcodeDto>? = null,
+    @SerialName("product_barcodes") val productBarcodes: List<GrocyProductBarcodeDto>? = null,
 )
 
+@Serializable
 data class GrocyStockAddRequest(
-    val amount: Double,
-    @Json(name = "best_before_date") val bestBeforeDate: String? = null,
-    val price: Double? = null,
-    @Json(name = "transaction_type") val transactionType: String? = null,
-    @Json(name = "location_id") val locationId: Int? = null,
+    val amount: GrocyDouble,
+    @SerialName("best_before_date") val bestBeforeDate: String? = null,
+    val price: GrocyDoubleOrNull = null,
+    @SerialName("transaction_type") val transactionType: String? = null,
+    @SerialName("location_id") val locationId: GrocyIntOrNull = null,
     val note: String? = null,
 )
 
+@Serializable
 data class GrocyStockConsumeRequest(
-    val amount: Double,
-    @Json(name = "transaction_type") val transactionType: String? = "consume",
+    val amount: GrocyDouble,
+    @SerialName("transaction_type") val transactionType: String? = "consume",
     val spoiled: Boolean = false,
-    @Json(name = "location_id") val locationId: Int? = null,
-    @Json(name = "allow_subproduct_substitution") val allowSubproductSubstitution: Boolean? = null,
+    @SerialName("location_id") val locationId: GrocyIntOrNull = null,
+    @SerialName("allow_subproduct_substitution") val allowSubproductSubstitution: Boolean? = null,
 )
 
+@Serializable
 data class GrocyStockInventoryRequest(
-    @Json(name = "new_amount") val newAmount: Double,
-    @Json(name = "best_before_date") val bestBeforeDate: String? = null,
-    @Json(name = "location_id") val locationId: Int? = null,
+    @SerialName("new_amount") val newAmount: GrocyDouble,
+    @SerialName("best_before_date") val bestBeforeDate: String? = null,
+    @SerialName("location_id") val locationId: GrocyIntOrNull = null,
     val note: String? = null,
 )
 
+@Serializable
 data class GrocyStockTransferRequest(
-    val amount: Double,
-    @Json(name = "location_id_from") val locationIdFrom: Int?,
-    @Json(name = "location_id_to") val locationIdTo: Int,
-    @Json(name = "stock_entry_id") val stockEntryId: String? = null,
+    val amount: GrocyDouble,
+    @SerialName("location_id_from") val locationIdFrom: GrocyIntOrNull,
+    @SerialName("location_id_to") val locationIdTo: GrocyInt,
+    @SerialName("stock_entry_id") val stockEntryId: String? = null,
 )
 
+@Serializable
 data class GrocyStockOpenRequest(
-    val amount: Double = 1.0,
+    val amount: GrocyDouble = 1.0,
     // A stock entry's stock_id, to open that one rather than the one Grocy picks
-    @Json(name = "stock_entry_id") val stockEntryId: String? = null,
+    @SerialName("stock_entry_id") val stockEntryId: String? = null,
 )
 
+@Serializable
 data class GrocyCreateLocationRequest(
     val name: String,
     val description: String? = null,
 )
 
+@Serializable
 data class GrocyCreateProductGroupRequest(
     val name: String,
     val description: String? = null,
 )
 
+@Serializable
 data class GrocyUpsertProductRequest(
     val name: String,
     val description: String? = null,
-    @Json(name = "location_id") val locationId: Int,
-    @Json(name = "product_group_id") val productGroupId: Int? = null,
-    @Json(name = "qu_id_purchase") val quIdPurchase: Int,
-    @Json(name = "qu_id_stock") val quIdStock: Int,
-    @Json(name = "qu_id_consume") val quIdConsume: Int? = null,
-    @Json(name = "qu_id_price") val quIdPrice: Int? = null,
-    @Json(name = "min_stock_amount") val minStockAmount: Double = 0.0,
+    @SerialName("location_id") val locationId: GrocyInt,
+    @SerialName("product_group_id") val productGroupId: GrocyIntOrNull = null,
+    @SerialName("qu_id_purchase") val quIdPurchase: GrocyInt,
+    @SerialName("qu_id_stock") val quIdStock: GrocyInt,
+    @SerialName("qu_id_consume") val quIdConsume: GrocyIntOrNull = null,
+    @SerialName("qu_id_price") val quIdPrice: GrocyIntOrNull = null,
+    @SerialName("min_stock_amount") val minStockAmount: GrocyDouble = 0.0,
 )
 
+@Serializable
 data class GrocyCreateBarcodeRequest(
-    @Json(name = "product_id") val productId: Int,
+    @SerialName("product_id") val productId: GrocyInt,
     val barcode: String,
-    val amount: Double = 1.0,
+    val amount: GrocyDouble = 1.0,
     val note: String? = null,
 )
 
+@Serializable
 data class GrocyCreatedObjectResponse(
-    @Json(name = "created_object_id") val createdObjectId: Int? = null,
+    @SerialName("created_object_id") val createdObjectId: GrocyIntOrNull = null,
 )
 
 // Meal planner: one entry is a recipe, a product or a note on a day
+@Serializable
 data class GrocyMealPlanEntryDto(
-    val id: Int = 0,
+    val id: GrocyInt = 0,
     val day: String = "",
     val type: String? = null,
-    @Json(name = "recipe_id") val recipeId: Int? = null,
-    @Json(name = "recipe_servings") val recipeServings: Double? = null,
+    @SerialName("recipe_id") val recipeId: GrocyIntOrNull = null,
+    @SerialName("recipe_servings") val recipeServings: GrocyDoubleOrNull = null,
     val note: String? = null,
-    @Json(name = "product_id") val productId: Int? = null,
-    @Json(name = "product_amount") val productAmount: Double? = null,
-    @Json(name = "product_qu_id") val productQuId: Int? = null,
-    @Json(name = "section_id") val sectionId: Int? = null,
-    val done: Int? = null,
+    @SerialName("product_id") val productId: GrocyIntOrNull = null,
+    @SerialName("product_amount") val productAmount: GrocyDoubleOrNull = null,
+    @SerialName("product_qu_id") val productQuId: GrocyIntOrNull = null,
+    @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
+    val done: GrocyIntOrNull = null,
     // Grocy adds the entry's userfields, e.g. Basil's instructions and picture
-    val userfields: Map<String, Any?>? = null,
+    val userfields: GrocyFieldsOrNull = null,
 )
 
 // A note on a day of the meal planner, in a section or none
+@Serializable
 data class GrocyMealPlanNoteRequest(
     val day: String,
     val note: String,
     val type: String = "note",
-    @Json(name = "section_id") val sectionId: Int? = null,
+    @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
 )
 
 // A userfield's definition: which entity it's on and its name there
+@Serializable
 data class GrocyUserfieldDto(
-    val id: Int = 0,
+    val id: GrocyInt = 0,
     val name: String = "",
     val entity: String = "",
 )
 
+@Serializable
 data class GrocyMealPlanSectionDto(
-    val id: Int = 0,
+    val id: GrocyInt = 0,
     // Grocy leaves some blank, e.g. its built-in sections and meal plan helper recipes
     val name: String? = null,
-    @Json(name = "sort_number") val sortNumber: Int? = null,
-    @Json(name = "time_info") val timeInfo: String? = null,
+    @SerialName("sort_number") val sortNumber: GrocyIntOrNull = null,
+    @SerialName("time_info") val timeInfo: String? = null,
 )
 
+@Serializable
 data class GrocyRecipeDto(
-    val id: Int = 0,
+    val id: GrocyInt = 0,
     // Grocy leaves some blank, e.g. its built-in sections and meal plan helper recipes
     val name: String? = null,
-    @Json(name = "picture_file_name") val pictureFileName: String? = null,
-    @Json(name = "base_servings") val baseServings: Double? = null,
+    @SerialName("picture_file_name") val pictureFileName: String? = null,
+    @SerialName("base_servings") val baseServings: GrocyDoubleOrNull = null,
     val type: String? = null,
 )
 
+@Serializable
 data class GrocyRecipeFulfillmentDto(
-    @Json(name = "recipe_id") val recipeId: Int = 0,
-    @Json(name = "need_fulfilled") val needFulfilled: Int? = null,
-    @Json(name = "missing_products_count") val missingProductsCount: Int? = null,
+    @SerialName("recipe_id") val recipeId: GrocyInt = 0,
+    @SerialName("need_fulfilled") val needFulfilled: GrocyIntOrNull = null,
+    @SerialName("missing_products_count") val missingProductsCount: GrocyIntOrNull = null,
 )
 
+@Serializable
 data class GrocyShoppingListDto(
-    val id: Int = 0,
+    val id: GrocyInt = 0,
     val name: String = "",
     val description: String? = null,
 )
 
+@Serializable
 data class GrocyShoppingListNotesRequest(
     val description: String,
 )
 
+@Serializable
 data class GrocyShoppingListItemDto(
-    val id: Int = 0,
-    @Json(name = "product_id") val productId: Int? = null,
+    val id: GrocyInt = 0,
+    @SerialName("product_id") val productId: GrocyIntOrNull = null,
     val note: String? = null,
-    val amount: Double? = null,
-    @Json(name = "shopping_list_id") val shoppingListId: Int? = null,
-    val done: Int? = null,
-    @Json(name = "qu_id") val quId: Int? = null,
-    @Json(name = "row_created_timestamp") val rowCreatedTimestamp: String? = null,
+    val amount: GrocyDoubleOrNull = null,
+    @SerialName("shopping_list_id") val shoppingListId: GrocyIntOrNull = null,
+    val done: GrocyIntOrNull = null,
+    @SerialName("qu_id") val quId: GrocyIntOrNull = null,
+    @SerialName("row_created_timestamp") val rowCreatedTimestamp: String? = null,
 )
 
+@Serializable
 data class GrocyShoppingListCreateRequest(
-    @Json(name = "product_id") val productId: Int? = null,
+    @SerialName("product_id") val productId: GrocyIntOrNull = null,
     val note: String? = null,
-    val amount: Double = 1.0,
-    @Json(name = "shopping_list_id") val shoppingListId: Int = 1,
-    val done: Int = 0,
+    val amount: GrocyDouble = 1.0,
+    @SerialName("shopping_list_id") val shoppingListId: GrocyInt = 1,
+    val done: GrocyInt = 0,
 )
 
+@Serializable
 data class GrocyShoppingListUpdateRequest(
-    val done: Int? = null,
-    val amount: Double? = null,
+    val done: GrocyIntOrNull = null,
+    val amount: GrocyDoubleOrNull = null,
     val note: String? = null,
 )
 
+@Serializable
 data class GrocyShoppingListAddProductRequest(
-    @Json(name = "product_id") val productId: Int,
-    @Json(name = "list_id") val listId: Int = 1,
-    @Json(name = "product_amount") val productAmount: Double? = null,
+    @SerialName("product_id") val productId: GrocyInt,
+    @SerialName("list_id") val listId: GrocyInt = 1,
+    @SerialName("product_amount") val productAmount: GrocyDoubleOrNull = null,
     val note: String? = null,
 )
 
+@Serializable
 data class GrocyShoppingListClearRequest(
-    @Json(name = "list_id") val listId: Int = 1,
-    @Json(name = "done_only") val doneOnly: Boolean = true,
+    @SerialName("list_id") val listId: GrocyInt = 1,
+    @SerialName("done_only") val doneOnly: Boolean = true,
 )
 
-interface GrocyApi {
-    @GET("api/system/info")
-    suspend fun getSystemInfo(): GrocySystemInfoDto
+/** Grocy's answer to a call whose reply Basil reads itself: its status, body and type. */
+class GrocyReply(val code: Int, val text: String, val contentType: String?) {
+    val isSuccessful: Boolean get() = code in 200..299
 
-    @GET("api/stock")
-    suspend fun getCurrentStock(): List<GrocyStockEntryDto>
+    /** This reply, or a [GrocyHttpException] for an error status. */
+    fun orThrow(): GrocyReply {
+        if (!isSuccessful) throw GrocyHttpException(code, text)
+        return this
+    }
 
-    @GET("api/stock/locations/{locationId}/entries")
-    suspend fun getLocationStockEntries(@Path("locationId") locationId: Int): List<GrocyLocationStockEntryDto>
-
-    @GET("api/objects/products")
-    suspend fun getProducts(): List<GrocyProductDto>
-
-    @GET("api/objects/locations")
-    suspend fun getLocations(): List<GrocyLocationDto>
-
-    @POST("api/objects/locations")
-    suspend fun createLocation(@Body body: GrocyCreateLocationRequest): GrocyCreatedObjectResponse
-
-    @GET("api/objects/product_groups")
-    suspend fun getProductGroups(): List<GrocyProductGroupDto>
-
-    @POST("api/objects/product_groups")
-    suspend fun createProductGroup(@Body body: GrocyCreateProductGroupRequest): GrocyCreatedObjectResponse
-
-    @GET("api/objects/quantity_units")
-    suspend fun getQuantityUnits(): List<GrocyQuantityUnitDto>
-
-    // Grocy filters, e.g. "barcode=0123"; none lists every barcode
-    @GET("api/objects/product_barcodes")
-    suspend fun getProductBarcodes(@Query("query[]") filters: List<String> = emptyList()): List<GrocyProductBarcodeDto>
-
-    @PUT("api/objects/product_barcodes/{id}")
-    suspend fun updateProductBarcode(@Path("id") id: Int, @Body body: RequestBody): Response<ResponseBody>
-
-    @POST("api/objects/product_barcodes")
-    suspend fun createProductBarcode(@Body body: GrocyCreateBarcodeRequest): GrocyCreatedObjectResponse
-
-    @DELETE("api/objects/product_barcodes/{id}")
-    suspend fun deleteProductBarcode(@Path("id") id: Int): Response<ResponseBody>
-
-    @POST("api/objects/products")
-    suspend fun createProductRaw(@Body body: RequestBody): Response<ResponseBody>
-
-    @PUT("api/objects/products/{id}")
-    suspend fun updateProductRaw(
-        @Path("id") id: Int,
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
-
-    @DELETE("api/objects/products/{id}")
-    suspend fun deleteProduct(@Path("id") id: Int): Response<ResponseBody>
-
-    // Grocy's barcode lookup plugin; with add=false it only says what it found (or null)
-    @GET("api/stock/barcodes/external-lookup/{barcode}")
-    suspend fun externalBarcodeLookup(
-        @Path("barcode") barcode: String,
-        @Query("add") add: Boolean = false,
-    ): Response<ResponseBody>
-
-    @GET("api/stock/products/by-barcode/{barcode}")
-    suspend fun getProductByBarcode(@Path("barcode") barcode: String): Response<GrocyStockProductDetailsDto>
-
-    @GET("api/stock/products/{productId}")
-    suspend fun getProductDetails(@Path("productId") productId: Int): GrocyStockProductDetailsDto
-
-    @POST("api/stock/products/{productId}/open")
-    suspend fun openStock(
-        @Path("productId") productId: Int,
-        @Body body: GrocyStockOpenRequest,
-    ): Response<ResponseBody>
-
-    // Reverts every booking in the transaction. Grocy answers 204 with no body.
-    @POST("api/stock/transactions/{transactionId}/undo")
-    suspend fun undoTransaction(@Path("transactionId") transactionId: String): Response<ResponseBody>
-
-    // Grocy replaces the whole entry, so send every field, not just the changed ones
-    @PUT("api/stock/entry/{entryId}")
-    suspend fun updateStockEntry(@Path("entryId") entryId: Int, @Body body: RequestBody): Response<ResponseBody>
-
-    // Grocy sends the product's label to its label printer webhook
-    @GET("api/stock/products/{productId}/printlabel")
-    suspend fun printProductLabel(@Path("productId") productId: Int): Response<ResponseBody>
-
-    // The user the API key belongs to (an object, or a one-item list on some versions)
-    @GET("api/user")
-    suspend fun getCurrentUser(): Response<ResponseBody>
-
-    @POST("api/stock/products/{productId}/add")
-    suspend fun addStock(
-        @Path("productId") productId: Int,
-        @Body body: GrocyStockAddRequest,
-    ): Response<ResponseBody>
-
-    @POST("api/stock/products/{productId}/consume")
-    suspend fun consumeStock(
-        @Path("productId") productId: Int,
-        @Body body: GrocyStockConsumeRequest,
-    ): Response<ResponseBody>
-
-    @POST("api/stock/products/{productId}/inventory")
-    suspend fun setInventory(
-        @Path("productId") productId: Int,
-        @Body body: GrocyStockInventoryRequest,
-    ): Response<ResponseBody>
-
-    @POST("api/stock/products/{productId}/transfer")
-    suspend fun transferStock(
-        @Path("productId") productId: Int,
-        @Body body: GrocyStockTransferRequest,
-    ): Response<ResponseBody>
-
-    // Grocy filters, e.g. "day>=2026-12-07"
-    @GET("api/objects/meal_plan")
-    suspend fun getMealPlan(@Query("query[]") filters: List<String>): List<GrocyMealPlanEntryDto>
-
-    @GET("api/objects/meal_plan_sections")
-    suspend fun getMealPlanSections(): List<GrocyMealPlanSectionDto>
-
-    @POST("api/objects/meal_plan")
-    suspend fun createMealPlanEntry(@Body body: GrocyMealPlanNoteRequest): Response<ResponseBody>
-
-    // Some of an entry's fields: done, day, section_id
-    @PUT("api/objects/meal_plan/{id}")
-    suspend fun updateMealPlanEntry(
-        @Path("id") id: Int,
-        @Body body: RequestBody,
-    ): Response<ResponseBody>
-
-    @DELETE("api/objects/meal_plan/{id}")
-    suspend fun deleteMealPlanEntry(@Path("id") id: Int): Response<ResponseBody>
-
-    // Userfield definitions, e.g. "entity=meal_plan"
-    // A product's stock entries, each with its numeric id for printing its label
-    @GET("api/stock/products/{productId}/entries")
-    suspend fun getProductStockEntries(@Path("productId") productId: Int): List<GrocyProductStockEntryDto>
-
-    // Grocy sends the stock entry's label to its label printer webhook
-    @GET("api/stock/entry/{entryId}/printlabel")
-    suspend fun printStockEntryLabel(@Path("entryId") entryId: Int): Response<ResponseBody>
-
-    @POST("api/objects/userfields")
-    suspend fun createUserfieldRaw(@Body body: RequestBody): Response<ResponseBody>
-
-    @GET("api/objects/userfields")
-    suspend fun getUserfieldDefinitions(@Query("query[]") filters: List<String>): List<GrocyUserfieldDto>
-
-    // An object's userfield values by name; unset ones are null
-    @GET("api/userfields/{entity}/{objectId}")
-    suspend fun getUserfields(
-        @Path("entity") entity: String,
-        @Path("objectId") objectId: Int,
-    ): Map<String, Any?>
-
-    @PUT("api/userfields/{entity}/{objectId}")
-    suspend fun setUserfields(
-        @Path("entity") entity: String,
-        @Path("objectId") objectId: Int,
-        @Body values: @JvmSuppressWildcards Map<String, Any?>,
-    ): Response<ResponseBody>
-
-    // A file in one of Grocy's file groups; the name is base64, as Grocy wants it
-    @PUT("api/files/{group}/{fileNameBase64}")
-    suspend fun uploadFile(
-        @Path("group") group: String,
-        @Path("fileNameBase64") fileNameBase64: String,
-        @Body body: okhttp3.RequestBody,
-    ): Response<ResponseBody>
-
-    @GET("api/objects/recipes")
-    suspend fun getRecipes(): List<GrocyRecipeDto>
-
-    @GET("api/recipes/fulfillment")
-    suspend fun getRecipesFulfillment(): List<GrocyRecipeFulfillmentDto>
-
-    @GET("api/objects/shopping_list")
-    suspend fun getShoppingList(): List<GrocyShoppingListItemDto>
-
-    @GET("api/objects/shopping_lists")
-    suspend fun getShoppingLists(): List<GrocyShoppingListDto>
-
-    // A shopping list's own fields; Basil writes only its Notes (description)
-    @PUT("api/objects/shopping_lists/{id}")
-    suspend fun updateShoppingListNotes(
-        @Path("id") id: Int,
-        @Body body: GrocyShoppingListNotesRequest,
-    ): Response<ResponseBody>
-
-    @POST("api/objects/shopping_list")
-    suspend fun createShoppingListItem(@Body body: GrocyShoppingListCreateRequest): GrocyCreatedObjectResponse
-
-    @PUT("api/objects/shopping_list/{id}")
-    suspend fun updateShoppingListItem(
-        @Path("id") id: Int,
-        @Body body: GrocyShoppingListUpdateRequest,
-    ): Response<ResponseBody>
-
-    @DELETE("api/objects/shopping_list/{id}")
-    suspend fun deleteShoppingListItem(@Path("id") id: Int): Response<ResponseBody>
-
-    @POST("api/stock/shoppinglist/add-product")
-    suspend fun addProductToShoppingList(@Body body: GrocyShoppingListAddProductRequest): Response<ResponseBody>
-
-    @POST("api/stock/shoppinglist/clear")
-    suspend fun clearShoppingList(@Body body: GrocyShoppingListClearRequest): Response<ResponseBody>
+    inline fun <reified T> decode(): T = GrocyJson.decodeFromString<T>(text)
 }
+
+/** Grocy answered with an error status; [body] is what it said. */
+class GrocyHttpException(val code: Int, val body: String) : RuntimeException(
+    "HTTP $code" + (GrocyClientFactory.extractErrorMessage(body)?.let { ": $it" } ?: ""),
+)
 
 /**
- * Handles SQLite/PHP versions of Grocy that occasionally serialize numeric fields as quoted strings.
+ * Grocy's REST API, on the app's one HTTP client ([GrocyHttp.shared]). Calls that return
+ * Grocy's data throw [GrocyHttpException] for an error status; the ones returning a
+ * [GrocyReply] leave the status to the caller.
  */
-private class LenientIntAdapter : JsonAdapter<Int>() {
-    override fun fromJson(reader: JsonReader): Int {
-        return when (reader.peek()) {
-            JsonReader.Token.NUMBER -> reader.nextDouble().toInt()
-            JsonReader.Token.STRING -> reader.nextString().trim().toDoubleOrNull()?.toInt() ?: 0
-            JsonReader.Token.BOOLEAN -> if (reader.nextBoolean()) 1 else 0
-            JsonReader.Token.NULL -> {
-                reader.nextNull<Unit>()
-                0
-            }
-            else -> {
-                reader.skipValue()
-                0
-            }
+class GrocyApi(baseUrl: String, private val apiKey: String, private val client: HttpClient = GrocyHttp.shared) {
+
+    private val base = baseUrl.trimEnd('/') + "/api/"
+
+    suspend fun getSystemInfo(): GrocySystemInfoDto = get("system/info")
+
+    suspend fun getCurrentStock(): List<GrocyStockEntryDto> = get("stock")
+
+    suspend fun getLocationStockEntries(locationId: Int): List<GrocyLocationStockEntryDto> =
+        get("stock/locations/$locationId/entries")
+
+    suspend fun getProducts(): List<GrocyProductDto> = get("objects/products")
+
+    suspend fun getLocations(): List<GrocyLocationDto> = get("objects/locations")
+
+    suspend fun createLocation(body: GrocyCreateLocationRequest): GrocyCreatedObjectResponse =
+        send(HttpMethod.Post, "objects/locations", json(body)).orThrow().decode()
+
+    suspend fun getProductGroups(): List<GrocyProductGroupDto> = get("objects/product_groups")
+
+    suspend fun createProductGroup(body: GrocyCreateProductGroupRequest): GrocyCreatedObjectResponse =
+        send(HttpMethod.Post, "objects/product_groups", json(body)).orThrow().decode()
+
+    suspend fun getQuantityUnits(): List<GrocyQuantityUnitDto> = get("objects/quantity_units")
+
+    // Grocy filters, e.g. "barcode=0123"; none lists every barcode
+    suspend fun getProductBarcodes(filters: List<String> = emptyList()): List<GrocyProductBarcodeDto> =
+        get("objects/product_barcodes", filters)
+
+    suspend fun updateProductBarcode(id: Int, body: JsonObject): GrocyReply =
+        send(HttpMethod.Put, "objects/product_barcodes/$id", json(body))
+
+    suspend fun createProductBarcode(body: GrocyCreateBarcodeRequest): GrocyCreatedObjectResponse =
+        send(HttpMethod.Post, "objects/product_barcodes", json(body)).orThrow().decode()
+
+    suspend fun deleteProductBarcode(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/product_barcodes/$id")
+
+    suspend fun createProductRaw(body: JsonObject): GrocyReply = send(HttpMethod.Post, "objects/products", json(body))
+
+    suspend fun updateProductRaw(id: Int, body: JsonObject): GrocyReply =
+        send(HttpMethod.Put, "objects/products/$id", json(body))
+
+    suspend fun deleteProduct(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/products/$id")
+
+    // Grocy's barcode lookup plugin; with add=false it only says what it found (or null)
+    suspend fun externalBarcodeLookup(barcode: String, add: Boolean = false): GrocyReply =
+        send(HttpMethod.Get, "stock/barcodes/external-lookup/${barcode.encodeURLPathPart()}", query = listOf("add" to add.toString()))
+
+    // A GrocyStockProductDetailsDto, or 400 when no product has the barcode
+    suspend fun getProductByBarcode(barcode: String): GrocyReply =
+        send(HttpMethod.Get, "stock/products/by-barcode/${barcode.encodeURLPathPart()}")
+
+    suspend fun getProductDetails(productId: Int): GrocyStockProductDetailsDto = get("stock/products/$productId")
+
+    suspend fun openStock(productId: Int, body: GrocyStockOpenRequest): GrocyReply =
+        send(HttpMethod.Post, "stock/products/$productId/open", json(body))
+
+    // Reverts every booking in the transaction. Grocy answers 204 with no body.
+    suspend fun undoTransaction(transactionId: String): GrocyReply =
+        send(HttpMethod.Post, "stock/transactions/${transactionId.encodeURLPathPart()}/undo")
+
+    // Grocy replaces the whole entry, so send every field, not just the changed ones
+    suspend fun updateStockEntry(entryId: Int, body: JsonObject): GrocyReply =
+        send(HttpMethod.Put, "stock/entry/$entryId", json(body))
+
+    // Grocy sends the product's label to its label printer webhook
+    suspend fun printProductLabel(productId: Int): GrocyReply = send(HttpMethod.Get, "stock/products/$productId/printlabel")
+
+    // The user the API key belongs to (an object, or a one-item list on some versions)
+    suspend fun getCurrentUser(): GrocyReply = send(HttpMethod.Get, "user")
+
+    suspend fun addStock(productId: Int, body: GrocyStockAddRequest): GrocyReply =
+        send(HttpMethod.Post, "stock/products/$productId/add", json(body))
+
+    suspend fun consumeStock(productId: Int, body: GrocyStockConsumeRequest): GrocyReply =
+        send(HttpMethod.Post, "stock/products/$productId/consume", json(body))
+
+    suspend fun setInventory(productId: Int, body: GrocyStockInventoryRequest): GrocyReply =
+        send(HttpMethod.Post, "stock/products/$productId/inventory", json(body))
+
+    suspend fun transferStock(productId: Int, body: GrocyStockTransferRequest): GrocyReply =
+        send(HttpMethod.Post, "stock/products/$productId/transfer", json(body))
+
+    // Grocy filters, e.g. "day>=2026-12-07"
+    suspend fun getMealPlan(filters: List<String>): List<GrocyMealPlanEntryDto> = get("objects/meal_plan", filters)
+
+    suspend fun getMealPlanSections(): List<GrocyMealPlanSectionDto> = get("objects/meal_plan_sections")
+
+    suspend fun createMealPlanEntry(body: GrocyMealPlanNoteRequest): GrocyReply =
+        send(HttpMethod.Post, "objects/meal_plan", json(body))
+
+    // Some of an entry's fields: done, day, section_id
+    suspend fun updateMealPlanEntry(id: Int, body: JsonObject): GrocyReply =
+        send(HttpMethod.Put, "objects/meal_plan/$id", json(body))
+
+    suspend fun deleteMealPlanEntry(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/meal_plan/$id")
+
+    // A product's stock entries, each with its numeric id for printing its label
+    suspend fun getProductStockEntries(productId: Int): List<GrocyProductStockEntryDto> =
+        get("stock/products/$productId/entries")
+
+    // Grocy sends the stock entry's label to its label printer webhook
+    suspend fun printStockEntryLabel(entryId: Int): GrocyReply = send(HttpMethod.Get, "stock/entry/$entryId/printlabel")
+
+    suspend fun createUserfieldRaw(body: JsonObject): GrocyReply = send(HttpMethod.Post, "objects/userfields", json(body))
+
+    // Userfield definitions, e.g. "entity=meal_plan"
+    suspend fun getUserfieldDefinitions(filters: List<String>): List<GrocyUserfieldDto> = get("objects/userfields", filters)
+
+    // An object's userfield values by name; unset ones are null
+    suspend fun getUserfields(entity: String, objectId: Int): Map<String, Any?> {
+        val reply = send(HttpMethod.Get, "userfields/${entity.encodeURLPathPart()}/$objectId").orThrow()
+        return GrocyJson.parseToJsonElement(reply.text).toFields() ?: emptyMap()
+    }
+
+    // Null values are left out, so they leave those userfields as they are
+    suspend fun setUserfields(entity: String, objectId: Int, values: Map<String, Any?>): GrocyReply =
+        send(HttpMethod.Put, "userfields/${entity.encodeURLPathPart()}/$objectId", json(jsonFields(values, keepNulls = false)))
+
+    // A file in one of Grocy's file groups; the name is base64, as Grocy wants it.
+    // Pictures take a while on a slow connection, so the wait is longer.
+    suspend fun uploadFile(group: String, fileNameBase64: String, bytes: ByteArray): GrocyReply =
+        send(
+            HttpMethod.Put,
+            "files/${group.encodeURLPathPart()}/${fileNameBase64.encodeURLPathPart()}",
+            ByteArrayContent(bytes, ContentType.Application.OctetStream),
+            socketTimeoutMillis = 60_000,
+        )
+
+    suspend fun getRecipes(): List<GrocyRecipeDto> = get("objects/recipes")
+
+    suspend fun getRecipesFulfillment(): List<GrocyRecipeFulfillmentDto> = get("recipes/fulfillment")
+
+    suspend fun getShoppingList(): List<GrocyShoppingListItemDto> = get("objects/shopping_list")
+
+    suspend fun getShoppingLists(): List<GrocyShoppingListDto> = get("objects/shopping_lists")
+
+    // A shopping list's own fields; Basil writes only its Notes (description)
+    suspend fun updateShoppingListNotes(id: Int, body: GrocyShoppingListNotesRequest): GrocyReply =
+        send(HttpMethod.Put, "objects/shopping_lists/$id", json(body))
+
+    suspend fun createShoppingListItem(body: GrocyShoppingListCreateRequest): GrocyCreatedObjectResponse =
+        send(HttpMethod.Post, "objects/shopping_list", json(body)).orThrow().decode()
+
+    suspend fun updateShoppingListItem(id: Int, body: GrocyShoppingListUpdateRequest): GrocyReply =
+        send(HttpMethod.Put, "objects/shopping_list/$id", json(body))
+
+    suspend fun deleteShoppingListItem(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/shopping_list/$id")
+
+    suspend fun addProductToShoppingList(body: GrocyShoppingListAddProductRequest): GrocyReply =
+        send(HttpMethod.Post, "stock/shoppinglist/add-product", json(body))
+
+    suspend fun clearShoppingList(body: GrocyShoppingListClearRequest): GrocyReply =
+        send(HttpMethod.Post, "stock/shoppinglist/clear", json(body))
+
+    // --- plumbing ---
+
+    private suspend inline fun <reified T> get(path: String, filters: List<String> = emptyList()): T =
+        send(HttpMethod.Get, path, query = filters.map { "query[]" to it }).orThrow().decode()
+
+    // Exactly "application/json": Grocy refuses it with "; charset=..." added
+    private inline fun <reified T> json(body: T): OutgoingContent =
+        TextContent(GrocyJson.encodeToString(body), ContentType.Application.Json)
+
+    private suspend fun send(
+        method: HttpMethod,
+        path: String,
+        body: OutgoingContent? = null,
+        query: List<Pair<String, String>> = emptyList(),
+        socketTimeoutMillis: Long? = null,
+    ): GrocyReply {
+        val response = client.request(base + path) {
+            this.method = method
+            header(GrocyHttp.API_KEY_HEADER, apiKey)
+            header(HttpHeaders.Accept, "application/json")
+            query.forEach { (name, value) -> parameter(name, value) }
+            if (body != null) setBody(body)
+            if (socketTimeoutMillis != null) timeout { this.socketTimeoutMillis = socketTimeoutMillis }
         }
-    }
-
-    override fun toJson(writer: JsonWriter, value: Int?) {
-        if (value == null) writer.nullValue() else writer.value(value)
-    }
-}
-
-private class LenientNullableIntAdapter : JsonAdapter<Int?>() {
-    override fun fromJson(reader: JsonReader): Int? {
-        return when (reader.peek()) {
-            JsonReader.Token.NUMBER -> reader.nextDouble().toInt()
-            JsonReader.Token.STRING -> reader.nextString().trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()?.toInt()
-            JsonReader.Token.BOOLEAN -> if (reader.nextBoolean()) 1 else 0
-            JsonReader.Token.NULL -> reader.nextNull<Unit>().let { null }
-            else -> {
-                reader.skipValue()
-                null
-            }
-        }
-    }
-
-    override fun toJson(writer: JsonWriter, value: Int?) {
-        if (value == null) writer.nullValue() else writer.value(value)
-    }
-}
-
-private class LenientNullableDoubleAdapter : JsonAdapter<Double?>() {
-    override fun fromJson(reader: JsonReader): Double? {
-        return when (reader.peek()) {
-            JsonReader.Token.NUMBER -> reader.nextDouble()
-            JsonReader.Token.STRING -> reader.nextString().trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
-            JsonReader.Token.NULL -> reader.nextNull<Unit>().let { null }
-            else -> {
-                reader.skipValue()
-                null
-            }
-        }
-    }
-
-    override fun toJson(writer: JsonWriter, value: Double?) {
-        if (value == null) writer.nullValue() else writer.value(value)
-    }
-}
-
-private class LenientDoubleAdapter : JsonAdapter<Double>() {
-    override fun fromJson(reader: JsonReader): Double {
-        return when (reader.peek()) {
-            JsonReader.Token.NUMBER -> reader.nextDouble()
-            JsonReader.Token.STRING -> reader.nextString().trim().toDoubleOrNull() ?: 0.0
-            JsonReader.Token.NULL -> {
-                reader.nextNull<Unit>()
-                0.0
-            }
-            else -> {
-                reader.skipValue()
-                0.0
-            }
-        }
-    }
-
-    override fun toJson(writer: JsonWriter, value: Double?) {
-        if (value == null) writer.nullValue() else writer.value(value)
-    }
-}
-
-private object LenientMapAdapterFactory : JsonAdapter.Factory {
-    override fun create(
-        type: Type,
-        annotations: MutableSet<out Annotation>,
-        moshi: Moshi,
-    ): JsonAdapter<*>? {
-        if (annotations.isNotEmpty()) return null
-        if (Types.getRawType(type) != Map::class.java) return null
-        val delegate = moshi.nextAdapter<Map<String, Any?>>(this, type, annotations)
-        return object : JsonAdapter<Map<String, Any?>>() {
-            override fun fromJson(reader: JsonReader): Map<String, Any?>? {
-                return when (reader.peek()) {
-                    JsonReader.Token.BEGIN_OBJECT -> delegate.fromJson(reader)
-                    JsonReader.Token.NULL -> {
-                        reader.nextNull<Unit>()
-                        null
-                    }
-                    else -> {
-                        // PHP/Grocy can serialize empty associative arrays as `[]`
-                        reader.skipValue()
-                        emptyMap()
-                    }
-                }
-            }
-
-            override fun toJson(writer: JsonWriter, value: Map<String, Any?>?) {
-                delegate.toJson(writer, value)
-            }
-        }
-    }
-}
-
-private class PlainJsonContentTypeBody(private val delegate: RequestBody) : RequestBody() {
-    override fun contentType(): MediaType = JSON_MEDIA_TYPE
-    override fun contentLength(): Long = delegate.contentLength()
-    override fun isOneShot(): Boolean = delegate.isOneShot()
-    override fun writeTo(sink: BufferedSink) = delegate.writeTo(sink)
-
-    companion object {
-        val JSON_MEDIA_TYPE: MediaType = "application/json".toMediaType()
+        return GrocyReply(
+            code = response.status.value,
+            text = response.bodyAsText(),
+            contentType = response.headers[HttpHeaders.ContentType],
+        )
     }
 }
 
 object GrocyClientFactory {
 
-    private const val MAX_REDIRECTS = 3
-    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
-
-    val moshi: Moshi by lazy {
-        Moshi.Builder()
-            .add(LenientMapAdapterFactory)
-            .add(Int::class.javaPrimitiveType!!, LenientIntAdapter())
-            .add(Int::class.javaObjectType, LenientNullableIntAdapter())
-            .add(Double::class.javaPrimitiveType!!, LenientDoubleAdapter())
-            .add(Double::class.javaObjectType, LenientNullableDoubleAdapter())
-            .add(KotlinJsonAdapterFactory())
-            .build()
-    }
-
-    private val mapAdapter: JsonAdapter<Map<String, Any?>> by lazy {
-        val type = Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
-        moshi.adapter(type)
-    }
-
-    fun serializeMapToJson(fields: Map<String, Any?>, serializeNulls: Boolean = true): String {
-        val adapter = if (serializeNulls) mapAdapter.serializeNulls() else mapAdapter
-        return adapter.toJson(fields)
-    }
-
-    fun mapToJsonRequestBody(fields: Map<String, Any?>, serializeNulls: Boolean = true): RequestBody {
-        val json = serializeMapToJson(fields, serializeNulls)
-        return json.toRequestBody(PlainJsonContentTypeBody.JSON_MEDIA_TYPE)
-    }
-
-    fun extractErrorMessage(rawBody: String?): String? {
-        if (rawBody.isNullOrBlank()) return null
-        val parsed = runCatching { mapAdapter.fromJson(rawBody) }.getOrNull()
-        val fromJson = (parsed?.get("error_message") as? String)?.trim()?.takeIf { it.isNotEmpty() }
-            ?: (parsed?.get("message") as? String)?.trim()?.takeIf { it.isNotEmpty() }
-        if (fromJson != null) return fromJson
-        val trimmed = rawBody.trim()
-        return trimmed.take(180).takeIf { it.isNotEmpty() && !trimmed.startsWith("<") }
-    }
-
-    /**
-     * Normalizes JSON request Content-Type to plain `application/json` (without `; charset=UTF-8`)
-     * and preserves HTTP method + body across same-host 301/302/307/308 redirects (such as
-     * `http://` -> `https://` upgrades behind reverse proxies), which OkHttp otherwise converts
-     * from POST/PUT into body-less GET requests.
-     */
-    internal fun createGrocyInterceptor(apiKey: String): Interceptor = Interceptor { chain ->
-        val initial = chain.request()
-        val normalizedBody = initial.body?.let { body ->
-            val type = body.contentType()
-            if (type != null && type.type == "application" && type.subtype == "json") {
-                PlainJsonContentTypeBody(body)
-            } else {
-                body
-            }
-        }
-        var currentRequest = initial.newBuilder()
-            .header("GROCY-API-KEY", apiKey)
-            .header("Accept", "application/json")
-            .method(initial.method, normalizedBody)
-            .build()
-
-        for (redirectAttempt in 0..MAX_REDIRECTS) {
-            val response = chain.proceed(currentRequest)
-            if (response.code !in REDIRECT_CODES) {
-                return@Interceptor response
-            }
-            val locationHeader = response.header("Location")
-                ?: return@Interceptor response
-            val targetUrl = currentRequest.url.resolve(locationHeader)
-                ?: return@Interceptor response
-
-            response.close()
-
-            if (currentRequest.url.isHttps && !targetUrl.isHttps) {
-                throw IOException(
-                    "Grocy server redirected from HTTPS to insecure HTTP (${targetUrl.host}). Update your Grocy URL.",
-                )
-            }
-            if (!currentRequest.url.host.equals(targetUrl.host, ignoreCase = true)) {
-                throw IOException(
-                    "Grocy server redirected API request to ${targetUrl.host}. Check your server URL or proxy authentication.",
-                )
-            }
-            if (redirectAttempt >= MAX_REDIRECTS) {
-                throw IOException("Too many redirects from Grocy server. Check your server base URL.")
-            }
-
-            val nextMethod = if (response.code == 303 && currentRequest.method != "HEAD") {
-                "GET"
-            } else {
-                currentRequest.method
-            }
-            val nextBody = if (nextMethod == "GET" || nextMethod == "HEAD") {
-                null
-            } else {
-                currentRequest.body
-            }
-            currentRequest = currentRequest.newBuilder()
-                .url(targetUrl)
-                .method(nextMethod, nextBody)
-                .build()
-        }
-        throw IOException("Too many redirects from Grocy server. Check your server base URL.")
-    }
-
+    /** A client for the Grocy at [serverUrl]; throws IllegalArgumentException for a bad URL or empty key. */
     fun create(serverUrl: String, apiKey: String): GrocyApi {
-        val validated = GrocyUrlValidator.validateAndNormalize(serverUrl)
-        val baseUrl = when (validated) {
+        val baseUrl = when (val validated = GrocyUrlValidator.validateAndNormalize(serverUrl)) {
             is GrocyUrlValidator.ValidationResult.Valid -> validated.normalizedBaseUrl
             is GrocyUrlValidator.ValidationResult.Invalid -> throw IllegalArgumentException(validated.reason)
         }
         val cleanKey = apiKey.trim()
         require(cleanKey.isNotEmpty()) { "Grocy API key is required." }
+        return GrocyApi(baseUrl, cleanKey)
+    }
 
-        // Intentionally omit header/body HTTP logging so the Grocy API key is never written to logs.
-        val client = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .addInterceptor(createGrocyInterceptor(cleanKey))
-            .build()
-
-        return Retrofit.Builder()
-            .baseUrl(baseUrl)
-            .client(client)
-            .addConverterFactory(MoshiConverterFactory.create(moshi))
-            .build()
-            .create(GrocyApi::class.java)
+    /** What Grocy said went wrong, from an error body; null for none or an HTML page. */
+    fun extractErrorMessage(rawBody: String?): String? {
+        if (rawBody.isNullOrBlank()) return null
+        val parsed = runCatching { GrocyJson.parseToJsonElement(rawBody).toFields() }.getOrNull()
+        fun field(name: String) = (parsed?.get(name) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        val fromJson = field("error_message") ?: field("message")
+        if (fromJson != null) return fromJson
+        val trimmed = rawBody.trim()
+        return trimmed.take(180).takeIf { it.isNotEmpty() && !trimmed.startsWith("<") }
     }
 }

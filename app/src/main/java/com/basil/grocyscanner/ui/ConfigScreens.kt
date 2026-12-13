@@ -392,10 +392,8 @@ private val FALLBACK_CREDITS = listOf(
     Credit("Kotlin Serialization", "Apache 2.0"),
     Credit("Ktor", "Apache 2.0"),
     Credit("Material Design 3", "Apache 2.0"),
-    Credit("Moshi", "Apache 2.0"),
     Credit("ML Kit Barcode Scanning", "ML Kit Terms of Service"),
     Credit("OkHttp", "Apache 2.0"),
-    Credit("Retrofit", "Apache 2.0"),
     Credit("WorkManager", "Apache 2.0"),
     Credit("ZXing", "Apache 2.0")
 )
