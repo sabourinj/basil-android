@@ -6,7 +6,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
 import com.basil.grocyscanner.data.remote.GrocyShoppingListNotesRequest
 import com.basil.grocyscanner.domain.model.ShoppingListNote
-import org.json.JSONObject
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
 import android.util.Log
 import com.basil.grocyscanner.data.local.BasilSettings
@@ -14,6 +13,12 @@ import com.basil.grocyscanner.data.local.SettingsDataStore
 import com.basil.grocyscanner.data.remote.BarcodeLookupRepository
 import com.basil.grocyscanner.data.remote.GrocyApi
 import com.basil.grocyscanner.data.remote.GrocyClientFactory
+import com.basil.grocyscanner.data.remote.GrocyHttpException
+import com.basil.grocyscanner.data.remote.GrocyJson
+import com.basil.grocyscanner.data.remote.GrocyReply
+import com.basil.grocyscanner.data.remote.GrocyStockProductDetailsDto
+import com.basil.grocyscanner.data.remote.jsonFields
+import com.basil.grocyscanner.data.remote.toFields
 import com.basil.grocyscanner.data.remote.GrocyConnectionTestResult
 import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
 import com.basil.grocyscanner.data.remote.GrocyCreatedObjectResponse
@@ -66,11 +71,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.ResponseBody
-import retrofit2.HttpException
-import retrofit2.Response
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -220,7 +220,7 @@ class GrocyInventoryDataSource(
                 runCatching { api.getProductByBarcode(cleanCode) }.getOrNull()
             }
             val matchedProductId: Int? = if (byBarcodeResp != null && byBarcodeResp.isSuccessful) {
-                byBarcodeResp.body()?.product?.id
+                runCatching { byBarcodeResp.decode<GrocyStockProductDetailsDto>().product?.id }.getOrNull()
             } else {
                 snapshot.barcodesByProductId.entries.firstOrNull { (_, list) ->
                     list.any { it.barcode.equals(cleanCode, ignoreCase = true) }
@@ -361,12 +361,12 @@ class GrocyInventoryDataSource(
         val json = withContext(Dispatchers.IO) {
             runCatching {
                 val resp = api.externalBarcodeLookup(barcode, add = false)
-                if (resp.isSuccessful) resp.body()?.string() else null
+                if (resp.isSuccessful) resp.text else null
             }.getOrNull()
         } ?: return null
-        val found = runCatching { JSONObject(json) }.getOrNull() ?: return null
-        val name = found.optString("name").trim().takeIf { it.isNotEmpty() && it != "null" } ?: return null
-        val imageUrl = found.optString("__image_url").trim().takeIf { it.startsWith("http") }
+        val found = runCatching { GrocyJson.parseToJsonElement(json).toFields() }.getOrNull() ?: return null
+        val name = (found["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val imageUrl = (found["__image_url"] as? String)?.trim()?.takeIf { it.startsWith("http") }
         val cat = ItemCategorizer.categorize(name = name)
         return NewItemDraft(
             barcode = barcode,
@@ -1030,11 +1030,11 @@ class GrocyInventoryDataSource(
                     runCatching {
                         api.updateProductRaw(
                             productId,
-                            GrocyClientFactory.mapToJsonRequestBody(
+                            jsonFields(
                                 mapOf("due_type" to ProductDueRules.DUE_TYPE_EXPIRES, "default_best_before_days" to days),
-                                serializeNulls = false,
+                                keepNulls = false,
                             ),
-                        ).discard()
+                        ).isSuccessful
                     }
                     suspend fun add(note: String?) =
                         readWriteOutcome(
@@ -1053,7 +1053,7 @@ class GrocyInventoryDataSource(
                     val added = add(Leftovers.STOCK_NOTE).takeIf { it.isSuccessful } ?: add(null)
                     if (!added.isSuccessful) {
                         // No leftover without its stock: take the empty product back out
-                        runCatching { api.deleteProduct(productId).discard() }
+                        runCatching { api.deleteProduct(productId).isSuccessful }
                         ensureWriteSuccess(added, "Couldn't add the leftover to Grocy")
                     }
                     // The flag goes on last, so a product is never flagged before it has stock
@@ -1085,25 +1085,18 @@ class GrocyInventoryDataSource(
         if (!has) {
             runCatching {
                 api.createUserfieldRaw(
-                    GrocyClientFactory.mapToJsonRequestBody(
+                    jsonFields(
                         mapOf(
                             "name" to GrocyMapper.USERFIELD_PRODUCT_LEFTOVER,
                             "caption" to "Leftover",
                             "type" to "checkbox",
                             "entity" to "products",
                         ),
-                        serializeNulls = false,
+                        keepNulls = false,
                     ),
-                ).discard()
+                ).isSuccessful
             }
         }
-    }
-
-    // Done with a reply whose body isn't wanted: frees its connection
-    private fun Response<ResponseBody>.discard(): Boolean {
-        body()?.close()
-        errorBody()?.close()
-        return isSuccessful
     }
 
     /**
@@ -1119,7 +1112,7 @@ class GrocyInventoryDataSource(
         if (finished.isEmpty()) return raw
         val deleted = withContext(Dispatchers.IO) {
             finished.filter { product ->
-                runCatching { api.deleteProduct(product.id).discard() }
+                runCatching { api.deleteProduct(product.id).isSuccessful }
                     .onFailure { Log.w(TAG, "Couldn't delete eaten leftover ${product.id}: ${it.message}") }
                     .getOrDefault(false)
             }.map { it.id }.toSet()
@@ -1156,7 +1149,7 @@ class GrocyInventoryDataSource(
                 readWriteOutcome(
                     api.updateProductRaw(
                         id = productId,
-                        body = GrocyClientFactory.mapToJsonRequestBody(rules.toGrocyFields(), serializeNulls = true),
+                        body = jsonFields(rules.toGrocyFields(), keepNulls = true),
                     ),
                 )
             }
@@ -1172,14 +1165,14 @@ class GrocyInventoryDataSource(
 
     /** Writes some of a meal plan entry's fields, e.g. done, day or section_id. */
     suspend fun updateMealPlanEntry(entryId: Int, fields: Map<String, Any?>): Result<Unit> = mealPlanWrite("Couldn't update the meal") { api ->
-        api.updateMealPlanEntry(entryId, GrocyClientFactory.mapToJsonRequestBody(fields, serializeNulls = true))
+        api.updateMealPlanEntry(entryId, jsonFields(fields, keepNulls = true))
     }
 
     suspend fun deleteMealPlanEntry(entryId: Int): Result<Unit> = mealPlanWrite("Couldn't delete the meal") { api ->
         api.deleteMealPlanEntry(entryId)
     }
 
-    private suspend fun mealPlanWrite(fallback: String, call: suspend (GrocyApi) -> Response<ResponseBody>): Result<Unit> {
+    private suspend fun mealPlanWrite(fallback: String, call: suspend (GrocyApi) -> GrocyReply): Result<Unit> {
         return try {
             val settings = settingsStore.getCurrentSettings()
             val api = createConfiguredClient(settings)
@@ -1291,7 +1284,7 @@ class GrocyInventoryDataSource(
                 )
                 ensureWriteSuccess(created, "Failed to add to the meal plan")
                 val entryId = created.responseBodyText
-                    ?.let { runCatching { org.json.JSONObject(it).optInt("created_object_id", 0) }.getOrNull() }
+                    ?.let { runCatching { GrocyJson.decodeFromString<GrocyCreatedObjectResponse>(it).createdObjectId }.getOrNull() }
                     ?.takeIf { it > 0 }
                     ?: return@withContext MealPlanIdeaOutcome(instructionsSaved = !hasInstructions, pictureSaved = false)
 
@@ -1340,8 +1333,7 @@ class GrocyInventoryDataSource(
             storedName = "basil-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12) + "." + extension
         } while (b64(storedName).any { it == '/' || it == '+' })
         val cleanOriginal = originalName.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().ifEmpty { storedName }
-        val body = bytes.toRequestBody("application/octet-stream".toMediaType())
-        val upload = readWriteOutcome(api.uploadFile("userfiles", b64(storedName), body))
+        val upload = readWriteOutcome(api.uploadFile("userfiles", b64(storedName), bytes))
         if (!upload.isSuccessful) {
             Log.w(TAG, "Picture upload failed: ${upload.errorMessage}")
             return null
@@ -1594,36 +1586,32 @@ class GrocyInventoryDataSource(
     )
 
     private fun readWriteOutcome(
-        response: Response<ResponseBody>,
+        response: GrocyReply,
         captureBody: Boolean = false,
     ): GrocyWriteOutcome {
-        val contentType = response.headers()["Content-Type"]
+        val contentType = response.contentType
         return if (response.isSuccessful) {
-            val bodyText = runCatching {
-                response.body()?.use { body ->
-                    if (captureBody) body.string() else null
-                }
-            }.getOrNull()
+            val bodyText = if (captureBody) response.text else null
             if (contentType?.contains("text/html", ignoreCase = true) == true) {
                 GrocyWriteOutcome(
                     isSuccessful = false,
-                    code = response.code(),
+                    code = response.code,
                     contentType = contentType,
                     errorMessage = "Server returned an HTML page instead of JSON. Check your Grocy URL or reverse proxy login.",
                 )
             } else {
                 GrocyWriteOutcome(
                     isSuccessful = true,
-                    code = response.code(),
+                    code = response.code,
                     contentType = contentType,
                     responseBodyText = bodyText,
                 )
             }
         } else {
-            val rawErr = runCatching { response.errorBody()?.use { it.string() } }.getOrNull()
+            val rawErr = response.text
             GrocyWriteOutcome(
                 isSuccessful = false,
-                code = response.code(),
+                code = response.code,
                 contentType = contentType,
                 errorMessage = GrocyClientFactory.extractErrorMessage(rawErr),
             )
@@ -1680,15 +1668,13 @@ class GrocyInventoryDataSource(
         for (fields in candidates) {
             val outcome = readWriteOutcome(
                 response = api.createProductRaw(
-                    GrocyClientFactory.mapToJsonRequestBody(fields, serializeNulls = false),
+                    jsonFields(fields, keepNulls = false),
                 ),
                 captureBody = true,
             )
             if (outcome.isSuccessful) {
                 val parsed = outcome.responseBodyText?.let { raw ->
-                    runCatching {
-                        GrocyClientFactory.moshi.adapter(GrocyCreatedObjectResponse::class.java).fromJson(raw)
-                    }.getOrNull()
+                    runCatching { GrocyJson.decodeFromString<GrocyCreatedObjectResponse>(raw) }.getOrNull()
                 }
                 return parsed?.createdObjectId
                     ?: throw IllegalStateException("Grocy did not return a product ID.")
@@ -1775,7 +1761,7 @@ class GrocyInventoryDataSource(
             val outcome = readWriteOutcome(
                 api.updateProductRaw(
                     id = productId,
-                    body = GrocyClientFactory.mapToJsonRequestBody(fields, serializeNulls = true),
+                    body = jsonFields(fields, keepNulls = true),
                 ),
             )
             if (outcome.isSuccessful || outcome.code != 400) {
@@ -2162,17 +2148,15 @@ class GrocyInventoryDataSource(
         }
     }
 
-    private fun ensureSuccess(response: Response<ResponseBody>, fallback: String) {
+    private fun ensureSuccess(response: GrocyReply, fallback: String) {
         ensureWriteSuccess(readWriteOutcome(response), fallback)
     }
 
     private fun formatErrorMessage(error: Throwable): String {
         return when (error) {
-            is HttpException -> {
-                val serverError = GrocyClientFactory.extractErrorMessage(
-                    runCatching { error.response()?.errorBody()?.use { it.string() } }.getOrNull(),
-                )
-                formatHttpCodeMessage(error.code(), "Grocy request failed", serverError)
+            is GrocyHttpException -> {
+                val serverError = GrocyClientFactory.extractErrorMessage(error.body)
+                formatHttpCodeMessage(error.code, "Grocy request failed", serverError)
             }
             is IOException -> "Could not reach Grocy server (${error.localizedMessage ?: "network error"})."
             else -> error.localizedMessage ?: "Grocy sync failed."

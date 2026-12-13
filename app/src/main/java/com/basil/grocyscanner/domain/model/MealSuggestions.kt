@@ -1,7 +1,8 @@
 package com.basil.grocyscanner.domain.model
 
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.time.LocalDate
 
 /** A meal Gemini thinks can be made from what's in stock. */
@@ -186,25 +187,26 @@ object MealSuggestions {
         return java.time.temporal.ChronoUnit.DAYS.between(today, date).toInt()
     }
 
+    @Serializable
     private class Reply(val suggestions: List<ReplyItem>? = null)
 
+    @Serializable
     private class ReplyItem(
         val title: String? = null,
         val summary: String? = null,
         val uses: List<String>? = null,
-        @com.squareup.moshi.Json(name = "uses_expiring") val usesExpiring: List<String>? = null,
+        @SerialName("uses_expiring") val usesExpiring: List<String>? = null,
         val missing: List<String>? = null,
         val steps: List<String>? = null,
     )
 
-    private val adapter by lazy {
-        Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build().adapter(Reply::class.java)
-    }
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** Gemini's reply as suggestions; ones without a title, or repeating one, are dropped. Throws on a reply that isn't the JSON asked for. */
     fun parse(json: String): List<MealSuggestion> {
-        val reply = adapter.fromJson(json.trim().removePrefix("```json").removePrefix("```").removeSuffix("```"))
-            ?: throw IllegalArgumentException("Empty reply")
+        val text = json.trim().removePrefix("```json").removePrefix("```").removeSuffix("```")
+        if (text.isBlank()) throw IllegalArgumentException("Empty reply")
+        val reply = this.json.decodeFromString<Reply>(text)
         fun List<String>?.clean() = orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
         return reply.suggestions.orEmpty().mapNotNull { s ->
             val title = s.title?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null

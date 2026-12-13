@@ -4,9 +4,9 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.basil.grocyscanner.data.NetworkClient
+import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.data.SecurePrefs
-import retrofit2.HttpException
+import com.basil.grocyscanner.data.remote.GrocyHttpException
 import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -28,7 +28,7 @@ class StockEntryFixWorker(context: Context, params: WorkerParameters) : Coroutin
         val url = prefs.getString("API_URL", null)
         val token = prefs.getString("API_TOKEN", null)
         if (url.isNullOrBlank() || token.isNullOrBlank()) return Result.failure()
-        val api = NetworkClient.create(url, token)
+        val api = GrocyScanApi(url, token)
 
         return try {
             // Gone means it was undone or already used up: nothing to fix.
@@ -57,9 +57,9 @@ class StockEntryFixWorker(context: Context, params: WorkerParameters) : Coroutin
             Result.success()
         } catch (e: IOException) {
             retryOrGiveUp(e)
-        } catch (e: HttpException) {
-            if (e.code() >= 500) retryOrGiveUp(e) else {
-                Log.e(TAG, "Stock entry fix refused: HTTP ${e.code()}")
+        } catch (e: GrocyHttpException) {
+            if (e.code >= 500) retryOrGiveUp(e) else {
+                Log.e(TAG, "Stock entry fix refused: HTTP ${e.code}")
                 Result.failure()
             }
         }

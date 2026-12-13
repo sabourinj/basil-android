@@ -57,7 +57,7 @@ import com.basil.grocyscanner.ui.BasilTab
 import com.basil.grocyscanner.ui.BasilViewModel
 import com.basil.grocyscanner.ui.theme.BasilTheme
 import com.basil.grocyscanner.ui.theme.BasilTypography
-import com.basil.grocyscanner.data.GrocyApi
+import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.data.UserfieldCreateRequest
 import com.basil.grocyscanner.ui.CameraScanning
 import com.basil.grocyscanner.ui.inventory.ProductStockSheet
@@ -72,14 +72,6 @@ import com.basil.grocyscanner.data.GeminiModels
 import com.basil.grocyscanner.data.SecurePrefs
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.OkHttpClient
-import okhttp3.RequestBody
-import okhttp3.logging.HttpLoggingInterceptor
-import okio.BufferedSink
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
-import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity(), ScannerKeyHost {
 
@@ -744,42 +736,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     }
 
     private fun initializeApi(url: String, token: String, geminiKey: String?) {
-        var safeUrl = if (url.endsWith("/")) url else "$url/"
-        if (!safeUrl.endsWith("api/")) safeUrl += "api/"
-
-        // One line per request: whole bodies (the full stock list, every product) cost a
-        // slow device real time, and the key never belongs in the device log
-        val logging = HttpLoggingInterceptor { Log.d("GrocyNetwork", it) }
-        logging.level = HttpLoggingInterceptor.Level.BASIC
-        logging.redactHeader("GROCY-API-KEY")
-
-        val okHttpClient = OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(false)
-            .addInterceptor { chain ->
-                val original = chain.request()
-                val requestBuilder = original.newBuilder()
-                    .header("GROCY-API-KEY", token)
-                    .header("Accept", "application/json")
-
-                if (original.body != null) {
-                    val oldBody = original.body
-                    val newBody = object : RequestBody() {
-                        override fun contentType() = "application/json".toMediaTypeOrNull()
-                        override fun contentLength() = oldBody?.contentLength() ?: -1L
-                        override fun writeTo(sink: BufferedSink) { oldBody?.writeTo(sink) }
-                    }
-                    requestBuilder.method(original.method, newBody)
-                }
-                chain.proceed(requestBuilder.build())
-            }.addInterceptor(logging).build()
-
-        val retrofit = Retrofit.Builder().baseUrl(safeUrl).client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create()).build()
-
-        val grocyApi = retrofit.create(GrocyApi::class.java)
+        // The same Grocy client the tab screens use
+        val grocyApi = GrocyScanApi(url, token)
 
         lifecycleScope.launch {
             // The tab screens read Grocy on their own; point them at the same server
@@ -790,10 +748,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 Log.e("BasilDebug", "Schema setup failed, but continuing: ${e.message}")
             }
             grocyKeyUser = try {
-                val reply = grocyApi.getCurrentUser()
-                val user = if (reply.isJsonArray) reply.asJsonArray.firstOrNull()?.asJsonObject else reply.asJsonObject
-                fun field(name: String) = user?.get(name)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
-                field("display_name") ?: field("username")
+                grocyApi.getCurrentUserName()
             } catch (e: Exception) {
                 Log.w("BasilDebug", "Couldn't ask Grocy who the API key belongs to: ${e.message}")
                 null
@@ -809,8 +764,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         }
     }
 
-    private suspend fun runInitialSetup(api: GrocyApi) {
-        val existingFields = api.getUserfields()
+    private suspend fun runInitialSetup(api: GrocyScanApi) {
+        val existingFields = api.getUserfieldDefinitions()
 
         // 1. Expiration Strategy for Product Groups
         val expStrategyExists = existingFields.any {

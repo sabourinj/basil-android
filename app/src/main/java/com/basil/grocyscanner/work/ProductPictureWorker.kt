@@ -7,19 +7,23 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.basil.grocyscanner.data.SecurePrefs
+import com.basil.grocyscanner.data.remote.GrocyApi
+import com.basil.grocyscanner.data.remote.GrocyClientFactory
+import com.basil.grocyscanner.data.remote.jsonFields
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.http.contentLength
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.Base64
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 /**
  * Gives a product its picture in Grocy, off the scan: either a photo taken on this phone
@@ -45,7 +49,12 @@ class ProductPictureWorker(context: Context, params: WorkerParameters) : Corouti
                 if (filePath != null) File(filePath).takeIf { it.exists() }?.readBytes() else download(imageUrl!!)
             } ?: return done(filePath, Result.failure())
             val jpeg = withContext(Dispatchers.Default) { shrink(original) } ?: return done(filePath, Result.failure())
-            withContext(Dispatchers.IO) { upload(apiBase(baseUrl), token, productId, jpeg) }
+            val api = try {
+                GrocyClientFactory.create(baseUrl, token)
+            } catch (e: IllegalArgumentException) {
+                return done(filePath, Result.failure())
+            }
+            upload(api, productId, jpeg)
             done(filePath, Result.success())
         } catch (e: IOException) {
             Log.w(TAG, "Picture for product $productId didn't go up: ${e.message}")
@@ -59,17 +68,14 @@ class ProductPictureWorker(context: Context, params: WorkerParameters) : Corouti
         return result
     }
 
-    private fun download(url: String): ByteArray? {
-        val request = Request.Builder().url(url).build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code} fetching the picture")
-            val body = response.body ?: return null
-            if (body.contentLength() > MAX_DOWNLOAD_BYTES) return null
-            return body.bytes().takeIf { it.size <= MAX_DOWNLOAD_BYTES }
-        }
+    private suspend fun download(url: String): ByteArray? {
+        val response = downloads.get(url)
+        if (!response.status.isSuccess()) throw IOException("HTTP ${response.status.value} fetching the picture")
+        if ((response.contentLength() ?: 0) > MAX_DOWNLOAD_BYTES) return null
+        return response.bodyAsBytes().takeIf { it.size <= MAX_DOWNLOAD_BYTES }
     }
 
-    private fun upload(apiBase: String, token: String, productId: Int, jpeg: ByteArray) {
+    private suspend fun upload(api: GrocyApi, productId: Int, jpeg: ByteArray) {
         val encoder = Base64.getEncoder()
         fun b64(text: String) = encoder.encodeToString(text.toByteArray(Charsets.UTF_8))
         // Grocy names files by their base64; one with "/" or "+" in it would break the URL
@@ -78,22 +84,11 @@ class ProductPictureWorker(context: Context, params: WorkerParameters) : Corouti
             fileName = "basil-" + UUID.randomUUID().toString().replace("-", "").take(12) + ".jpg"
         } while (b64(fileName).any { it == '/' || it == '+' })
 
-        val put = Request.Builder()
-            .url("${apiBase}files/productpictures/${b64(fileName)}")
-            .header("GROCY-API-KEY", token)
-            .put(jpeg.toRequestBody("application/octet-stream".toMediaType()))
-            .build()
-        client.newCall(put).execute().use { if (!it.isSuccessful) throw IOException("HTTP ${it.code} uploading the picture: ${it.body?.string()?.take(500)}") }
+        val put = api.uploadFile("productpictures", b64(fileName), jpeg)
+        if (!put.isSuccessful) throw IOException("HTTP ${put.code} uploading the picture: ${put.text.take(500)}")
 
-        val name = JSONObject().put("picture_file_name", fileName).toString()
-        val update = Request.Builder()
-            .url("${apiBase}objects/products/$productId")
-            .header("GROCY-API-KEY", token)
-            // As bytes: a String body gets "; charset=utf-8" added, and Grocy rejects
-            // any Content-Type but exactly application/json
-            .put(name.toByteArray(Charsets.UTF_8).toRequestBody("application/json".toMediaType()))
-            .build()
-        client.newCall(update).execute().use { if (!it.isSuccessful) throw IOException("HTTP ${it.code} naming the picture: ${it.body?.string()?.take(500)}") }
+        val named = api.updateProductRaw(productId, jsonFields(mapOf("picture_file_name" to fileName), keepNulls = false))
+        if (!named.isSuccessful) throw IOException("HTTP ${named.code} naming the picture: ${named.text.take(500)}")
     }
 
     companion object {
@@ -108,18 +103,14 @@ class ProductPictureWorker(context: Context, params: WorkerParameters) : Corouti
         /** Where photos wait to go up; FileProvider shares this folder with the camera app. */
         fun photoDir(context: Context): File = File(context.filesDir, "product_photos").apply { mkdirs() }
 
-        private val client by lazy {
-            OkHttpClient.Builder()
-                .connectTimeout(30, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .writeTimeout(60, TimeUnit.SECONDS)
-                .build()
-        }
-
-        private fun apiBase(url: String): String {
-            var base = if (url.endsWith("/")) url else "$url/"
-            if (!base.endsWith("api/")) base += "api/"
-            return base
+        // For a barcode source's picture, on any site
+        private val downloads by lazy {
+            HttpClient(OkHttp) {
+                install(HttpTimeout) {
+                    connectTimeoutMillis = 30_000
+                    socketTimeoutMillis = 60_000
+                }
+            }
         }
 
         /** Re-encodes as a JPEG no bigger than [MAX_EDGE_PX] on its long side; null if it isn't a picture. */

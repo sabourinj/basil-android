@@ -6,6 +6,11 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.basil.grocyscanner.data.*
+import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
+import com.basil.grocyscanner.data.remote.GrocyStockAddRequest
+import com.basil.grocyscanner.data.remote.GrocyStockConsumeRequest
+import com.basil.grocyscanner.data.remote.GrocyStockOpenRequest
+import com.basil.grocyscanner.data.remote.GrocyStockTransferRequest
 import com.basil.grocyscanner.work.EnrichmentRequest
 import com.basil.grocyscanner.work.EnrichmentScheduler
 import com.basil.grocyscanner.work.EnrichmentWorker
@@ -18,7 +23,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import retrofit2.HttpException
+import com.basil.grocyscanner.data.remote.GrocyHttpException
 import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -34,7 +39,7 @@ enum class ScanSound { ERROR, SERVER_ERROR, PRINTED, UNDONE }
 data class PhotoPrompt(val productId: Int, val productName: String)
 
 class ScannerViewModel(
-    private val api: GrocyApi,
+    private val api: GrocyScanApi,
     private val geminiApiKey: String?,
     private val enrichment: EnrichmentScheduler? = null,
     private val geminiModelName: String = GeminiConfig.DEFAULT_MODEL,
@@ -140,7 +145,7 @@ class ScannerViewModel(
     // its own sound, distinct from "Grocy refused this item".
     private fun errorSoundFor(cause: Throwable?): ScanSound = when {
         cause is IOException -> ScanSound.SERVER_ERROR
-        cause is HttpException && cause.code() >= 500 -> ScanSound.SERVER_ERROR
+        cause is GrocyHttpException && cause.code >= 500 -> ScanSound.SERVER_ERROR
         else -> ScanSound.ERROR
     }
 
@@ -332,10 +337,10 @@ class ScannerViewModel(
             // Relocate the stock
             api.transferStock(
                 product.id,
-                TransferStockRequest(
+                GrocyStockTransferRequest(
                     amount = moveAmount,
-                    location_id_to = locationId,
-                    location_id_from = sourceLocationId
+                    locationIdFrom = sourceLocationId,
+                    locationIdTo = locationId
                 )
             )
 
@@ -349,17 +354,17 @@ class ScannerViewModel(
                 lastScannedBarcode = barcode,
                 addedAmount = moveAmount
             )
-        } catch (e: HttpException) {
-            val errorBody = e.response()?.errorBody()?.string() ?: ""
-            Log.e("BasilDebug", "Transfer HTTP Error ${e.code()}: $errorBody")
+        } catch (e: GrocyHttpException) {
+            val errorBody = e.body
+            Log.e("BasilDebug", "Transfer HTTP Error ${e.code}: $errorBody")
 
-            if (e.code() == 400) {
+            if (e.code == 400) {
                 showError("Product not found in Grocy.")
-            } else if (e.code() == 405) {
+            } else if (e.code == 405) {
                 val detail = if (currentProduct?.is_parent == 1) " (Parent Product)" else ""
                 showError("Transfer not allowed$detail. Check settings.")
             } else {
-                showError("Transfer failed: HTTP ${e.code()}", e)
+                showError("Transfer failed: HTTP ${e.code}", e)
             }
         } catch (e: Exception) {
             Log.e("BasilDebug", "Transfer failed", e)
@@ -386,7 +391,7 @@ class ScannerViewModel(
             val bDetails = if (response.barcode?.id == null || response.barcode.amount == null) fetchBarcodeDetails(barcode) else null
             scanAmount = response.barcode?.amount ?: bDetails?.amount ?: 1.0
             barcodeId = response.barcode?.id ?: bDetails?.id
-        } catch (e: HttpException) {
+        } catch (e: GrocyHttpException) {
             if (_currentMode.value == AppMode.INVENTORY || _currentMode.value == AppMode.CONSUME) {
                 showError("Product not found in Grocy.")
                 return
@@ -402,12 +407,12 @@ class ScannerViewModel(
             try {
                 lookUpUnknownBarcode(barcode, lookup)
             } catch (ex: Exception) {
-                val detail = (ex as? HttpException)?.response()?.errorBody()?.string()?.take(500)
+                val detail = (ex as? GrocyHttpException)?.body?.take(500)
                 Log.w("BasilDebug", "External lookup failed: ${ex.message} $detail")
                 if (ex is java.io.IOException) {
                     externalLookupError = "Network error during external lookup."
-                } else if (ex is HttpException) {
-                    externalLookupError = "Barcode lookup failed (HTTP ${ex.code()})."
+                } else if (ex is GrocyHttpException) {
+                    externalLookupError = "Barcode lookup failed (HTTP ${ex.code})."
                 }
             }
 
@@ -419,12 +424,12 @@ class ScannerViewModel(
                 scanAmount = newResponse.barcode?.amount ?: bDetails?.amount ?: 1.0
                 barcodeId = newResponse.barcode?.id ?: bDetails?.id
                 isNewlyAdded = true
-            } catch (e: HttpException) {
-                if (e.code() == 400) {
+            } catch (e: GrocyHttpException) {
+                if (e.code == 400) {
                     val detail = if (externalLookupError != null) "\n($externalLookupError)" else ""
                     showError("Barcode not recognized.$detail")
                 } else {
-                    showError("HTTP ${e.code()}: Unable to identify product.", e)
+                    showError("HTTP ${e.code}: Unable to identify product.", e)
                 }
                 return
             } catch (e: Exception) {
@@ -674,8 +679,8 @@ class ScannerViewModel(
                 }
                 loadInventoryResult(api.getProductById(productId).product, quiet = true)
                 onDone()
-            } catch (e: HttpException) {
-                showError("HTTP ${e.code()}: Couldn't change the stock entry", e)
+            } catch (e: GrocyHttpException) {
+                showError("HTTP ${e.code}: Couldn't change the stock entry", e)
             } catch (e: Exception) {
                 showError("Connection Error: Couldn't change the stock entry", e)
             }
@@ -701,7 +706,7 @@ class ScannerViewModel(
             try {
                 loadInventoryResult(api.getProductByBarcode(barcode).product)
             } catch (e: Exception) {
-                val notFound = (e as? retrofit2.HttpException)?.code() in listOf(400, 404)
+                val notFound = (e as? GrocyHttpException)?.code in listOf(400, 404)
                 showError(if (notFound) "Nothing in Grocy has barcode $barcode." else "Couldn't look up $barcode in Grocy.", e)
             }
         }
@@ -785,8 +790,8 @@ class ScannerViewModel(
 
             try {
                 if (_currentMode.value == AppMode.PURCHASE) {
-                    val result = api.addStock(productId, AddStockRequest(amount, price, expireDate, target?.id))
-                    lastStockUuid = result.firstOrNull()?.stock_id
+                    val result = api.addStock(productId, GrocyStockAddRequest(amount, bestBeforeDate = expireDate, price = price, locationId = target?.id))
+                    lastStockUuid = result.firstOrNull()?.stockId
                 } else {
                     // Device location set: take it from there when there's enough there,
                     // otherwise let Grocy choose as usual (for the whole amount)
@@ -799,12 +804,12 @@ class ScannerViewModel(
                             null
                         }
                     }
-                    val result = api.consumeStock(productId, ConsumeStockRequest(amount, fromId))
+                    val result = api.consumeStock(productId, GrocyStockConsumeRequest(amount, locationId = fromId))
                     // No id means no Undo button, rather than a button that can't work.
-                    consumeTransactionId = result.firstNotNullOfOrNull { it.transaction_id }
+                    consumeTransactionId = result.firstNotNullOfOrNull { it.transactionId }
                     if (deviceId != null) {
                         // Say where it actually came from, especially when it wasn't here
-                        val usedId = fromId ?: result.firstNotNullOfOrNull { it.location_id }
+                        val usedId = fromId ?: result.firstNotNullOfOrNull { it.locationId }
                         consumedFrom = usedId?.let { id -> deviceLocationName(id) }
                     }
                 }
@@ -843,11 +848,11 @@ class ScannerViewModel(
                     performQuickAction(productId, "print", lastStockUuid, amount, announce = true)
                 }
 
-            } catch (e: HttpException) {
-                if (_currentMode.value == AppMode.CONSUME && e.code() == 400) {
+            } catch (e: GrocyHttpException) {
+                if (_currentMode.value == AppMode.CONSUME && e.code == 400) {
                     showError("No stock found to consume!")
                 } else {
-                    showError("HTTP ${e.code()}: Action failed", e)
+                    showError("HTTP ${e.code}: Action failed", e)
                 }
             } catch (e: Exception) {
                 showError("Connection Error: Action failed", e)
@@ -910,8 +915,8 @@ class ScannerViewModel(
                     parentStock = fetchParentStock(updatedData.product, remaining),
                     isPrinting = false
                 )
-            } catch (e: HttpException) {
-                showError("HTTP ${e.code()}: Quantity change failed", e)
+            } catch (e: GrocyHttpException) {
+                showError("HTTP ${e.code}: Quantity change failed", e)
             } catch (e: Exception) {
                 showError("Connection Error: Quantity change failed", e)
             } finally {
@@ -945,11 +950,11 @@ class ScannerViewModel(
                     isUndone = true
                 )
                 playSound(ScanSound.UNDONE)
-            } catch (e: HttpException) {
-                val body = e.response()?.errorBody()?.string().orEmpty()
+            } catch (e: GrocyHttpException) {
+                val body = e.body
                 showError(
-                    if (e.code() == 400 && body.contains("undone", ignoreCase = true)) "Already undone"
-                    else "HTTP ${e.code()}: Undo failed",
+                    if (e.code == 400 && body.contains("undone", ignoreCase = true)) "Already undone"
+                    else "HTTP ${e.code}: Undo failed",
                     e
                 )
             } catch (e: Exception) {
@@ -1002,7 +1007,7 @@ class ScannerViewModel(
     fun openInventoryEntry(productId: Int, stockId: String?) {
         viewModelScope.launch {
             try {
-                api.openStock(productId, OpenStockRequest(1, stock_entry_id = stockId))
+                api.openStock(productId, GrocyStockOpenRequest(stockEntryId = stockId))
                 (_state.value as? AppState.InventoryResult)?.let { refreshInventoryAfterOpen(it, productId) }
             } catch (e: Exception) {
                 showError("Connection Error: Open failed", e)
@@ -1059,10 +1064,10 @@ class ScannerViewModel(
                         } else if (currentState is AppState.InventoryResult) {
                             _state.value = currentState.copy(isAddingToList = true)
                         }
-                        api.addToShoppingList(AddToShoppingListRequest(product_id = productId, amount = 1))
+                        api.addToShoppingList(productId)
                     }
                     "open" -> {
-                        api.openStock(productId, OpenStockRequest(1))
+                        api.openStock(productId, GrocyStockOpenRequest())
                         val currentState = _state.value
                         if (currentState is AppState.Success) {
                             _state.value = currentState.copy(isOpened = true)
@@ -1145,7 +1150,7 @@ class ScannerViewModel(
                 // 1. Link child barcode
                 val childDetails = fetchBarcodeDetails(childBarcode)
                 if (childDetails == null) {
-                    api.addBarcode(BarcodeDetails(barcode = childBarcode, product_id = productId, amount = 1.0))
+                    api.addBarcode(GrocyCreateBarcodeRequest(productId = productId, barcode = childBarcode, amount = 1.0))
                 } else if (childDetails.product_id != productId) {
                     api.updateBarcode(childDetails.id!!, mapOf("product_id" to productId, "amount" to 1.0, "barcode" to childBarcode))
                 }
@@ -1159,7 +1164,7 @@ class ScannerViewModel(
                 // 3. Stock Correction: Add the remaining items (Total - What we already added)
                 val extraToAdd = quantity - previousAddedAmount
                 if (extraToAdd > 0) {
-                    api.addStock(productId, AddStockRequest(extraToAdd, previousPrice, previousExpire, deviceLocation()?.id))
+                    api.addStock(productId, GrocyStockAddRequest(extraToAdd, bestBeforeDate = previousExpire, price = previousPrice, locationId = deviceLocation()?.id))
                 }
 
                 // 4. Final Success State

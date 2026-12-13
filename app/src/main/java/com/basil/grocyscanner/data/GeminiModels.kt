@@ -1,23 +1,15 @@
 package com.basil.grocyscanner.data
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
-import java.io.IOException
-import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 data class GeminiModelOption(val id: String, val label: String)
 
 // Lists the Gemini models worth offering in Settings: stable Flash models that
 // can generate text, newest first.
 object GeminiModels {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
-
     // Variants that aren't plain text models, or aren't stable
     private val EXCLUDED = listOf("preview", "exp", "tts", "image", "live", "audio", "embedding", "thinking", "latest")
     private val VERSION = Regex("""gemini-(\d+(?:\.\d+)?)""")
@@ -28,36 +20,27 @@ object GeminiModels {
 
     val latestOption = GeminiModelOption(GeminiConfig.LATEST_FLASH_ALIAS, "Latest Flash (auto)")
 
-    suspend fun fetchFlashModels(apiKey: String): List<GeminiModelOption> = withContext(Dispatchers.IO) {
-        // Key in a header, not the URL, so it never shows up in logs.
-        val request = Request.Builder()
-            .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000")
-            .header("x-goog-api-key", apiKey)
-            .build()
-        val body = client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            response.body?.string() ?: throw IOException("Empty response")
-        }
-        val models = JSONObject(body).optJSONArray("models") ?: return@withContext emptyList()
+    suspend fun fetchFlashModels(apiKey: String): List<GeminiModelOption> =
+        flashModels(GeminiClient.shared.listModels(apiKey))
 
-        (0 until models.length())
-            .map { models.getJSONObject(it) }
-            .filter { m ->
-                val methods = m.optJSONArray("supportedGenerationMethods")
-                val generates = methods != null && (0 until methods.length()).any { methods.getString(it) == "generateContent" }
-                val id = m.optString("name").removePrefix("models/")
-                generates && id.startsWith("gemini-") && "flash" in id && EXCLUDED.none { it in id }
-            }
-            .map { m ->
-                val id = m.optString("name").removePrefix("models/")
-                GeminiModelOption(id, m.optString("displayName").ifBlank { id })
-            }
-            .distinctBy { it.id }
-            .sortedWith(
-                compareByDescending<GeminiModelOption> { versionPart(it.id, 0) }
-                    .thenByDescending { versionPart(it.id, 1) }
-                    .thenBy { "lite" in it.id } // Flash before Flash-Lite
-                    .thenBy { it.id }
-            )
-    }
+    // Picks and orders the Flash models from Gemini's model list
+    fun flashModels(models: List<JsonObject>): List<GeminiModelOption> = models
+        .filter { m ->
+            val methods = (m["supportedGenerationMethods"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+            val id = m.id()
+            "generateContent" in methods && id.startsWith("gemini-") && "flash" in id && EXCLUDED.none { it in id }
+        }
+        .map { m ->
+            val id = m.id()
+            GeminiModelOption(id, m.optString("displayName").ifBlank { id })
+        }
+        .distinctBy { it.id }
+        .sortedWith(
+            compareByDescending<GeminiModelOption> { versionPart(it.id, 0) }
+                .thenByDescending { versionPart(it.id, 1) }
+                .thenBy { "lite" in it.id } // Flash before Flash-Lite
+                .thenBy { it.id }
+        )
+
+    private fun JsonObject.id() = optString("name").removePrefix("models/")
 }

@@ -3,50 +3,9 @@ package com.basil.grocyscanner.data.remote
 import com.basil.grocyscanner.domain.model.ItemCategorizer
 import com.basil.grocyscanner.domain.model.LookupSource
 import com.basil.grocyscanner.domain.model.NewItemDraft
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CancellationException
-import okhttp3.OkHttpClient
-import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
-import java.util.concurrent.TimeUnit
 
-class BarcodeLookupRepository {
-    private val moshi: Moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
-
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .addInterceptor { chain ->
-            val request = chain.request().newBuilder()
-                .header("User-Agent", "BasilInventoryAndroid/1.0")
-                .build()
-            chain.proceed(request)
-        }
-        .build()
-
-    private val openFoodFactsApi: OpenFactsApi = Retrofit.Builder()
-        .baseUrl("https://world.openfoodfacts.org/")
-        .client(httpClient)
-        .addConverterFactory(MoshiConverterFactory.create(moshi))
-        .build()
-        .create(OpenFactsApi::class.java)
-
-    private val openProductsFactsApi: OpenFactsApi = Retrofit.Builder()
-        .baseUrl("https://world.openproductsfacts.org/")
-        .client(httpClient)
-        .addConverterFactory(MoshiConverterFactory.create(moshi))
-        .build()
-        .create(OpenFactsApi::class.java)
-
-    private val upcItemDbApi: UpcItemDbApi = Retrofit.Builder()
-        .baseUrl("https://api.upcitemdb.com/")
-        .client(httpClient)
-        .addConverterFactory(MoshiConverterFactory.create(moshi))
-        .build()
-        .create(UpcItemDbApi::class.java)
+class BarcodeLookupRepository(private val catalogs: BarcodeCatalogs = BarcodeCatalogs()) {
 
     suspend fun lookupBarcode(barcode: String): NewItemDraft {
         val cleanCode = barcode.trim()
@@ -54,7 +13,7 @@ class BarcodeLookupRepository {
 
         // 1. Open Food Facts (groceries, pantry, beverages, snacks)
         try {
-            val response = openFoodFactsApi.getProduct(cleanCode)
+            val response = catalogs.openFoodFacts(cleanCode)
             val product = response.product
             val resolvedName = listOfNotNull(
                 product?.productName?.takeIf { it.isNotBlank() },
@@ -80,7 +39,7 @@ class BarcodeLookupRepository {
 
         // 2. Open Products Facts (household goods)
         try {
-            val response = openProductsFactsApi.getProduct(cleanCode)
+            val response = catalogs.openProductsFacts(cleanCode)
             val product = response.product
             val resolvedName = listOfNotNull(
                 product?.productName?.takeIf { it.isNotBlank() },
@@ -106,7 +65,7 @@ class BarcodeLookupRepository {
 
         // 3. UPCitemdb (general retail UPCs)
         try {
-            val response = upcItemDbApi.lookupUpc(cleanCode)
+            val response = catalogs.upcItemDb(cleanCode)
             val item = response.items?.firstOrNull()
             val title = item?.title?.takeIf { it.isNotBlank() }
             if (title != null) {

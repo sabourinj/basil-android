@@ -5,19 +5,20 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.basil.grocyscanner.data.GeminiClient
 import com.basil.grocyscanner.data.GeminiConfig
-import com.basil.grocyscanner.data.GrocyApi
+import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.data.GrocyLocation
 import com.basil.grocyscanner.data.GrocyProductGroup
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import com.basil.grocyscanner.data.NetworkClient
 import com.basil.grocyscanner.data.ProductDetails
 import com.basil.grocyscanner.data.SecurePrefs
-import com.google.ai.client.generativeai.GenerativeModel
-import com.google.ai.client.generativeai.type.generationConfig
-import org.json.JSONObject
-import retrofit2.HttpException
+import com.basil.grocyscanner.data.optDouble
+import com.basil.grocyscanner.data.optInt
+import com.basil.grocyscanner.data.optString
+import kotlinx.serialization.json.JsonObject
+import com.basil.grocyscanner.data.remote.GrocyHttpException
 import java.io.IOException
 
 // Fills in what a shopping-mode purchase skipped so the scan never waited on
@@ -54,16 +55,16 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
             ?.takeIf { prefs.getBoolean("AI_ENABLED", false) && it.isNotBlank() }
             ?: return Result.success() // AI is off: nothing to fill in
 
-        val api = NetworkClient.create(url, token)
+        val api = GrocyScanApi(url, token)
 
         return try {
             enrich(api, geminiKey, GeminiConfig.model(prefs), productId, isNew, needsPrice, needsBestBefore, stockId, inFreezer)
             Result.success()
         } catch (e: IOException) {
             retryOrGiveUp(e)
-        } catch (e: HttpException) {
-            if (e.code() >= 500) retryOrGiveUp(e) else {
-                Log.e(TAG, "Enrichment refused by Grocy: HTTP ${e.code()}")
+        } catch (e: GrocyHttpException) {
+            if (e.code >= 500) retryOrGiveUp(e) else {
+                Log.e(TAG, "Enrichment refused by Grocy: HTTP ${e.code}")
                 Result.failure()
             }
         } catch (e: Exception) {
@@ -78,7 +79,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
     }
 
     private suspend fun enrich(
-        api: GrocyApi,
+        api: GrocyScanApi,
         geminiKey: String,
         modelName: String,
         productId: Int,
@@ -168,7 +169,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
     }
 
     private suspend fun linkParent(
-        api: GrocyApi,
+        api: GrocyScanApi,
         child: ProductDetails,
         allProducts: List<ProductDetails>,
         parentName: String,
@@ -190,7 +191,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
             child.qu_id_stock?.let { payload["qu_id_stock"] = it }
             child.qu_factor_purchase_to_stock?.let { payload["qu_factor_purchase_to_stock"] = it }
 
-            parentId = api.createProduct(payload).created_object_id ?: return
+            parentId = api.createProduct(payload) ?: return
             try {
                 api.updateProductUserfields(parentId, mapOf("parent_product" to "1"))
             } catch (e: Exception) {
@@ -214,24 +215,15 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
         const val KEY_STOCK_ID = "stock_id"
         const val KEY_IN_FREEZER = "in_freezer"
 
-        suspend fun askGemini(geminiKey: String, modelName: String, prompt: String): JSONObject =
-            JSONObject(askGeminiJsonText(geminiKey, modelName, prompt))
+        suspend fun askGemini(geminiKey: String, modelName: String, prompt: String): JsonObject =
+            GeminiClient.shared.generateJson(geminiKey, modelName, prompt)
 
         // The raw JSON text of a reply. A little temperature suits ideas; facts want none.
-        suspend fun askGeminiJsonText(geminiKey: String, modelName: String, prompt: String, temperature: Float = 0.0f): String {
-            val model = GenerativeModel(
-                modelName = modelName,
-                apiKey = geminiKey,
-                generationConfig = generationConfig {
-                    responseMimeType = "application/json"
-                    this.temperature = temperature
-                }
-            )
-            return model.generateContent(prompt).text ?: throw IllegalStateException("Empty Gemini reply")
-        }
+        suspend fun askGeminiJsonText(geminiKey: String, modelName: String, prompt: String, temperature: Float = 0.0f): String =
+            GeminiClient.shared.generateText(geminiKey, modelName, prompt, temperature)
 
         // Product fields from a reply that included the shelf-life keys
-        fun productDetailsUpdate(json: JSONObject, locationId: Int?, groupId: Int?): Map<String, Any> {
+        fun productDetailsUpdate(json: JsonObject, locationId: Int?, groupId: Int?): Map<String, Any> {
             val update = mutableMapOf<String, Any>(
                 "default_best_before_days" to json.optInt("default_best_before_days", 0),
                 "default_best_before_days_after_open" to json.optInt("default_best_before_days_after_open", 0),

@@ -24,16 +24,20 @@ import com.basil.grocyscanner.domain.model.InventoryItem
 import com.basil.grocyscanner.domain.model.InventoryLocationOption
 import com.basil.grocyscanner.domain.model.ItemCategory
 import com.basil.grocyscanner.domain.model.SmartOptionRanker
-import okhttp3.Call
-import okhttp3.Connection
-import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
+import com.basil.grocyscanner.data.remote.GrocyApi
+import com.basil.grocyscanner.data.remote.GrocyHttp.followGrocyRedirects
+import com.basil.grocyscanner.data.remote.GrocyHttp.grocyDefaults
+import com.basil.grocyscanner.data.remote.GrocyJson
+import com.basil.grocyscanner.data.remote.jsonFields
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.headersOf
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,7 +45,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 class GrocyMapperTest {
 
@@ -229,7 +232,7 @@ class GrocyMapperTest {
     }
 
     @Test
-    fun moshi_parsesQuotedNumericStringsFromPhpSqliteGrocy() {
+    fun json_parsesQuotedNumericStringsFromPhpSqliteGrocy() {
         val json = """
             {
               "id": "42",
@@ -238,8 +241,7 @@ class GrocyMapperTest {
               "min_stock_amount": "4.0"
             }
         """.trimIndent()
-        val adapter = GrocyClientFactory.moshi.adapter(GrocyProductDto::class.java)
-        val parsed = adapter.fromJson(json)!!
+        val parsed = GrocyJson.decodeFromString<GrocyProductDto>(json)
         assertEquals(42, parsed.id)
         assertEquals(2, parsed.locationId)
         assertEquals(4.0, parsed.minStockAmount!!, 0.001)
@@ -391,9 +393,7 @@ class GrocyMapperTest {
 
     @Test
     fun grocyClientFactory_serializesWriteRequestsAndExplicitNullsCleanly() {
-        val addJson = GrocyClientFactory.moshi
-            .adapter(GrocyStockAddRequest::class.java)
-            .toJson(
+        val addJson = GrocyJson.encodeToString<GrocyStockAddRequest>(
                 GrocyStockAddRequest(
                     amount = 2.0,
                     bestBeforeDate = "2026-12-31",
@@ -407,16 +407,12 @@ class GrocyMapperTest {
         assertTrue(addJson.contains("\"location_id\":3"))
         assertFalse(addJson.contains("\"note\""))
 
-        val consumeJson = GrocyClientFactory.moshi
-            .adapter(GrocyStockConsumeRequest::class.java)
-            .toJson(GrocyStockConsumeRequest(amount = 1.0, locationId = 2))
+        val consumeJson = GrocyJson.encodeToString<GrocyStockConsumeRequest>(GrocyStockConsumeRequest(amount = 1.0, locationId = 2))
         assertTrue(consumeJson.contains("\"transaction_type\":\"consume\""))
         assertTrue(consumeJson.contains("\"spoiled\":false"))
         assertFalse(consumeJson.contains("exact_amount"))
 
-        val invJson = GrocyClientFactory.moshi
-            .adapter(GrocyStockInventoryRequest::class.java)
-            .toJson(
+        val invJson = GrocyJson.encodeToString<GrocyStockInventoryRequest>(
                 GrocyStockInventoryRequest(
                     newAmount = 5.0,
                     bestBeforeDate = "2999-12-31",
@@ -427,9 +423,7 @@ class GrocyMapperTest {
         assertTrue(invJson.contains("\"best_before_date\":\"2999-12-31\""))
         assertTrue(invJson.contains("\"location_id\":1"))
 
-        val transferJson = GrocyClientFactory.moshi
-            .adapter(GrocyStockTransferRequest::class.java)
-            .toJson(
+        val transferJson = GrocyJson.encodeToString<GrocyStockTransferRequest>(
                 GrocyStockTransferRequest(
                     amount = 2.5,
                     locationIdFrom = 1,
@@ -441,7 +435,7 @@ class GrocyMapperTest {
         assertTrue(transferJson.contains("\"location_id_to\":3"))
         assertFalse(transferJson.contains("stock_entry_id"))
 
-        val productPutJson = GrocyClientFactory.serializeMapToJson(
+        val productPutJson = jsonFields(
             linkedMapOf(
                 "name" to "Oat Milk",
                 "description" to "",
@@ -449,8 +443,8 @@ class GrocyMapperTest {
                 "min_stock_amount" to 2,
                 "product_group_id" to null,
             ),
-            serializeNulls = true,
-        )
+            keepNulls = true,
+        ).toString()
         assertTrue(productPutJson.contains("\"product_group_id\":null"))
         assertTrue(productPutJson.contains("\"min_stock_amount\":2"))
         assertTrue(productPutJson.contains("\"description\":\"\""))
@@ -470,92 +464,109 @@ class GrocyMapperTest {
         assertNull(GrocyClientFactory.extractErrorMessage("   "))
     }
 
-    @Test
-    fun grocyInterceptor_normalizesJsonContentTypeAndPreservesMethodAcrossHttpToHttpsRedirect() {
-        val interceptor = GrocyClientFactory.createGrocyInterceptor("secret-key")
-        val seenRequests = mutableListOf<Request>()
-        val initialBody = """{"name":"Milk"}""".toRequestBody("application/json; charset=UTF-8".toMediaType())
-        val initialRequest = Request.Builder()
-            .url("http://grocy.example.com/api/objects/products/7")
-            .put(initialBody)
-            .build()
+    // A client like the app's, on a fake Grocy that answers each request with [handler]
+    private fun fakeGrocy(seen: MutableList<HttpRequestData>, handler: (HttpRequestData) -> Pair<HttpStatusCode, String?>) =
+        GrocyApi(
+            "http://grocy.example.com/",
+            "secret-key",
+            HttpClient(MockEngine { req ->
+                seen += req
+                val (status, location) = handler(req)
+                respond("", status, if (location != null) headersOf(HttpHeaders.Location, location) else headersOf())
+            }) { grocyDefaults() }.followGrocyRedirects(),
+        )
 
-        val chain = FakeInterceptorChain(initialRequest) { req ->
-            seenRequests.add(req)
-            if (req.url.scheme == "http") {
-                Response.Builder()
-                    .request(req)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(301)
-                    .message("Moved Permanently")
-                    .header("Location", "https://grocy.example.com/api/objects/products/7")
-                    .body("".toResponseBody("text/plain".toMediaType()))
-                    .build()
+    private fun HttpRequestData.bodyText() = String((body as OutgoingContent.ByteArrayContent).bytes())
+
+    @Test
+    fun grocyRedirects_keepMethodBodyKeyAndPlainJsonTypeAcrossHttpToHttps() = runBlocking {
+        val seen = mutableListOf<HttpRequestData>()
+        val api = fakeGrocy(seen) { req ->
+            if (req.url.protocol.name == "http") {
+                HttpStatusCode.MovedPermanently to "https://grocy.example.com/api/objects/products/7"
             } else {
-                Response.Builder()
-                    .request(req)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(204)
-                    .message("No Content")
-                    .body("".toResponseBody("application/json".toMediaType()))
-                    .build()
+                HttpStatusCode.NoContent to null
             }
         }
 
-        val response = interceptor.intercept(chain)
-        assertEquals(204, response.code)
-        assertEquals(2, seenRequests.size)
-        val redirected = seenRequests[1]
-        assertEquals("PUT", redirected.method)
-        assertEquals("https", redirected.url.scheme)
-        assertEquals("secret-key", redirected.header("GROCY-API-KEY"))
-        assertEquals("application/json", redirected.body?.contentType()?.toString())
-        val buffer = Buffer()
-        redirected.body!!.writeTo(buffer)
-        assertEquals("""{"name":"Milk"}""", buffer.readUtf8())
+        val reply = api.updateProductRaw(7, jsonFields(mapOf("name" to "Milk"), keepNulls = false))
+        assertEquals(204, reply.code)
+        assertEquals(2, seen.size)
+        val redirected = seen[1]
+        assertEquals("PUT", redirected.method.value)
+        assertEquals("https", redirected.url.protocol.name)
+        assertEquals("secret-key", redirected.headers["GROCY-API-KEY"])
+        assertEquals("application/json", redirected.body.contentType.toString())
+        assertEquals("""{"name":"Milk"}""", redirected.bodyText())
     }
 
     @Test
-    fun grocyInterceptor_blocksCrossHostRedirectAndHttpsDowngrade() {
-        val interceptor = GrocyClientFactory.createGrocyInterceptor("secret-key")
-        val req = Request.Builder()
-            .url("https://grocy.example.com/api/stock/products/1/add")
-            .post("""{"amount":1}""".toRequestBody("application/json".toMediaType()))
-            .build()
+    fun grocyRedirects_sendTheQueryOnce() = runBlocking {
+        val seen = mutableListOf<HttpRequestData>()
+        val api = GrocyApi(
+            "http://grocy.example.com/old/",
+            "secret-key",
+            HttpClient(MockEngine { req ->
+                seen += req
+                if (req.url.encodedPath.startsWith("/old/")) {
+                    val moved = req.url.encodedPath.removePrefix("/old") + "?" + req.url.encodedQuery
+                    respond("", HttpStatusCode.PermanentRedirect, headersOf(HttpHeaders.Location, moved))
+                } else {
+                    respond("[]", HttpStatusCode.OK)
+                }
+            }) { grocyDefaults() }.followGrocyRedirects(),
+        )
+        api.getMealPlan(listOf("day>=2026-12-07", "day<=2026-12-13"))
+        assertEquals(2, seen.size)
+        assertEquals("/api/objects/meal_plan", seen[1].url.encodedPath)
+        assertEquals(listOf("day>=2026-12-07", "day<=2026-12-13"), seen[1].url.parameters.getAll("query[]"))
+    }
 
-        val crossHostChain = FakeInterceptorChain(req) { r ->
-            Response.Builder()
-                .request(r)
-                .protocol(Protocol.HTTP_1_1)
-                .code(302)
-                .message("Found")
-                .header("Location", "https://auth.example.com/login")
-                .body("".toResponseBody("text/html".toMediaType()))
-                .build()
+    @Test
+    fun grocyRedirects_turnA303IntoAGetWithoutBody() = runBlocking {
+        val seen = mutableListOf<HttpRequestData>()
+        val api = fakeGrocy(seen) { req ->
+            if (req.url.encodedPath.endsWith("/add")) HttpStatusCode.SeeOther to "/api/stock" else HttpStatusCode.OK to null
         }
+        api.addStock(1, GrocyStockAddRequest(amount = 1.0))
+        assertEquals("GET", seen[1].method.value)
+        assertEquals("/api/stock", seen[1].url.encodedPath)
+        assertTrue(seen[1].body is OutgoingContent.NoContent)
+    }
+
+    @Test
+    fun grocyRedirects_blockCrossHostDowngradeAndLoops() = runBlocking {
+        val crossHost = fakeGrocy(mutableListOf()) { HttpStatusCode.Found to "http://auth.example.com/login" }
         try {
-            interceptor.intercept(crossHostChain)
+            crossHost.addStock(1, GrocyStockAddRequest(amount = 1.0))
             fail("Expected IOException for cross-host redirect")
         } catch (e: IOException) {
             assertTrue(e.message!!.contains("auth.example.com"))
         }
 
-        val downgradeChain = FakeInterceptorChain(req) { r ->
-            Response.Builder()
-                .request(r)
-                .protocol(Protocol.HTTP_1_1)
-                .code(301)
-                .message("Moved")
-                .header("Location", "http://grocy.example.com/api/stock/products/1/add")
-                .body("".toResponseBody("text/plain".toMediaType()))
-                .build()
-        }
+        val https = GrocyApi(
+            "https://grocy.example.com/",
+            "secret-key",
+            HttpClient(MockEngine {
+                respond("", HttpStatusCode.MovedPermanently, headersOf(HttpHeaders.Location, "http://grocy.example.com/api/stock/products/1/add"))
+            }) { grocyDefaults() }.followGrocyRedirects(),
+        )
         try {
-            interceptor.intercept(downgradeChain)
+            https.addStock(1, GrocyStockAddRequest(amount = 1.0))
             fail("Expected IOException for HTTPS to HTTP downgrade")
         } catch (e: IOException) {
             assertTrue(e.message!!.contains("insecure HTTP"))
         }
+
+        val seen = mutableListOf<HttpRequestData>()
+        val loop = fakeGrocy(seen) { HttpStatusCode.TemporaryRedirect to "/api/stock/products/1/add" }
+        try {
+            loop.addStock(1, GrocyStockAddRequest(amount = 1.0))
+            fail("Expected IOException for a redirect loop")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("Too many redirects"))
+        }
+        assertEquals(4, seen.size)
     }
 
     @Test
@@ -625,19 +636,17 @@ class GrocyMapperTest {
     }
 
     @Test
-    fun moshi_parsesProductUserfieldsObjectNullAndEmptyArray() {
-        val adapter = GrocyClientFactory.moshi.adapter(GrocyProductDto::class.java)
-
-        val withObject = adapter.fromJson(
+    fun json_parsesProductUserfieldsObjectNullAndEmptyArray() {
+        val withObject = GrocyJson.decodeFromString<GrocyProductDto>(
             """{"id":"10","name":"Test","userfields":{"do_not_buy":"1","parent_product":"0"}}""",
-        )!!
+        )
         assertTrue(GrocyMapper.parseBooleanUserfield(withObject.userfields, GrocyMapper.USERFIELD_DO_NOT_BUY))
         assertFalse(GrocyMapper.parseBooleanUserfield(withObject.userfields, GrocyMapper.USERFIELD_PARENT_PRODUCT))
 
-        val withNull = adapter.fromJson("""{"id":"11","name":"NullUf","userfields":null}""")!!
+        val withNull = GrocyJson.decodeFromString<GrocyProductDto>("""{"id":"11","name":"NullUf","userfields":null}""")
         assertNull(withNull.userfields)
 
-        val withEmptyArray = adapter.fromJson("""{"id":"12","name":"PhpEmptyArray","userfields":[]}""")!!
+        val withEmptyArray = GrocyJson.decodeFromString<GrocyProductDto>("""{"id":"12","name":"PhpEmptyArray","userfields":[]}""")
         assertFalse(GrocyMapper.parseBooleanUserfield(withEmptyArray.userfields, GrocyMapper.USERFIELD_DO_NOT_BUY))
     }
 
@@ -754,7 +763,7 @@ class GrocyMapperTest {
         assertNull(butter.purchasedDate)
 
         val json = """{"id":"5","product_id":"10","amount":"1","location_id":"1","best_before_date":"2026-12-12","purchased_date":"2026-12-01"}"""
-        val parsed = GrocyClientFactory.moshi.adapter(GrocyLocationStockEntryDto::class.java).fromJson(json)!!
+        val parsed = GrocyJson.decodeFromString<GrocyLocationStockEntryDto>(json)
         assertEquals("2026-12-01", parsed.purchasedDate)
     }
 
@@ -813,21 +822,5 @@ class GrocyMapperTest {
         assertEquals(4, coffeeGroups.size)
         assertEquals("10", coffeeGroups[0].id)
         assertEquals("11", coffeeGroups[1].id)
-    }
-
-    private class FakeInterceptorChain(
-        private val initialRequest: Request,
-        private val handler: (Request) -> Response,
-    ) : Interceptor.Chain {
-        override fun request(): Request = initialRequest
-        override fun proceed(request: Request): Response = handler(request)
-        override fun connection(): Connection? = null
-        override fun call(): Call = throw UnsupportedOperationException()
-        override fun connectTimeoutMillis(): Int = 15000
-        override fun withConnectTimeout(timeout: Int, unit: TimeUnit): Interceptor.Chain = this
-        override fun readTimeoutMillis(): Int = 20000
-        override fun withReadTimeout(timeout: Int, unit: TimeUnit): Interceptor.Chain = this
-        override fun writeTimeoutMillis(): Int = 20000
-        override fun withWriteTimeout(timeout: Int, unit: TimeUnit): Interceptor.Chain = this
     }
 }
