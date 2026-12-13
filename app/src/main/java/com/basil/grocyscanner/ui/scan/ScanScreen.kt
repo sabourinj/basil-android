@@ -882,13 +882,25 @@ private fun ColumnScope.SuccessSheetContent(
 ) {
     val product: ProductDetails? = state.product
     val accent = currentMode.accent()
+    // The picture as tall as the text beside it, within limits. It only grows for a
+    // result, so a line wrapping as the picture widens can't set it bouncing
+    val density = LocalDensity.current
+    var textHeight by remember(product?.id, state.stockId) { mutableStateOf(0.dp) }
+    val imageSize = textHeight.coerceIn(88.dp, 140.dp)
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (product != null) {
             Box(modifier = Modifier.clip(RoundedCornerShape(14.dp))) {
-                ProductImage(product, size = 72.dp, placeholder = true)
+                ProductImage(product, size = imageSize, placeholder = true)
             }
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .onSizeChanged { size ->
+                    val height = with(density) { size.height.toDp() }
+                    if (height > textHeight) textHeight = height
+                },
+        ) {
             Text(state.message, style = MaterialTheme.typography.titleLarge, color = accent, fontWeight = FontWeight.Bold)
             if (state.stockMessage.isNotEmpty()) {
                 Text(state.stockMessage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -900,12 +912,13 @@ private fun ColumnScope.SuccessSheetContent(
                     Text(it, style = MaterialTheme.typography.labelLarge)
                 }
             }
+            // Related stock (others under the same parent), under the new stock level
+            state.parentStock?.let {
+                Spacer(modifier = Modifier.height(8.dp))
+                ParentStockBadge(it)
+            }
         }
         CountdownCloseButton(countdown, accent) { viewModel.resetState() }
-    }
-    state.parentStock?.let {
-        Spacer(modifier = Modifier.height(8.dp))
-        ParentStockBadge(it)
     }
     if (state.freezeWarning) {
         Spacer(modifier = Modifier.height(8.dp))
