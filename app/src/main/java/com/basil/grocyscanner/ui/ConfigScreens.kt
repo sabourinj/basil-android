@@ -388,7 +388,6 @@ private val FALLBACK_CREDITS = listOf(
     Credit("Coil", "Apache 2.0"),
     Credit("DataStore", "Apache 2.0"),
     Credit("Google Gemini AI", "Apache 2.0"),
-    Credit("Gson", "Apache 2.0"),
     Credit("Jetpack Compose", "Apache 2.0"),
     Credit("Kotlin Coroutines", "Apache 2.0"),
     Credit("Material Design 3", "Apache 2.0"),

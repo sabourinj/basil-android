@@ -42,12 +42,16 @@ data class GrocyLocationDto(
     val id: Int = 0,
     val name: String = "",
     val description: String? = null,
+    // 1 for a freezer: stock put here gets the product's days-after-freezing
+    @Json(name = "is_freezer") val isFreezer: Int? = null,
 )
 
 data class GrocyProductGroupDto(
     val id: Int = 0,
     val name: String = "",
     val description: String? = null,
+    // Basil's expiration_strategy userfield lives here
+    val userfields: Map<String, Any?>? = null,
 )
 
 data class GrocyQuantityUnitDto(
@@ -76,6 +80,12 @@ data class GrocyProductDto(
     @Json(name = "picture_file_name") val pictureFileName: String? = null,
     @Json(name = "row_created_timestamp") val rowCreatedTimestamp: String? = null,
     val userfields: Map<String, Any?>? = null,
+    @Json(name = "shopping_location_id") val shoppingLocationId: Int? = null,
+    @Json(name = "parent_product_id") val parentProductId: Int? = null,
+    @Json(name = "no_own_stock") val noOwnStock: Int? = null,
+    @Json(name = "qu_factor_purchase_to_stock") val quFactorPurchaseToStock: Double? = null,
+    @Json(name = "default_price") val defaultPrice: Double? = null,
+    @Json(name = "is_parent") val isParent: Int? = null,
 )
 
 data class GrocyProductBarcodeDto(
@@ -99,6 +109,27 @@ data class GrocyProductStockEntryDto(
     val id: Int = 0,
     val amount: Double? = null,
     @Json(name = "best_before_date") val bestBeforeDate: String? = null,
+    val open: Int? = null,
+    @Json(name = "location_id") val locationId: Int? = null,
+    @Json(name = "stock_id") val stockId: String? = null,
+    @Json(name = "purchased_date") val purchasedDate: String? = null,
+    @Json(name = "opened_date") val openedDate: String? = null,
+    val price: Double? = null,
+    @Json(name = "shopping_location_id") val shoppingLocationId: Int? = null,
+    val note: String? = null,
+)
+
+// One booking an add or consume made. Every booking of one call shares a
+// transaction_id; undoing it reverts them all.
+data class GrocyStockLogEntryDto(
+    val id: Int = 0,
+    @Json(name = "product_id") val productId: Int = 0,
+    val amount: Double = 0.0,
+    @Json(name = "best_before_date") val bestBeforeDate: String? = null,
+    @Json(name = "stock_id") val stockId: String? = null,
+    @Json(name = "transaction_id") val transactionId: String? = null,
+    // Where the booking happened (which location a consume came from)
+    @Json(name = "location_id") val locationId: Int? = null,
 )
 
 data class GrocyLocationStockEntryDto(
@@ -116,6 +147,9 @@ data class GrocyLocationStockEntryDto(
 data class GrocyStockProductDetailsDto(
     val product: GrocyProductDto? = null,
     @Json(name = "stock_amount") val stockAmount: Double? = null,
+    @Json(name = "stock_amount_aggregated") val stockAmountAggregated: Double? = null,
+    @Json(name = "last_price") val lastPrice: Double? = null,
+    val barcode: GrocyProductBarcodeDto? = null,
     @Json(name = "quantity_unit_stock") val quantityUnitStock: GrocyQuantityUnitDto? = null,
     val location: GrocyLocationDto? = null,
     @Json(name = "product_barcodes") val productBarcodes: List<GrocyProductBarcodeDto>? = null,
@@ -124,6 +158,7 @@ data class GrocyStockProductDetailsDto(
 data class GrocyStockAddRequest(
     val amount: Double,
     @Json(name = "best_before_date") val bestBeforeDate: String? = null,
+    val price: Double? = null,
     @Json(name = "transaction_type") val transactionType: String? = null,
     @Json(name = "location_id") val locationId: Int? = null,
     val note: String? = null,
@@ -146,8 +181,14 @@ data class GrocyStockInventoryRequest(
 
 data class GrocyStockTransferRequest(
     val amount: Double,
-    @Json(name = "location_id_from") val locationIdFrom: Int,
+    @Json(name = "location_id_from") val locationIdFrom: Int?,
     @Json(name = "location_id_to") val locationIdTo: Int,
+    @Json(name = "stock_entry_id") val stockEntryId: String? = null,
+)
+
+data class GrocyStockOpenRequest(
+    val amount: Double = 1.0,
+    // A stock entry's stock_id, to open that one rather than the one Grocy picks
     @Json(name = "stock_entry_id") val stockEntryId: String? = null,
 )
 
@@ -314,8 +355,12 @@ interface GrocyApi {
     @GET("api/objects/quantity_units")
     suspend fun getQuantityUnits(): List<GrocyQuantityUnitDto>
 
+    // Grocy filters, e.g. "barcode=0123"; none lists every barcode
     @GET("api/objects/product_barcodes")
-    suspend fun getProductBarcodes(): List<GrocyProductBarcodeDto>
+    suspend fun getProductBarcodes(@Query("query[]") filters: List<String> = emptyList()): List<GrocyProductBarcodeDto>
+
+    @PUT("api/objects/product_barcodes/{id}")
+    suspend fun updateProductBarcode(@Path("id") id: Int, @Body body: RequestBody): Response<ResponseBody>
 
     @POST("api/objects/product_barcodes")
     suspend fun createProductBarcode(@Body body: GrocyCreateBarcodeRequest): GrocyCreatedObjectResponse
@@ -344,6 +389,31 @@ interface GrocyApi {
 
     @GET("api/stock/products/by-barcode/{barcode}")
     suspend fun getProductByBarcode(@Path("barcode") barcode: String): Response<GrocyStockProductDetailsDto>
+
+    @GET("api/stock/products/{productId}")
+    suspend fun getProductDetails(@Path("productId") productId: Int): GrocyStockProductDetailsDto
+
+    @POST("api/stock/products/{productId}/open")
+    suspend fun openStock(
+        @Path("productId") productId: Int,
+        @Body body: GrocyStockOpenRequest,
+    ): Response<ResponseBody>
+
+    // Reverts every booking in the transaction. Grocy answers 204 with no body.
+    @POST("api/stock/transactions/{transactionId}/undo")
+    suspend fun undoTransaction(@Path("transactionId") transactionId: String): Response<ResponseBody>
+
+    // Grocy replaces the whole entry, so send every field, not just the changed ones
+    @PUT("api/stock/entry/{entryId}")
+    suspend fun updateStockEntry(@Path("entryId") entryId: Int, @Body body: RequestBody): Response<ResponseBody>
+
+    // Grocy sends the product's label to its label printer webhook
+    @GET("api/stock/products/{productId}/printlabel")
+    suspend fun printProductLabel(@Path("productId") productId: Int): Response<ResponseBody>
+
+    // The user the API key belongs to (an object, or a one-item list on some versions)
+    @GET("api/user")
+    suspend fun getCurrentUser(): Response<ResponseBody>
 
     @POST("api/stock/products/{productId}/add")
     suspend fun addStock(
@@ -403,6 +473,13 @@ interface GrocyApi {
 
     @GET("api/objects/userfields")
     suspend fun getUserfieldDefinitions(@Query("query[]") filters: List<String>): List<GrocyUserfieldDto>
+
+    // An object's userfield values by name; unset ones are null
+    @GET("api/userfields/{entity}/{objectId}")
+    suspend fun getUserfields(
+        @Path("entity") entity: String,
+        @Path("objectId") objectId: Int,
+    ): Map<String, Any?>
 
     @PUT("api/userfields/{entity}/{objectId}")
     suspend fun setUserfields(

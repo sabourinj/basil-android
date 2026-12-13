@@ -6,12 +6,11 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.basil.grocyscanner.data.GeminiConfig
-import com.basil.grocyscanner.data.GrocyApi
+import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.data.GrocyLocation
 import com.basil.grocyscanner.data.GrocyProductGroup
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import com.basil.grocyscanner.data.NetworkClient
 import com.basil.grocyscanner.data.ProductDetails
 import com.basil.grocyscanner.data.SecurePrefs
 import com.google.ai.client.generativeai.GenerativeModel
@@ -54,7 +53,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
             ?.takeIf { prefs.getBoolean("AI_ENABLED", false) && it.isNotBlank() }
             ?: return Result.success() // AI is off: nothing to fill in
 
-        val api = NetworkClient.create(url, token)
+        val api = GrocyScanApi(url, token)
 
         return try {
             enrich(api, geminiKey, GeminiConfig.model(prefs), productId, isNew, needsPrice, needsBestBefore, stockId, inFreezer)
@@ -78,7 +77,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
     }
 
     private suspend fun enrich(
-        api: GrocyApi,
+        api: GrocyScanApi,
         geminiKey: String,
         modelName: String,
         productId: Int,
@@ -168,7 +167,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
     }
 
     private suspend fun linkParent(
-        api: GrocyApi,
+        api: GrocyScanApi,
         child: ProductDetails,
         allProducts: List<ProductDetails>,
         parentName: String,
@@ -190,7 +189,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
             child.qu_id_stock?.let { payload["qu_id_stock"] = it }
             child.qu_factor_purchase_to_stock?.let { payload["qu_factor_purchase_to_stock"] = it }
 
-            parentId = api.createProduct(payload).created_object_id ?: return
+            parentId = api.createProduct(payload) ?: return
             try {
                 api.updateProductUserfields(parentId, mapOf("parent_product" to "1"))
             } catch (e: Exception) {

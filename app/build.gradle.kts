@@ -73,8 +73,6 @@ dependencies {
 
     // ADDED
     implementation(libs.retrofit)
-    implementation(libs.retrofit.gson)
-    implementation(libs.okhttp.logging)
     implementation(libs.androidx.security.crypto)
     implementation(libs.coil.compose)
     implementation(libs.generativeai)
@@ -94,6 +92,7 @@ dependencies {
 
     // TESTING
     testImplementation(libs.junit)
+    testImplementation(libs.mockwebserver)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

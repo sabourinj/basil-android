@@ -6,6 +6,11 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.basil.grocyscanner.data.*
+import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
+import com.basil.grocyscanner.data.remote.GrocyStockAddRequest
+import com.basil.grocyscanner.data.remote.GrocyStockConsumeRequest
+import com.basil.grocyscanner.data.remote.GrocyStockOpenRequest
+import com.basil.grocyscanner.data.remote.GrocyStockTransferRequest
 import com.basil.grocyscanner.work.EnrichmentRequest
 import com.basil.grocyscanner.work.EnrichmentScheduler
 import com.basil.grocyscanner.work.EnrichmentWorker
@@ -34,7 +39,7 @@ enum class ScanSound { ERROR, SERVER_ERROR, PRINTED, UNDONE }
 data class PhotoPrompt(val productId: Int, val productName: String)
 
 class ScannerViewModel(
-    private val api: GrocyApi,
+    private val api: GrocyScanApi,
     private val geminiApiKey: String?,
     private val enrichment: EnrichmentScheduler? = null,
     private val geminiModelName: String = GeminiConfig.DEFAULT_MODEL,
@@ -332,10 +337,10 @@ class ScannerViewModel(
             // Relocate the stock
             api.transferStock(
                 product.id,
-                TransferStockRequest(
+                GrocyStockTransferRequest(
                     amount = moveAmount,
-                    location_id_to = locationId,
-                    location_id_from = sourceLocationId
+                    locationIdFrom = sourceLocationId,
+                    locationIdTo = locationId
                 )
             )
 
@@ -785,8 +790,8 @@ class ScannerViewModel(
 
             try {
                 if (_currentMode.value == AppMode.PURCHASE) {
-                    val result = api.addStock(productId, AddStockRequest(amount, price, expireDate, target?.id))
-                    lastStockUuid = result.firstOrNull()?.stock_id
+                    val result = api.addStock(productId, GrocyStockAddRequest(amount, bestBeforeDate = expireDate, price = price, locationId = target?.id))
+                    lastStockUuid = result.firstOrNull()?.stockId
                 } else {
                     // Device location set: take it from there when there's enough there,
                     // otherwise let Grocy choose as usual (for the whole amount)
@@ -799,12 +804,12 @@ class ScannerViewModel(
                             null
                         }
                     }
-                    val result = api.consumeStock(productId, ConsumeStockRequest(amount, fromId))
+                    val result = api.consumeStock(productId, GrocyStockConsumeRequest(amount, locationId = fromId))
                     // No id means no Undo button, rather than a button that can't work.
-                    consumeTransactionId = result.firstNotNullOfOrNull { it.transaction_id }
+                    consumeTransactionId = result.firstNotNullOfOrNull { it.transactionId }
                     if (deviceId != null) {
                         // Say where it actually came from, especially when it wasn't here
-                        val usedId = fromId ?: result.firstNotNullOfOrNull { it.location_id }
+                        val usedId = fromId ?: result.firstNotNullOfOrNull { it.locationId }
                         consumedFrom = usedId?.let { id -> deviceLocationName(id) }
                     }
                 }
@@ -1002,7 +1007,7 @@ class ScannerViewModel(
     fun openInventoryEntry(productId: Int, stockId: String?) {
         viewModelScope.launch {
             try {
-                api.openStock(productId, OpenStockRequest(1, stock_entry_id = stockId))
+                api.openStock(productId, GrocyStockOpenRequest(stockEntryId = stockId))
                 (_state.value as? AppState.InventoryResult)?.let { refreshInventoryAfterOpen(it, productId) }
             } catch (e: Exception) {
                 showError("Connection Error: Open failed", e)
@@ -1059,10 +1064,10 @@ class ScannerViewModel(
                         } else if (currentState is AppState.InventoryResult) {
                             _state.value = currentState.copy(isAddingToList = true)
                         }
-                        api.addToShoppingList(AddToShoppingListRequest(product_id = productId, amount = 1))
+                        api.addToShoppingList(productId)
                     }
                     "open" -> {
-                        api.openStock(productId, OpenStockRequest(1))
+                        api.openStock(productId, GrocyStockOpenRequest())
                         val currentState = _state.value
                         if (currentState is AppState.Success) {
                             _state.value = currentState.copy(isOpened = true)
@@ -1145,7 +1150,7 @@ class ScannerViewModel(
                 // 1. Link child barcode
                 val childDetails = fetchBarcodeDetails(childBarcode)
                 if (childDetails == null) {
-                    api.addBarcode(BarcodeDetails(barcode = childBarcode, product_id = productId, amount = 1.0))
+                    api.addBarcode(GrocyCreateBarcodeRequest(productId = productId, barcode = childBarcode, amount = 1.0))
                 } else if (childDetails.product_id != productId) {
                     api.updateBarcode(childDetails.id!!, mapOf("product_id" to productId, "amount" to 1.0, "barcode" to childBarcode))
                 }
@@ -1159,7 +1164,7 @@ class ScannerViewModel(
                 // 3. Stock Correction: Add the remaining items (Total - What we already added)
                 val extraToAdd = quantity - previousAddedAmount
                 if (extraToAdd > 0) {
-                    api.addStock(productId, AddStockRequest(extraToAdd, previousPrice, previousExpire, deviceLocation()?.id))
+                    api.addStock(productId, GrocyStockAddRequest(extraToAdd, bestBeforeDate = previousExpire, price = previousPrice, locationId = deviceLocation()?.id))
                 }
 
                 // 4. Final Success State

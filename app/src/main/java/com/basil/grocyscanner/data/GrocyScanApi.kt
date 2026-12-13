@@ -1,0 +1,236 @@
+package com.basil.grocyscanner.data
+
+import com.basil.grocyscanner.data.remote.GrocyApi
+import com.basil.grocyscanner.data.remote.GrocyClientFactory
+import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
+import com.basil.grocyscanner.data.remote.GrocyCreatedObjectResponse
+import com.basil.grocyscanner.data.remote.GrocyLocationDto
+import com.basil.grocyscanner.data.remote.GrocyProductBarcodeDto
+import com.basil.grocyscanner.data.remote.GrocyProductDto
+import com.basil.grocyscanner.data.remote.GrocyProductGroupDto
+import com.basil.grocyscanner.data.remote.GrocyProductStockEntryDto
+import com.basil.grocyscanner.data.remote.GrocyShoppingListAddProductRequest
+import com.basil.grocyscanner.data.remote.GrocyStockAddRequest
+import com.basil.grocyscanner.data.remote.GrocyStockConsumeRequest
+import com.basil.grocyscanner.data.remote.GrocyStockLogEntryDto
+import com.basil.grocyscanner.data.remote.GrocyStockOpenRequest
+import com.basil.grocyscanner.data.remote.GrocyStockProductDetailsDto
+import com.basil.grocyscanner.data.remote.GrocyStockTransferRequest
+import com.basil.grocyscanner.data.remote.GrocyUserfieldDto
+import com.squareup.moshi.Types
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import retrofit2.HttpException
+import retrofit2.Response
+
+/**
+ * The Scan screen's view of Grocy, on the app's one Grocy client ([GrocyApi]).
+ * It hands the scanner its own models (ProductDetails, StockEntry, ...) and, like
+ * any Retrofit call, throws [HttpException] for an error status.
+ */
+class GrocyScanApi(private val api: GrocyApi) {
+
+    constructor(serverUrl: String, apiKey: String) : this(GrocyClientFactory.create(serverUrl, apiKey))
+
+    // --- products ---
+
+    suspend fun getProductByBarcode(barcode: String): ProductResponse =
+        api.getProductByBarcode(barcode).orThrow().body()?.toScanModel()
+            ?: throw IllegalStateException("Grocy sent no product for $barcode")
+
+    suspend fun getProductById(productId: Int): ProductResponse = api.getProductDetails(productId).toScanModel()
+
+    suspend fun getProducts(): List<ProductDetails> = api.getProducts().map { it.toScanModel() }
+
+    // Returns the new product's id
+    suspend fun createProduct(productData: Map<String, Any>): Int? {
+        val raw = api.createProductRaw(jsonBody(productData)).orThrow().body()?.string()
+        return raw?.let { createdAdapter.fromJson(it)?.createdObjectId }
+    }
+
+    suspend fun updateProduct(productId: Int, productData: Map<String, Any>) {
+        api.updateProductRaw(productId, jsonBody(productData)).orThrow()
+    }
+
+    suspend fun deleteProduct(productId: Int): Response<ResponseBody> = api.deleteProduct(productId)
+
+    // Asks Grocy to look the barcode up (OpenFoodFacts) and, with add, create the product
+    suspend fun externalBarcodeLookup(barcode: String, add: Boolean) {
+        api.externalBarcodeLookup(barcode, add).orThrow()
+    }
+
+    // --- stock ---
+
+    suspend fun getStockEntries(productId: Int): List<StockEntry> =
+        api.getProductStockEntries(productId).map { it.toScanModel() }
+
+    suspend fun addStock(productId: Int, request: GrocyStockAddRequest): List<GrocyStockLogEntryDto> =
+        bookings(api.addStock(productId, request))
+
+    suspend fun consumeStock(productId: Int, request: GrocyStockConsumeRequest): List<GrocyStockLogEntryDto> =
+        bookings(api.consumeStock(productId, request))
+
+    suspend fun transferStock(productId: Int, request: GrocyStockTransferRequest) {
+        api.transferStock(productId, request).orThrow()
+    }
+
+    suspend fun openStock(productId: Int, request: GrocyStockOpenRequest) {
+        api.openStock(productId, request).orThrow()
+    }
+
+    suspend fun undoTransaction(transactionId: String) {
+        api.undoTransaction(transactionId).orThrow()
+    }
+
+    // Grocy replaces the whole entry, so send every field, not just the changed ones
+    suspend fun updateStockEntry(entryId: Int, data: Map<String, Any>) {
+        api.updateStockEntry(entryId, jsonBody(data)).orThrow()
+    }
+
+    suspend fun printLabel(productId: Int) {
+        api.printProductLabel(productId).orThrow()
+    }
+
+    // entryId is the stock row's numeric id, not its stock_id UUID
+    suspend fun printStockLabel(entryId: Int) {
+        api.printStockEntryLabel(entryId).orThrow()
+    }
+
+    // --- barcodes ---
+
+    // query is a Grocy filter, e.g. "barcode=0123"
+    suspend fun getBarcodeDetails(query: String): List<BarcodeDetails> =
+        api.getProductBarcodes(listOf(query)).map { it.toScanModel() }
+
+    suspend fun addBarcode(request: GrocyCreateBarcodeRequest) {
+        api.createProductBarcode(request)
+    }
+
+    suspend fun updateBarcode(id: Int, data: Map<String, Any>) {
+        api.updateProductBarcode(id, jsonBody(data)).orThrow()
+    }
+
+    // --- locations, groups, shopping list ---
+
+    suspend fun getLocations(): List<GrocyLocation> = api.getLocations().map { it.toScanModel() }
+
+    suspend fun getProductGroups(): List<GrocyProductGroup> = api.getProductGroups().map { it.toScanModel() }
+
+    suspend fun addToShoppingList(productId: Int, amount: Double = 1.0) {
+        api.addProductToShoppingList(GrocyShoppingListAddProductRequest(productId = productId, productAmount = amount)).orThrow()
+    }
+
+    // --- userfields ---
+
+    // Values by name: mostly strings ("1" for a ticked checkbox), null when unset
+    suspend fun getProductUserfields(productId: Int): Map<String, Any?> = api.getUserfields("products", productId)
+
+    suspend fun getBarcodeUserfields(barcodeId: Int): Map<String, Any?> = api.getUserfields("product_barcodes", barcodeId)
+
+    suspend fun updateProductUserfields(productId: Int, values: Map<String, Any?>) {
+        api.setUserfields("products", productId, values).orThrow()
+    }
+
+    suspend fun getUserfieldDefinitions(): List<GrocyUserfieldDto> = api.getUserfieldDefinitions(emptyList())
+
+    suspend fun createUserfield(request: UserfieldCreateRequest) {
+        val json = GrocyClientFactory.moshi.adapter(UserfieldCreateRequest::class.java).toJson(request)
+        api.createUserfieldRaw(json.toRequestBody(JSON)).orThrow()
+    }
+
+    // The name of the Grocy user the API key belongs to, if Grocy says
+    suspend fun getCurrentUserName(): String? {
+        val raw = api.getCurrentUser().orThrow().body()?.string() ?: return null
+        val parsed = GrocyClientFactory.moshi.adapter(Any::class.java).fromJson(raw)
+        val user = (if (parsed is List<*>) parsed.firstOrNull() else parsed) as? Map<*, *> ?: return null
+        fun field(name: String) = (user[name] as? String)?.takeIf { it.isNotBlank() }
+        return field("display_name") ?: field("username")
+    }
+
+    // --- plumbing ---
+
+    private fun bookings(response: Response<ResponseBody>): List<GrocyStockLogEntryDto> {
+        val raw = response.orThrow().body()?.string()
+        if (raw.isNullOrBlank()) return emptyList()
+        return bookingsAdapter.fromJson(raw).orEmpty()
+    }
+
+    private fun jsonBody(fields: Map<String, Any?>) = GrocyClientFactory.mapToJsonRequestBody(fields, serializeNulls = false)
+
+    private companion object {
+        val JSON = "application/json".toMediaType()
+
+        val bookingsAdapter by lazy {
+            GrocyClientFactory.moshi.adapter<List<GrocyStockLogEntryDto>>(
+                Types.newParameterizedType(List::class.java, GrocyStockLogEntryDto::class.java)
+            )
+        }
+        val createdAdapter by lazy { GrocyClientFactory.moshi.adapter(GrocyCreatedObjectResponse::class.java) }
+    }
+}
+
+// An error status throws, as a Retrofit call with a plain return type does
+fun <T> Response<T>.orThrow(): Response<T> {
+    if (!isSuccessful) throw HttpException(this)
+    return this
+}
+
+// --- Grocy's replies as the scanner's models ---
+
+fun GrocyProductDto.toScanModel() = ProductDetails(
+    id = id,
+    name = name,
+    description = description,
+    location_id = locationId,
+    shopping_location_id = shoppingLocationId,
+    product_group_id = productGroupId,
+    default_best_before_days = defaultBestBeforeDays ?: 0,
+    default_price = defaultPrice,
+    picture_file_name = pictureFileName,
+    is_parent = isParent ?: 0,
+    parent_product_id = parentProductId,
+    no_own_stock = noOwnStock ?: 0,
+    qu_id_purchase = quIdPurchase,
+    qu_id_stock = quIdStock,
+    qu_factor_purchase_to_stock = quFactorPurchaseToStock,
+    default_best_before_days_after_freezing = defaultBestBeforeDaysAfterFreezing ?: 0,
+    should_not_be_frozen = shouldNotBeFrozen ?: 0,
+)
+
+fun GrocyStockProductDetailsDto.toScanModel() = ProductResponse(
+    product = (product ?: throw IllegalStateException("Grocy sent no product")).toScanModel(),
+    last_price = lastPrice,
+    stock_amount = stockAmount,
+    stock_amount_aggregated = stockAmountAggregated,
+    barcode = barcode?.toScanModel(),
+)
+
+fun GrocyProductBarcodeDto.toScanModel() = BarcodeDetails(
+    id = id,
+    barcode = barcode,
+    product_id = productId,
+    amount = amount,
+)
+
+fun GrocyProductStockEntryDto.toScanModel() = StockEntry(
+    id = id,
+    amount = amount ?: 0.0,
+    best_before_date = bestBeforeDate,
+    open = open ?: 0,
+    location_id = locationId,
+    stock_id = stockId,
+    purchased_date = purchasedDate,
+    opened_date = openedDate,
+    price = price,
+    shopping_location_id = shoppingLocationId,
+    note = note,
+)
+
+fun GrocyLocationDto.toScanModel() = GrocyLocation(id = id, name = name, is_freezer = isFreezer ?: 0)
+
+fun GrocyProductGroupDto.toScanModel() = GrocyProductGroup(
+    id = id,
+    name = name,
+    userfields = ProductGroupUserfields(expiration_strategy = userfields?.get("expiration_strategy") as? String),
+)

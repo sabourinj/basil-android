@@ -36,11 +36,6 @@ data class ProductDetails(
     val should_not_be_frozen: Int? = 0
 )
 
-// One row of GET /stock: a product that currently has stock
-data class CreatedObjectResponse(
-    val created_object_id: Int? = null
-)
-
 data class BarcodeDetails(
     val id: Int? = null,
     val barcode: String,
@@ -65,63 +60,12 @@ data class ProductGroupUserfields(
     val expiration_strategy: String? = null
 )
 
-data class UserfieldDefinition(
-    val name: String,
-    val entity: String
-)
-
 data class UserfieldCreateRequest(
     val name: String = "expiration_strategy",
     val caption: String = "Expiration Strategy",
     val type: String = "preset-list",
     val entity: String = "product_groups",
     val config: String? = "{\"presets\":{\"not_required\":\"Not Required\",\"ai_estimate\":\"AI Estimate\",\"user_entry\":\"User Entry\"},\"default_value\":\"ai_estimate\"}"
-)
-
-data class AddStockRequest(
-    val amount: Double,
-    val price: Double?,
-    val best_before_date: String?,
-    val location_id: Int? = null
-)
-
-data class TransferStockRequest(
-    val amount: Double,
-    val location_id_to: Int,
-    val location_id_from: Int? = null
-)
-
-data class StockLogEntry(
-    val id: Int,
-    val product_id: Int,
-    val amount: Double,
-    val best_before_date: String?,
-    val stock_id: String?,
-    // Shared by every booking of one add/consume; undoing it reverts them all.
-    val transaction_id: String? = null,
-    // Where the booking happened (which location a consume came from)
-    val location_id: Int? = null
-)
-
-data class ConsumeStockRequest(
-    val amount: Double,
-    val location_id: Int? = null
-)
-
-data class OpenStockRequest(
-    val amount: Int = 1,
-    // A stock entry's stock_id, to open that one rather than the one Grocy picks
-    val stock_entry_id: String? = null
-)
-
-data class ShoppingLocation(
-    val id: Int,
-    val name: String
-)
-
-data class AddToShoppingListRequest(
-    val product_id: Int,
-    val amount: Int = 1
 )
 
 data class StockEntry(

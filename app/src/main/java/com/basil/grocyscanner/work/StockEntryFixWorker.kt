@@ -4,7 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.basil.grocyscanner.data.NetworkClient
+import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.data.SecurePrefs
 import retrofit2.HttpException
 import java.io.IOException
@@ -28,7 +28,7 @@ class StockEntryFixWorker(context: Context, params: WorkerParameters) : Coroutin
         val url = prefs.getString("API_URL", null)
         val token = prefs.getString("API_TOKEN", null)
         if (url.isNullOrBlank() || token.isNullOrBlank()) return Result.failure()
-        val api = NetworkClient.create(url, token)
+        val api = GrocyScanApi(url, token)
 
         return try {
             // Gone means it was undone or already used up: nothing to fix.
