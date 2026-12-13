@@ -70,16 +70,16 @@ private val LIVE_SCAN_FORMATS = intArrayOf(
 )
 
 /**
- * How long a code that was just delivered must be out of view before the same code
- * counts again. Holding a product under the camera scans it once; take it away and
- * bring it back to scan another of the same.
+ * How soon the same code counts again, from when its last scan finished (the time a
+ * lookup is busy doesn't count). Several of one product can be scanned one after another
+ * without taking each out of view; a product left under the camera counts again too.
  */
-private const val SAME_CODE_GONE_MS = 1_200L
+private const val SAME_CODE_REPEAT_MS = 2_000L
 
 /**
  * The always-on camera of the Scan tab. Reads continuously and hands each new code to
- * [onScan]. While [paused] (busy, or a prompt is open) frames are still watched, so a
- * product left in view isn't scanned again when the camera resumes.
+ * [onScan]. While [paused] (busy, or a prompt is open) nothing is delivered, and the
+ * same code waits [SAME_CODE_REPEAT_MS] after the pause ends before it counts again.
  */
 @Composable
 fun LiveScanCamera(
@@ -112,7 +112,8 @@ fun LiveScanCamera(
         // Read and written only by the main-thread listeners below
         var lastCandidate: String? = null
         var lastDelivered: String? = null
-        var lastDeliveredSeenAt = 0L
+        // When the last code was delivered, or later while it was still being looked up
+        var lastDeliveredAt = 0L
 
         val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
         val analysis = ImageAnalysis.Builder()
@@ -140,8 +141,8 @@ fun LiveScanCamera(
                     val cx = image.width / 2f
                     val cy = image.height / 2f
                     val (w, h) = if (rotation % 180 == 0) cx to cy else cy to cx
-                    val values = barcodes.mapNotNull { it.rawValue?.trim()?.takeIf(String::isNotEmpty) }
-                    if (lastDelivered != null && lastDelivered in values) lastDeliveredSeenAt = now
+                    // The repeat wait starts once the last scan is done, not while it's busy
+                    if (pausedFlag.get() && lastDelivered != null) lastDeliveredAt = now
                     val best = barcodes
                         .filter { !it.rawValue.isNullOrBlank() }
                         .minByOrNull { b -> b.boundingBox?.let { hypot(it.exactCenterX() - w, it.exactCenterY() - h) } ?: Float.MAX_VALUE }
@@ -156,10 +157,10 @@ fun LiveScanCamera(
                     val confirmed = is2D || value == lastCandidate
                     lastCandidate = value
                     if (!confirmed || pausedFlag.get()) return@addOnSuccessListener
-                    val stillInView = value == lastDelivered && now - lastDeliveredSeenAt < SAME_CODE_GONE_MS
-                    if (stillInView) return@addOnSuccessListener
+                    val tooSoon = value == lastDelivered && now - lastDeliveredAt < SAME_CODE_REPEAT_MS
+                    if (tooSoon) return@addOnSuccessListener
                     lastDelivered = value
-                    lastDeliveredSeenAt = now
+                    lastDeliveredAt = now
                     mainExecutor.execute { if (!closed.get()) currentOnScan(value) }
                 }
                 .addOnCompleteListener { proxy.close() }

@@ -22,12 +22,16 @@ import android.os.VibratorManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,7 +42,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -311,7 +314,20 @@ fun ScanScreen(
         ) {
             val areaHeight = maxHeight
             val sheetMaxHeight = areaHeight * 0.78f
-            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val result = state.takeIf { hasResult }
+            // The camera's bottom edge rises with the result card, in step with its slide,
+            // so the card sits under the camera rather than over it
+            val density = LocalDensity.current
+            var sheetHeight by remember { mutableStateOf(0.dp) }
+            val cameraInset by animateDpAsState(
+                targetValue = if (result != null && sheetHeight > 0.dp) sheetHeight + 10.dp else 0.dp,
+                animationSpec = tween(RESULT_SLIDE_MILLIS, easing = FastOutSlowInEasing),
+                label = "cameraInset",
+            )
+            Column(
+                modifier = Modifier.fillMaxSize().padding(bottom = cameraInset),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 ViewfinderCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -336,12 +352,16 @@ fun ScanScreen(
                 )
             }
 
-            val result = state.takeIf { hasResult }
             androidx.compose.animation.AnimatedVisibility(
                 visible = result != null,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(tween(RESULT_SLIDE_MILLIS, easing = FastOutSlowInEasing)) { it } + fadeIn(),
+                exit = slideOutVertically(tween(RESULT_SLIDE_MILLIS, easing = FastOutSlowInEasing)) { it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { size ->
+                        // Kept while the card slides away, so the camera follows it down
+                        if (size.height > 0) sheetHeight = with(density) { size.height.toDp() }
+                    },
             ) {
                 // Keeps showing the last result while it slides away
                 var shown by remember { mutableStateOf(result) }
@@ -902,7 +922,7 @@ private fun ColumnScope.SuccessSheetContent(
             if (state.stockId != null) {
                 val qty = state.addedAmount
                 val count = if (qty % 1.0 == 0.0) qty.toInt().toString() else qty.toString()
-                add(SheetAction("Quantity $count", null, false, description = "Quantity: $count, change", onClick = onChangeQuantity))
+                add(SheetAction("Qty", null, false, description = "Quantity: $count, change", badge = "×$count", onClick = onChangeQuantity))
             }
             add(SheetAction("Print", Icons.Filled.Print, state.isPrinting) {
                 viewModel.performQuickAction(product.id, "print", state.stockId, state.addedAmount)
@@ -927,10 +947,10 @@ private fun ColumnScope.SuccessSheetContent(
     }
     if (actions.isNotEmpty()) {
         Spacer(modifier = Modifier.height(12.dp))
-        FlowRow(
+        // One row across the card, the pills sharing its width
+        Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(end = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             actions.forEach { action ->
                 ActionPill(
@@ -939,12 +959,16 @@ private fun ColumnScope.SuccessSheetContent(
                     onClick = { if (!action.busy) action.onClick() },
                     busy = action.busy,
                     description = action.description,
-                    modifier = Modifier.height(48.dp),
+                    badge = action.badge,
+                    modifier = Modifier.weight(1f).height(48.dp),
                 )
             }
         }
     }
 }
+
+/** How long the result card takes to slide in or out; the camera resizes alongside it. */
+private const val RESULT_SLIDE_MILLIS = 300
 
 private class SheetAction(
     val label: String,
@@ -952,6 +976,8 @@ private class SheetAction(
     val busy: Boolean,
     // Read out instead of the one-word label where that's too terse
     val description: String = label,
+    // Bold text before the label in place of an icon: the quantity's "×2"
+    val badge: String? = null,
     val onClick: () -> Unit,
 )
 
