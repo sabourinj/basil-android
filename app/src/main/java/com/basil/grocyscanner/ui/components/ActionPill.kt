@@ -11,7 +11,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,6 +55,8 @@ fun ActionPill(
     large: Boolean = false,
     // Spoken instead of the label, when the label alone is too terse (e.g. "×2")
     description: String = label,
+    // Short bold text in the icon's place, such as the quantity's "×2"
+    badge: String? = null,
 ) {
     val accent = SuccessGreen
     val pulse = if (busy) {
@@ -95,9 +102,18 @@ fun ActionPill(
             val wordWidth = remember(label, style, density) {
                 with(density) { measurer.measure(label, style, maxLines = 1).size.width.toDp() }
             }
-            val fits = icon == null || wordWidth + iconSize + iconGap <= maxWidth
+            val badgeStyle = style.copy(fontWeight = FontWeight.ExtraBold)
+            // What goes before the word: the icon, the badge, or nothing
+            val leadWidth = when {
+                icon != null -> iconSize
+                badge != null -> remember(badge, badgeStyle, density) {
+                    with(density) { measurer.measure(badge, badgeStyle, maxLines = 1).size.width.toDp() }
+                }
+                else -> null
+            }
+            val fits = leadWidth == null || wordWidth + leadWidth + iconGap <= maxWidth
             val gap = if (fits) iconGap else 3.dp
-            val roomForWord = if (icon == null) maxWidth else maxWidth - iconSize - gap
+            val roomForWord = if (leadWidth == null) maxWidth else maxWidth - leadWidth - gap
             val fitted = if (wordWidth <= roomForWord || wordWidth.value <= 0f) style else {
                 style.copy(fontSize = style.fontSize * (roomForWord / wordWidth).coerceIn(0.7f, 1f))
             }
@@ -105,8 +121,44 @@ fun ActionPill(
                 if (icon != null) {
                     Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
                     Spacer(modifier = Modifier.width(gap))
+                } else if (badge != null) {
+                    Text(badge, maxLines = 1, softWrap = false, style = badgeStyle)
+                    Spacer(modifier = Modifier.width(gap))
                 }
                 Text(label, maxLines = 1, softWrap = false, style = fitted)
+            }
+        }
+    }
+}
+
+/**
+ * Quick picks as a row of [ActionPill]s sharing the width between them, like the stock
+ * quick card's actions: the Scan screen's prompts use them for +1 week, 6 items and so on.
+ * [columns] below the number of pills wraps them onto more rows (two by two on a short
+ * landscape screen, where the row is half as wide).
+ */
+@Composable
+fun ShortcutPills(
+    labels: List<String>,
+    onClick: (index: Int) -> Unit,
+    modifier: Modifier = Modifier,
+    columns: Int = labels.size,
+    testTagPrefix: String = "shortcut",
+) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.withIndex().chunked(columns.coerceAtLeast(1)).forEach { row ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (index, label) ->
+                    ActionPill(
+                        label = label,
+                        icon = null,
+                        onClick = { onClick(index) },
+                        large = true,
+                        modifier = Modifier.weight(1f).height(56.dp).testTag("${testTagPrefix}_$index"),
+                    )
+                }
+                // A short last row keeps its pills the same size as the rows above
+                repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
             }
         }
     }

@@ -1,14 +1,12 @@
 package com.basil.grocyscanner.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
@@ -31,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.basil.grocyscanner.data.ProductDetails
+import com.basil.grocyscanner.ui.components.ShortcutPills
 
 @Composable
 fun ChildQuantityPrompt(
@@ -125,22 +124,12 @@ fun QuantityPrompt(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Presets
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            presets.forEach { preset ->
-                OutlinedButton(
-                    onClick = { quantity = preset },
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Text(preset.toInt().toString(), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
+        // Presets, as wide as the sheet
+        ShortcutPills(
+            labels = presets.map { it.toInt().toString() },
+            onClick = { index -> quantity = presets[index] },
+            testTagPrefix = "quantity_preset",
+        )
 
         Spacer(modifier = Modifier.height(if (sideBySide) 24.dp else 32.dp))
 

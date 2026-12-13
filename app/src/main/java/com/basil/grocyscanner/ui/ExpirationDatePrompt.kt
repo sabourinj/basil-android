@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
@@ -32,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.basil.grocyscanner.data.ProductDetails
+import com.basil.grocyscanner.ui.components.ShortcutPills
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -121,23 +121,16 @@ fun ExpirationDatePrompt(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Quick Adjustment Grid (Smaller)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DateAdjustButton("+1d", Modifier.weight(1f)) {
-                    selectedCalendar = (selectedCalendar.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
-                }
-                DateAdjustButton("+1w", Modifier.weight(1f)) {
-                    selectedCalendar = (selectedCalendar.clone() as Calendar).apply { add(Calendar.WEEK_OF_YEAR, 1) }
-                }
-                DateAdjustButton("+1m", Modifier.weight(1f)) {
-                    selectedCalendar = (selectedCalendar.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
-                }
-                DateAdjustButton("+1y", Modifier.weight(1f)) {
-                    selectedCalendar = (selectedCalendar.clone() as Calendar).apply { add(Calendar.YEAR, 1) }
-                }
-            }
-        }
+        // Quick adjustments, as wide as the sheet
+        val steps = listOf(Calendar.DAY_OF_YEAR, Calendar.WEEK_OF_YEAR, Calendar.MONTH, Calendar.YEAR)
+        ShortcutPills(
+            labels = listOf("+1 day", "+1 week", "+1 month", "+1 year"),
+            onClick = { index ->
+                selectedCalendar = (selectedCalendar.clone() as Calendar).apply { add(steps[index], 1) }
+            },
+            columns = if (sideBySide) 2 else 4,
+            testTagPrefix = "date_shortcut",
+        )
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -191,17 +184,5 @@ fun DatePartSelector(value: String, onIncrement: () -> Unit, onDecrement: () -> 
                 modifier = Modifier.size(28.dp)
             )
         }
-    }
-}
-
-@Composable
-fun DateAdjustButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.height(40.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Text(label, style = MaterialTheme.typography.bodySmall)
     }
 }
