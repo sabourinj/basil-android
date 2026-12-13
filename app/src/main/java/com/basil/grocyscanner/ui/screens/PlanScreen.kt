@@ -102,6 +102,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import com.basil.grocyscanner.ui.components.ZoomablePhoto
+import com.basil.grocyscanner.ui.components.largerPicture
 import com.basil.grocyscanner.domain.model.MealPlanDay
 import com.basil.grocyscanner.domain.model.MealPlanEntry
 import com.basil.grocyscanner.domain.model.MealPlanSection
@@ -327,27 +329,19 @@ fun PlanScreen(
             item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
         }
 
-        // Floats at the bottom of the tab, above the tab bar
-        AnimatedVisibility(
-            visible = mealIdeas.isOpen,
-            enter = fadeIn() + slideInVertically { it / 3 },
-            exit = fadeOut() + slideOutVertically { it / 3 },
-            modifier = Modifier.matchParentSize(),
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Today, tomorrow and the day after, whichever week is on screen
-                MealIdeasSheet(
-                    state = mealIdeas,
-                    days = (0L..2L).map { today.plusDays(it) },
-                    today = today,
-                    sections = state.week?.sections.orEmpty(),
-                    onAdd = onAddMealIdea,
-                    onSuggest = onRequestMeals,
-                    slot = mealIdeas.slot,
-                    onAsk = { onSuggestMeals(mealIdeas.slot) },
-                    onDismiss = onDismissMealIdeas,
-                )
-            }
+        if (mealIdeas.isOpen) {
+            // Today, tomorrow and the day after, whichever days are on screen
+            MealIdeasSheet(
+                state = mealIdeas,
+                days = (0L..2L).map { today.plusDays(it) },
+                today = today,
+                sections = state.week?.sections.orEmpty(),
+                onAdd = onAddMealIdea,
+                onSuggest = onRequestMeals,
+                slot = mealIdeas.slot,
+                onAsk = { onSuggestMeals(mealIdeas.slot) },
+                onDismiss = onDismissMealIdeas,
+            )
         }
     }
 
@@ -821,17 +815,25 @@ private fun EntryPicture(entry: MealPlanEntry) {
         }
     }
     if (entry.imageUrl != null) {
-        SubcomposeAsyncImage(
+        ZoomablePhoto(
+            key = "plan_photo_${entry.id}",
             model = entry.imageUrl,
-            contentDescription = entry.title,
-            contentScale = ContentScale.Crop,
-            loading = { fallback() },
-            error = { fallback() },
+            fullModel = entry.imageUrl?.let(::largerPicture),
+            description = entry.title,
             modifier = Modifier
                 .size(size)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
+        ) { imageModifier ->
+            SubcomposeAsyncImage(
+                model = entry.imageUrl,
+                contentDescription = entry.title,
+                contentScale = ContentScale.Crop,
+                loading = { fallback() },
+                error = { fallback() },
+                modifier = imageModifier.testTag("plan_entry_photo_${entry.id}"),
+            )
+        }
     } else {
         fallback()
     }

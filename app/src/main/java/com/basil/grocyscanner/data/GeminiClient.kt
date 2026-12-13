@@ -152,14 +152,16 @@ class GeminiClient(private val client: HttpClient) {
         const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private const val KEY_HEADER = "x-goog-api-key"
 
-        // One for the app: connections are reused. Generous timeout: pictures and
-        // thinking models take a while.
+        // One for the app: connections are reused. Generous timeouts: pictures and
+        // thinking models take a while, and send nothing until they're done, so the
+        // socket waits as long as the request (unset, OkHttp gives up after 10s)
         val shared by lazy {
             GeminiClient(HttpClient(OkHttp) {
                 expectSuccess = false
                 install(HttpTimeout) {
                     connectTimeoutMillis = 15_000
                     requestTimeoutMillis = 120_000
+                    socketTimeoutMillis = 120_000
                 }
             })
         }

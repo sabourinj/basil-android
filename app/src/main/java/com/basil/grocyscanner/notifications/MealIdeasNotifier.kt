@@ -32,6 +32,12 @@ class MealIdeasNotifier(private val context: Context) {
         post(headline, titles.joinToString(", "))
     }
 
+    /** Left Basil with ideas ready but never looked at: a nudge to go and eat. */
+    fun ideasWaiting(meal: String?, titles: List<String>) {
+        val what = meal?.lowercase()?.let { "Your $it ideas are" } ?: "Your meal ideas are"
+        post("Don't forget to eat!", "$what waiting: ${titles.joinToString(", ")}")
+    }
+
     fun ideasFailed(message: String) = post("Couldn't get meal ideas", message)
 
     fun mealPlanned(message: String) = post("Meal planned", message)

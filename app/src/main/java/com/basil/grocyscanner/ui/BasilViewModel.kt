@@ -39,6 +39,7 @@ import com.basil.grocyscanner.domain.model.MealPlanEntry
 import com.basil.grocyscanner.domain.model.StockAudit
 import com.basil.grocyscanner.domain.model.MealRequest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import com.basil.grocyscanner.work.MealIdeasWorker
 import com.basil.grocyscanner.domain.model.MealSuggestion
 import com.basil.grocyscanner.domain.model.MealSuggestions
@@ -160,6 +161,10 @@ data class MealIdeasUiState(
     val request: MealRequest? = null,
     // The open meal on the plan they were asked from, where they go by default
     val slot: com.basil.grocyscanner.domain.model.MealSlot? = null,
+    // Each idea's dish, drawn with the ideas, by title; ideas without one have none here
+    val pictures: Map<String, java.io.File> = emptyMap(),
+    // What the wait is on now, e.g. drawing the dishes; null: still asking Gemini
+    val loadingStep: String? = null,
 ) {
     val isOpen: Boolean get() = !hidden && (asking || isLoading || suggestions.isNotEmpty() || error != null)
 }
@@ -1175,6 +1180,22 @@ class BasilViewModel(
     private var lastMealRequest: MealRequest? = null
     private var mealIdeasSlot: com.basil.grocyscanner.domain.model.MealSlot? = null
 
+    /**
+     * The next time [meal] can go on the plan: the first open one of Grocy's sections by
+     * that name (today's, if its time hasn't passed), else the next day's even if it has
+     * something. Null when the plan has no such section, so the ideas ask where.
+     */
+    private fun slotForMeal(meal: String): com.basil.grocyscanner.domain.model.MealSlot? {
+        val week = _mealPlan.value.week ?: return null
+        val section = week.sections.firstOrNull { it.name.trim().equals(meal.trim(), ignoreCase = true) } ?: return null
+        val today = LocalDate.now()
+        val now = java.time.LocalTime.now()
+        week.openMeals(today, now).firstOrNull { it.section?.id == section.id }?.let { return it }
+        val time = section.timeInfo?.let { com.basil.grocyscanner.domain.model.parseMealTime(it) }
+        val day = if (time != null && now.isAfter(time)) today.plusDays(1) else today
+        return com.basil.grocyscanner.domain.model.MealSlot(day, section)
+    }
+
     /** Opens meal ideas on their question, answered for [slot]'s meal when there is one. */
     fun askMealIdeas(slot: com.basil.grocyscanner.domain.model.MealSlot? = mealIdeasSlot) {
         val ideas = _mealIdeas.value
@@ -1192,6 +1213,11 @@ class BasilViewModel(
     /** Asks Gemini for [request]'s meals from what's in stock, expiring items first. */
     fun suggestMeals(request: MealRequest) {
         lastMealRequest = request
+        // Asked for another meal than the one it opened on (lunch from dinner's card):
+        // Add to plan defaults to that meal instead
+        if (!request.meal.equals(mealIdeasSlot?.section?.name?.trim(), ignoreCase = true)) {
+            mealIdeasSlot = slotForMeal(request.meal)
+        }
         val prefs = SecurePrefs.get(appContext)
         val key = prefs.getString("GEMINI_KEY", null)?.takeIf { prefs.getBoolean("AI_ENABLED", false) && it.isNotBlank() }
         if (key == null) {
@@ -1217,22 +1243,26 @@ class BasilViewModel(
         mealIdeasJob = viewModelScope.launch {
             val info = androidx.work.WorkManager.getInstance(appContext)
                 .getWorkInfoByIdFlow(workId)
+                .onEach { work ->
+                    if (work?.progress?.getString(MealIdeasWorker.KEY_STAGE) == MealIdeasWorker.STAGE_PICTURES) {
+                        _mealIdeas.update { if (it.isLoading) it.copy(loadingStep = "Drawing the dishes…") else it }
+                    }
+                }
                 .first { it == null || it.state.isFinished }
             when (info?.state) {
                 androidx.work.WorkInfo.State.SUCCEEDED -> {
-                    val suggestions = withContext(Dispatchers.IO) { MealIdeasWorker.lastReply(appContext) }
-                        ?.let { runCatching { MealSuggestions.parse(it) }.getOrNull() }
-                        .orEmpty()
+                    val (suggestions, pictures) = withContext(Dispatchers.IO) { lastMealIdeas() }
                     _mealIdeas.value = if (suggestions.isEmpty()) {
                         MealIdeasUiState(slot = mealIdeasSlot, request = request, error = "Gemini didn't come up with anything. Try again.")
                     } else {
-                        MealIdeasUiState(slot = mealIdeasSlot, request = request, suggestions = suggestions)
+                        MealIdeasUiState(slot = mealIdeasSlot, request = request, suggestions = suggestions, pictures = pictures)
                     }
+                    flagPlanNews()
                 }
                 androidx.work.WorkInfo.State.FAILED -> _mealIdeas.value = MealIdeasUiState(slot = mealIdeasSlot, 
                     request = request,
                     error = info.outputData.getString(MealIdeasWorker.KEY_ERROR) ?: "Couldn't get meal ideas. Try again.",
-                )
+                ).also { flagPlanNews() }
                 // Cancelled or gone: a newer ask took over, or the sheet was closed
                 else -> Unit
             }
@@ -1256,25 +1286,41 @@ class BasilViewModel(
                 awaitMealIdeas(running, lastMealRequest)
                 return@launch
             }
-            val suggestions = withContext(Dispatchers.IO) { MealIdeasWorker.lastReply(appContext) }
-                ?.let { runCatching { MealSuggestions.parse(it) }.getOrNull() }
-                .orEmpty()
-            if (suggestions.isNotEmpty()) _mealIdeas.value = MealIdeasUiState(slot = mealIdeasSlot, request = lastMealRequest, suggestions = suggestions)
+            val (suggestions, pictures) = withContext(Dispatchers.IO) { lastMealIdeas() }
+            if (suggestions.isNotEmpty()) {
+                _mealIdeas.value = MealIdeasUiState(slot = mealIdeasSlot, request = lastMealRequest, suggestions = suggestions, pictures = pictures)
+            }
         }
     }
 
+    // The worker's last ideas and the dishes it drew for them, by title
+    private fun lastMealIdeas(): Pair<List<MealSuggestion>, Map<String, java.io.File>> {
+        val suggestions = MealIdeasWorker.lastReply(appContext)
+            ?.let { runCatching { MealSuggestions.parse(it) }.getOrNull() }
+            .orEmpty()
+        val pictures = suggestions.zip(MealIdeasWorker.pictures(appContext, suggestions.size))
+            .mapNotNull { (suggestion, file) -> file?.let { suggestion.title to it } }
+            .toMap()
+        return suggestions to pictures
+    }
+
     /**
-     * Plans [suggestion] on [day] in [sectionId] (null: no section): Gemini draws the dish
-     * first, then it goes in Grocy as a note with its instructions and picture.
+     * Plans [suggestion] on [day] in [sectionId] (null: no section): it goes in Grocy as a
+     * note with its instructions and picture, the one drawn with the ideas or, failing
+     * that, one Gemini draws now.
      */
     fun addMealIdeaToPlan(suggestion: MealSuggestion, day: LocalDate, sectionId: Int?, sectionName: String?) {
         if (_mealIdeas.value.adding != null) return
-        _mealIdeas.update { it.copy(adding = suggestion.title, addingStep = "Drawing the dish…") }
+        val drawn = _mealIdeas.value.pictures[suggestion.title]
+        _mealIdeas.update {
+            it.copy(adding = suggestion.title, addingStep = if (drawn != null) "Adding to the plan…" else "Drawing the dish…")
+        }
         viewModelScope.launch {
             val prefs = SecurePrefs.get(appContext)
             val key = prefs.getString("GEMINI_KEY", null)?.takeIf { prefs.getBoolean("AI_ENABLED", false) && it.isNotBlank() }
+            val ready = drawn?.let { file -> withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() } }
             // A picture is a nicety: the meal is planned without one if Gemini can't draw it
-            val picture = key?.let {
+            val picture = ready ?: key?.let {
                 try {
                     GeminiImages.drawDish(it, suggestion.title, suggestion.summary)
                 } catch (ce: CancellationException) {
@@ -1298,7 +1344,8 @@ class BasilViewModel(
                     val note = if (!outcome.pictureSaved) " (no picture this time)" else ""
                     val message = "Planned ${suggestion.title} for $where$note"
                     sheetState.update { it.copy(snackbarMessage = message) }
-                    if (!planOnScreen) mealNotifier.mealPlanned(message)
+                    if (!appInFront) mealNotifier.mealPlanned(message)
+                    flagPlanNews()
                     loadMealPlan()
                 }
                 .onFailure { error ->
@@ -1322,14 +1369,32 @@ class BasilViewModel(
         _mealIdeas.value = MealIdeasUiState()
     }
 
-    // Plan is on screen with Basil in front: news about meal ideas shows there, not as a notification
+    // News about meal ideas: a notification while Basil is closed; while it's open, the Plan
+    // tab lights up until Plan is looked at (on Plan already, the sheet shows it)
     private var planOnScreen = false
+    private var appInFront = false
     private val mealNotifier by lazy { MealIdeasNotifier(appContext) }
+    private val _planNews = MutableStateFlow(false)
+    val planNews: StateFlow<Boolean> = _planNews.asStateFlow()
+
+    private fun flagPlanNews() {
+        if (!planOnScreen) _planNews.value = true
+    }
+
+    fun setAppInFront(inFront: Boolean) {
+        appInFront = inFront
+        MealIdeasWorker.appInFront = inFront
+        // Leaving with ideas that came in while Basil was open but were never looked at
+        val ideas = _mealIdeas.value
+        if (!inFront && _planNews.value && ideas.suggestions.isNotEmpty() && ideas.added.isEmpty()) {
+            mealNotifier.ideasWaiting(ideas.request?.meal, ideas.suggestions.map { it.title })
+        }
+    }
 
     fun setPlanOnScreen(onScreen: Boolean) {
         planOnScreen = onScreen
-        MealIdeasWorker.planOnScreen = onScreen
         if (onScreen) {
+            _planNews.value = false
             mealNotifier.clear()
             val today = LocalDate.now()
             if (_mealPlan.value.start == upcomingFrom && upcomingFrom != today) loadMealPlan(today)
