@@ -1,6 +1,8 @@
 package com.basil.grocyscanner.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.AcUnit
+import com.basil.grocyscanner.ui.components.ChoiceChips
+import com.basil.grocyscanner.ui.components.ChoiceChip
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.style.TextOverflow
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoveDown
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -43,7 +46,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -89,7 +91,6 @@ import com.mikepenz.aboutlibraries.util.withContext
 import com.basil.grocyscanner.ScreenOrientation
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 
@@ -221,428 +222,79 @@ private fun SetupScanButton(onScan: (String) -> Unit) {
     }
 }
 
+/** Open source licenses, generated at build time by the AboutLibraries plugin. */
 @Composable
-fun RowScope.ModeButton(title: String, isSelected: Boolean, large: Boolean = false, onClick: () -> Unit) {
-    // [large]: taller, with bigger text, for roomy screens like the Pi panel
-    val modifier = Modifier.weight(1f).then(if (large) Modifier.height(60.dp) else Modifier)
-    val textStyle = if (large) MaterialTheme.typography.titleLarge else LocalTextStyle.current
-    if (isSelected) {
-        Button(
-            onClick = onClick, modifier = modifier,
-            colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = DeepPurple),
-            contentPadding = PaddingValues(0.dp)
-        ) { Text(title, fontWeight = FontWeight.Bold, maxLines = 1, style = textStyle) }
-    } else {
-        OutlinedButton(
-            onClick = onClick, modifier = modifier,
-            border = BorderStroke(1.dp, Color.LightGray),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.LightGray),
-            contentPadding = PaddingValues(0.dp)
-        ) { Text(title, maxLines = 1, style = textStyle) }
-    }
-}
-
-/** A Settings row with a label and an on/off switch, styled like Enable Gemini AI. */
-@Composable
-private fun SettingsSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(0.8f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
+    Dialog(
+        onDismissRequest = { onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White)
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = DeepPurple, checkedTrackColor = Color.LightGray)
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SettingsScreen(
-    isAiEnabled: Boolean,
-    onToggleAi: (Boolean) -> Unit,
-    geminiModel: String,
-    onGeminiModelChange: (String) -> Unit,
-    loadGeminiModels: suspend () -> List<GeminiModelOption>,
-    resetDurationSeconds: Int,
-    onResetDurationChange: (Int) -> Unit,
-    isSoundEnabled: Boolean,
-    onToggleSound: (Boolean) -> Unit,
-    isVibrationEnabled: Boolean,
-    onToggleVibration: (Boolean) -> Unit,
-    // Null hides the switch (hardware scanner devices)
-    isVolumeScanEnabled: Boolean?,
-    onToggleVolumeScan: (Boolean) -> Unit,
-    screenOrientation: ScreenOrientation,
-    onScreenOrientationChange: (ScreenOrientation) -> Unit,
-    // Device location: null id is "Item defaults"; the name is what was saved, for
-    // showing a location that has since been deleted in Grocy
-    deviceLocationId: Int? = null,
-    deviceLocationName: String? = null,
-    onDeviceLocationChange: (GrocyLocation?) -> Unit = {},
-    viewModel: ScannerViewModel,
-    onStartBatchMove: (Int, String) -> Unit,
-    // Basil is Android's Home app (kiosk); offers the way back out
-    isDefaultHome: Boolean = false,
-    onOpenAndroidSettings: () -> Unit = {},
-    onChangeHomeApp: () -> Unit = {},
-    onLogout: () -> Unit,
-    onNavigateBack: () -> Unit
-) {
-    var showCreditsDialog by remember { mutableStateOf(false) }
-    var showBatchModal by remember { mutableStateOf(false) }
-    var showModelPicker by remember { mutableStateOf(false) }
-    var showDeviceLocationPicker by remember { mutableStateOf(false) }
-    val scrollState = rememberScrollState()
-    val locations by viewModel.locations.collectAsState()
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings", fontWeight = FontWeight.Bold) },
-                navigationIcon = { IconButton(onClick = onNavigateBack) { Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkerHeaderPurple, titleContentColor = Color.White)
-            )
-        },
-        containerColor = DeepPurple
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(scrollState)
-                .padding(16.dp)
-                // A readable column in the middle on tablets and landscape screens
-                .wrapContentWidth()
-                .widthIn(max = 600.dp)
-                .fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Top
+        Surface(
+            modifier = Modifier.fillMaxSize(0.8f),
+            shape = AlertDialogDefaults.shape,
+            color = AlertDialogDefaults.containerColor,
+            tonalElevation = AlertDialogDefaults.TonalElevation
         ) {
-            Spacer(modifier = Modifier.height(24.dp))
-            Image(painter = painterResource(id = R.drawable.basil_logo), contentDescription = "Basil Logo", modifier = Modifier.size(80.dp))
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(text = "Basil", style = MaterialTheme.typography.headlineLarge, color = Color.White, fontWeight = FontWeight.Bold)
-            Text(text = "v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium, color = Color.LightGray)
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Settings Group 1: Behavior
-            //Text("App Behavior", style = MaterialTheme.typography.labelLarge, color = SuccessGreen, modifier = Modifier.fillMaxWidth(0.8f))
-            //Spacer(modifier = Modifier.height(8.dp))
-            
-            Row(
-                modifier = Modifier.fillMaxWidth(0.8f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Enable Gemini AI", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Switch(
-                    checked = isAiEnabled,
-                    onCheckedChange = { onToggleAi(it) },
-                    colors = SwitchDefaults.colors(checkedThumbColor = DeepPurple, checkedTrackColor = Color.LightGray)
-                )
-            }
-
-            if (isAiEnabled) {
-                Spacer(modifier = Modifier.height(8.dp))
+            Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth(0.8f)
-                        .clickable { showModelPicker = true }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Gemini Model", style = MaterialTheme.typography.titleMedium, color = Color.White)
                     Text(
-                        text = modelLabel(geminiModel),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = SuccessGreen,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 16.dp)
+                        text = "Open source licenses",
+                        style = MaterialTheme.typography.headlineSmall
                     )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            SettingsSwitchRow("Sounds", isSoundEnabled, onToggleSound)
-            Spacer(modifier = Modifier.height(8.dp))
-            SettingsSwitchRow("Vibration", isVibrationEnabled, onToggleVibration)
-            isVolumeScanEnabled?.let {
-                Spacer(modifier = Modifier.height(8.dp))
-                SettingsSwitchRow("Volume Buttons Scan", it, onToggleVolumeScan)
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            // Where this device's purchases go
-            val deviceLocation = deviceLocationId?.let { id -> locations.find { it.id == id } }
-            val locationMissing = deviceLocationId != null && deviceLocation == null && locations.isNotEmpty()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth(0.8f)
-                    .clickable { showDeviceLocationPicker = true }
-                    .padding(vertical = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Device Location", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text(
-                        text = when {
-                            deviceLocationId == null -> "Item defaults"
-                            deviceLocation != null -> deviceLocation.name
-                            else -> deviceLocationName ?: "Item defaults"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (locationMissing) ErrorRed else SuccessGreen,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 16.dp)
-                    )
-                }
-                if (locationMissing) {
-                    Text(
-                        "No longer in Grocy; using item defaults",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ErrorRed
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Column(modifier = Modifier.fillMaxWidth(0.8f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Auto-Reset Delay", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text("${resetDurationSeconds}s", style = MaterialTheme.typography.titleMedium, color = SuccessGreen, fontWeight = FontWeight.Bold)
-                }
-                Slider(
-                    value = resetDurationSeconds.toFloat(),
-                    onValueChange = { onResetDurationChange(it.toInt()) },
-                    valueRange = 2f..10f,
-                    steps = 7,
-                    colors = SliderDefaults.colors(
-                        thumbColor = SuccessGreen,
-                        activeTrackColor = SuccessGreen,
-                        inactiveTrackColor = Color.Gray
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Column(modifier = Modifier.fillMaxWidth(0.8f)) {
-                Text("Screen Orientation", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ScreenOrientation.entries.forEach { option ->
-                        ModeButton(option.label, option == screenOrientation) { onScreenOrientationChange(option) }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-            HorizontalDivider(color = Color.Gray.copy(alpha = 0.3f), modifier = Modifier.fillMaxWidth(0.8f))
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Settings Group 2: Advanced Tools
-            Text("Advanced Tools", style = MaterialTheme.typography.labelLarge, color = SuccessGreen, modifier = Modifier.fillMaxWidth(0.8f))
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = { showBatchModal = true },
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = DeepPurple),
-                modifier = Modifier.fillMaxWidth(0.8f).height(56.dp)
-            ) {
-                Icon(imageVector = Icons.Default.MoveDown, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(12.dp))
-                Text("Transfer Mode", fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // The way out to the rest of Android, which matters when Basil is the Home app
-            OutlinedButton(
-                onClick = onOpenAndroidSettings,
-                border = BorderStroke(1.dp, Color.LightGray),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth(0.8f).height(56.dp)
-            ) {
-                Icon(imageVector = Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(12.dp))
-                Text("Android Settings", fontWeight = FontWeight.Bold)
-            }
-
-            if (isDefaultHome) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    "Basil is this device's Home app, so it opens on startup and when Home is pressed.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.LightGray,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(0.8f)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onChangeHomeApp,
-                    border = BorderStroke(1.dp, Color.LightGray),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth(0.8f).height(56.dp)
-                ) {
-                    Icon(imageVector = Icons.Filled.Home, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text("Change Home App", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(48.dp))
-
-            // Settings Group 3: Account
-            Button(
-                onClick = onLogout,
-                colors = ButtonDefaults.buttonColors(containerColor = ErrorRed, contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth(0.8f)
-            ) {
-                Text("Logout / Disconnect", fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Text(
-                text = "Developed with ❤️ in Massachusetts\nby Justin Sabourin",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.Gray,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-            TextButton(onClick = { showCreditsDialog = true }) { Text("Open Source Licenses", color = Color.Gray) }
-            Spacer(modifier = Modifier.height(32.dp))
-        }
-    }
-
-    if (showDeviceLocationPicker) {
-        DeviceLocationPicker(
-            locations = locations,
-            currentId = deviceLocationId,
-            onPick = { location ->
-                showDeviceLocationPicker = false
-                onDeviceLocationChange(location)
-            },
-            onDismiss = { showDeviceLocationPicker = false }
-        )
-    }
-
-    if (showBatchModal) {
-        BatchMoveModal(
-            locations = locations,
-            onConfirm = { locId, locName ->
-                showBatchModal = false
-                onStartBatchMove(locId, locName)
-            },
-            onDismiss = { showBatchModal = false }
-        )
-    }
-
-    if (showModelPicker) {
-        GeminiModelPicker(
-            current = geminiModel,
-            loadModels = loadGeminiModels,
-            onSelect = { model ->
-                showModelPicker = false
-                if (model != geminiModel) onGeminiModelChange(model)
-            },
-            onDismiss = { showModelPicker = false }
-        )
-    }
-
-    if (showCreditsDialog) {
-        Dialog(
-            onDismissRequest = { showCreditsDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(0.8f),
-                shape = RoundedCornerShape(16.dp),
-                color = Color.LightGray
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Open Source Licenses",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.Black
+                    IconButton(onClick = { onDismiss() }) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Credits"
                         )
-                        IconButton(onClick = { showCreditsDialog = false }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close Credits",
-                                tint = Color.Black
-                            )
-                        }
                     }
+                }
 
-                    // Generated at build time by the AboutLibraries plugin from Basil's
-                    // dependencies; the hand-kept list only covers a build without it
-                    val context = LocalContext.current
-                    val credits = remember(context) {
-                        val generated = try {
-                            Libs.Builder().withContext(context).build().libraries
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                        if (generated.isEmpty()) {
-                            FALLBACK_CREDITS
-                        } else {
-                            generated
-                                .map { lib ->
-                                    Credit(
-                                        // Some Google libraries are named only "common" or "image":
-                                        // show their full ID so it's clear what they are
-                                        name = if (lib.name == lib.uniqueId.substringAfter(':')) lib.uniqueId else lib.name,
-                                        license = lib.licenses.joinToString { it.name }.ifBlank { "License not listed" },
-                                        version = lib.artifactVersion
-                                    )
-                                }
-                                .distinctBy { it.name to it.version }
-                                .sortedBy { it.name.lowercase() }
-                        }
+                // Generated at build time by the AboutLibraries plugin from Basil's
+                // dependencies; the hand-kept list only covers a build without it
+                val context = LocalContext.current
+                val credits = remember(context) {
+                    val generated = try {
+                        Libs.Builder().withContext(context).build().libraries
+                    } catch (_: Exception) {
+                        emptyList()
                     }
-
-                    // The dialog's own title already heads this list
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp)
-                    ) {
-                        items(credits) { credit ->
-                            Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                                Text(credit.name, fontWeight = FontWeight.Bold, color = Color.Black, fontSize = 14.sp)
-                                Text(
-                                    listOfNotNull(credit.license, credit.version).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.DarkGray
+                    if (generated.isEmpty()) {
+                        FALLBACK_CREDITS
+                    } else {
+                        generated
+                            .map { lib ->
+                                Credit(
+                                    // Some Google libraries are named only "common" or "image":
+                                    // show their full ID so it's clear what they are
+                                    name = if (lib.name == lib.uniqueId.substringAfter(':')) lib.uniqueId else lib.name,
+                                    license = lib.licenses.joinToString { it.name }.ifBlank { "License not listed" },
+                                    version = lib.artifactVersion
                                 )
                             }
+                            .distinctBy { it.name to it.version }
+                            .sortedBy { it.name.lowercase() }
+                    }
+                }
+
+                // The dialog's own title already heads this list
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp)
+                ) {
+                    items(credits) { credit ->
+                        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                            Text(credit.name, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                listOfNotNull(credit.license, credit.version).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -659,56 +311,30 @@ fun DeviceLocationPicker(
     onPick: (GrocyLocation?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = DeepPurple,
-            border = BorderStroke(2.dp, Color.White),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-                Text("Device Location", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(4.dp))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Device location") },
+        text = {
+            Column {
                 Text(
                     "Where this device is. Purchases go here, and consumes come from here when there's enough here. Item defaults leaves it to each product, as before.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.LightGray
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp)
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
-                        DeviceLocationOption("Item defaults", null, selected = currentId == null) { onPick(null) }
-                    }
-                    items(locations) { location ->
-                        DeviceLocationOption(
-                            location.name,
-                            if (location.is_freezer == 1) "Freezer" else null,
-                            selected = location.id == currentId
-                        ) { onPick(location) }
-                    }
-                }
+                ChoiceChips(
+                    options = listOf(ChoiceChip<GrocyLocation?>(null, "Item defaults")) +
+                        locations.map { ChoiceChip<GrocyLocation?>(it, it.name, if (it.is_freezer == 1) Icons.Default.AcUnit else null) },
+                    selected = locations.firstOrNull { it.id == currentId },
+                    onSelect = onPick,
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    testTagPrefix = "device_location",
+                )
             }
-        }
-    }
-}
-
-@Composable
-private fun DeviceLocationOption(label: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) SuccessGreen else Color.White,
-            contentColor = DeepPurple
-        ),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-    ) {
-        Text(label, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        detail?.let { Text(it) }
-    }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -718,84 +344,37 @@ fun BatchMoveModal(
     onConfirm: (Int, String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
     var selectedLocation by remember { mutableStateOf<GrocyLocation?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = DeepPurple,
-            border = BorderStroke(2.dp, Color.White)
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("Select Destination", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(24.dp))
-
-                ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = !expanded },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    TextField(
-                        value = selectedLocation?.name ?: "Select Location...",
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        colors = ExposedDropdownMenuDefaults.textFieldColors(
-                            focusedContainerColor = Color.White.copy(alpha = 0.1f),
-                            unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        ),
-                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryEditable, true)
-                    )
-
-                    ExposedDropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false }
-                    ) {
-                        locations.forEach { location ->
-                            DropdownMenuItem(
-                                text = { Text(location.name) },
-                                onClick = {
-                                    selectedLocation = location
-                                    expanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(32.dp))
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = { selectedLocation?.let { onConfirm(it.id, it.name) } },
-                        enabled = selectedLocation != null,
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = DeepPurple)
-                    ) {
-                        Text("Start Transfer Mode", fontWeight = FontWeight.Bold)
-                    }
-                    
-                    Button(
-                        onClick = onDismiss,
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = DeepPurple)
-                    ) {
-                        Text("Cancel", fontWeight = FontWeight.Bold)
-                    }
-                }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.MoveDown, contentDescription = null) },
+        title = { Text("Transfer to") },
+        text = {
+            Column {
+                Text(
+                    "Every item you scan moves here, until you end transfer mode.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                ChoiceChips(
+                    options = locations.map { ChoiceChip(it, it.name, if (it.is_freezer == 1) Icons.Default.AcUnit else null) },
+                    selected = selectedLocation,
+                    onSelect = { selectedLocation = it },
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    testTagPrefix = "transfer_location",
+                )
             }
-        }
-    }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { selectedLocation?.let { onConfirm(it.id, it.name) } },
+                enabled = selectedLocation != null
+            ) { Text("Start transfer") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 /** One row of the Open Source Licenses window. */
@@ -807,11 +386,13 @@ private val FALLBACK_CREDITS = listOf(
     Credit("AndroidX Security", "Apache 2.0"),
     Credit("CameraX", "Apache 2.0"),
     Credit("Coil", "Apache 2.0"),
+    Credit("DataStore", "Apache 2.0"),
     Credit("Google Gemini AI", "Apache 2.0"),
     Credit("Gson", "Apache 2.0"),
     Credit("Jetpack Compose", "Apache 2.0"),
     Credit("Kotlin Coroutines", "Apache 2.0"),
     Credit("Material Design 3", "Apache 2.0"),
+    Credit("Moshi", "Apache 2.0"),
     Credit("ML Kit Barcode Scanning", "ML Kit Terms of Service"),
     Credit("OkHttp", "Apache 2.0"),
     Credit("Retrofit", "Apache 2.0"),

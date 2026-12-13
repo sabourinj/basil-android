@@ -34,13 +34,12 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.TakeoutDining
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
@@ -65,25 +64,36 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.basil.grocyscanner.ui.theme.DarkerHeaderPurple
-import com.basil.grocyscanner.ui.theme.DeepPurple
 import com.basil.grocyscanner.ui.theme.ErrorRed
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import com.basil.grocyscanner.ui.theme.SuccessGreen
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.Box
+import com.basil.grocyscanner.ui.components.ActionPill
 
 
 @Composable
 fun ColumnScope.InventoryResultView(
     currentState: ScannerViewModel.AppState.InventoryResult,
     viewModel: ScannerViewModel,
-    layout: ScreenLayout = ScreenLayout.Phone
+    layout: ScreenLayout = ScreenLayout.Phone,
+    // In place of the Qty/Expires table, when given
+    stock: (@Composable () -> Unit)? = null
 ) {
     val productId = currentState.product.id
     InventoryResultContent(
         currentState = currentState,
         layout = layout,
+        stock = stock,
         onPrintLabel = { entryId -> viewModel.printInventoryLabel(productId, entryId) },
         onOpenEntry = { stockId -> viewModel.openInventoryEntry(productId, stockId) },
         onAddToList = { viewModel.performQuickAction(productId, "shopping_list") }
@@ -102,7 +112,8 @@ fun ColumnScope.InventoryResultContent(
     layout: ScreenLayout,
     onPrintLabel: (entryId: Int?) -> Unit,
     onOpenEntry: (stockId: String?) -> Unit,
-    onAddToList: () -> Unit
+    onAddToList: () -> Unit,
+    stock: (@Composable () -> Unit)? = null
 ) {
     var showGrocycodeDialog by remember { mutableStateOf(false) }
     var showLabelPicker by remember { mutableStateOf(false) }
@@ -121,12 +132,17 @@ fun ColumnScope.InventoryResultContent(
         label = "blinkAlpha"
     )
 
-    // Bigger buttons in two panes when there's room: the Pi panel draws at 0.75 scale
-    val buttonSize = if (layout.roomy) 80.dp else 56.dp
-    val iconSize = buttonSize / 2
+    // One-word pills, like the Scan screen's mode selector. Bigger in two panes when
+    // there's room: the Pi panel draws at 0.75 scale
+    val pillHeight = if (layout.roomy) 64.dp else 48.dp
+    // Two panes give each pill a set width; on a phone the 2x2 grid shares the row's width
+    val pillWidth = if (layout.roomy) 180.dp else 140.dp
+    val pillModifier: Modifier = if (layout.twoPane) Modifier.size(pillWidth, pillHeight) else Modifier.fillMaxWidth().height(pillHeight)
 
     val printButton: @Composable () -> Unit = {
-        FilledIconButton(
+        ActionPill(
+            label = "Print",
+            icon = Icons.Filled.Print,
             onClick = {
                 // No question to ask with one batch (or none): print it
                 when (labelChoices.size) {
@@ -136,59 +152,44 @@ fun ColumnScope.InventoryResultContent(
                 }
             },
             enabled = currentState.canPrint,
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = if (currentState.isPrinting) Color.White.copy(alpha = blinkAlpha) else Color.White,
-                contentColor = DeepPurple,
-                disabledContainerColor = Color.White.copy(alpha = 0.2f),
-                disabledContentColor = DeepPurple.copy(alpha = 0.5f)
-            ),
-            modifier = Modifier.size(buttonSize)
-        ) {
-            Icon(imageVector = Icons.Filled.Print, contentDescription = "Print Label", modifier = Modifier.size(iconSize))
-        }
+            busy = currentState.isPrinting,
+            large = layout.roomy,
+            modifier = pillModifier,
+        )
     }
     val openButton: @Composable () -> Unit = {
-        FilledIconButton(
+        ActionPill(
+            label = "Open",
+            icon = Icons.Filled.TakeoutDining,
             onClick = {
                 // Only ask when the sealed batches have different due dates
                 if (openChoices.size > 1) showOpenPicker = true
                 else onOpenEntry(null)
             },
             enabled = currentState.canOpen,
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = if (currentState.isOpened) Color.White.copy(alpha = blinkAlpha) else Color.White,
-                contentColor = DeepPurple,
-                disabledContainerColor = Color.White.copy(alpha = 0.2f),
-                disabledContentColor = DeepPurple.copy(alpha = 0.5f)
-            ),
-            modifier = Modifier.size(buttonSize)
-        ) {
-            Icon(imageVector = Icons.Filled.TakeoutDining, contentDescription = "Open Next", modifier = Modifier.size(iconSize))
-        }
+            busy = currentState.isOpened,
+            large = layout.roomy,
+            modifier = pillModifier,
+        )
     }
     val listButton: @Composable () -> Unit = {
-        FilledIconButton(
+        ActionPill(
+            label = "Shop",
+            icon = Icons.Filled.AddShoppingCart,
             onClick = onAddToList,
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = if (currentState.isAddingToList) Color.White.copy(alpha = blinkAlpha) else Color.White,
-                contentColor = DeepPurple
-            ),
-            modifier = Modifier.size(buttonSize)
-        ) {
-            Icon(imageVector = Icons.Filled.AddShoppingCart, contentDescription = "Add to List", modifier = Modifier.size(iconSize))
-        }
+            busy = currentState.isAddingToList,
+            large = layout.roomy,
+            modifier = pillModifier,
+        )
     }
     val grocycodeButton: @Composable () -> Unit = {
-        FilledIconButton(
+        ActionPill(
+            label = "Code",
+            icon = Icons.Filled.QrCode,
             onClick = { showGrocycodeDialog = true },
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = Color.White,
-                contentColor = DeepPurple
-            ),
-            modifier = Modifier.size(buttonSize)
-        ) {
-            Icon(imageVector = Icons.Filled.QrCode, contentDescription = "Show Grocycode", modifier = Modifier.size(iconSize))
-        }
+            large = layout.roomy,
+            modifier = pillModifier,
+        )
     }
 
     if (layout.twoPane) {
@@ -225,7 +226,8 @@ fun ColumnScope.InventoryResultContent(
                     grocycodeButton()
                 }
                 Spacer(modifier = Modifier.height(24.dp))
-                InventoryStock(currentState, fillHeight = true, large = layout.roomy, modifier = Modifier.fillMaxWidth().weight(1f, fill = false))
+                if (stock != null) stock()
+                else InventoryStock(currentState, fillHeight = true, large = layout.roomy, modifier = Modifier.fillMaxWidth().weight(1f, fill = false))
             }
         )
     } else {
@@ -242,63 +244,46 @@ fun ColumnScope.InventoryResultContent(
 
         // Hero Row: Image and Actions side-by-side
         Row(
-            modifier = Modifier.fillMaxWidth(0.9f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (!currentState.product.picture_file_name.isNullOrEmpty()) {
                 ProductImage(currentState.product, size = 110.dp)
-                Spacer(modifier = Modifier.width(20.dp))
+                Spacer(modifier = Modifier.width(16.dp))
             }
 
-            // 2x2 Grid of action buttons (full 56.dp industrial size)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    printButton()
-                    openButton()
+            // 2x2 grid of the action pills, sharing what the picture leaves
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.weight(1f)) { printButton() }
+                    Box(Modifier.weight(1f)) { openButton() }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    listButton()
-                    grocycodeButton()
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.weight(1f)) { listButton() }
+                    Box(Modifier.weight(1f)) { grocycodeButton() }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        InventoryStock(currentState, fillHeight = false, modifier = Modifier.fillMaxWidth(0.85f))
+        if (stock != null) stock()
+        else InventoryStock(currentState, fillHeight = false, modifier = Modifier.fillMaxWidth(0.85f))
     }
 
     if (showGrocycodeDialog) {
-        Dialog(onDismissRequest = { showGrocycodeDialog = false }) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = DarkerHeaderPurple),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // Scrolls on short landscape screens instead of cutting off Close
-                        .verticalScroll(rememberScrollState())
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "Grocycode",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-
+        AlertDialog(
+            onDismissRequest = { showGrocycodeDialog = false },
+            title = { Text("Grocycode") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     val grocycodeText = "grcy:p:${currentState.product.id}"
                     val qrcodeBitmap: Bitmap? = remember(currentState.product.id) {
                         generateQrCodeBitmap(grocycodeText, 400)
                     }
-
                     if (qrcodeBitmap != null) {
                         Image(
                             bitmap = qrcodeBitmap.asImageBitmap(),
@@ -309,22 +294,14 @@ fun ColumnScope.InventoryResultContent(
                             filterQuality = FilterQuality.None
                         )
                     } else {
-                        Text("Failed to generate QR Code", color = ErrorRed)
-                    }
-
-                    Spacer(modifier = Modifier.height(24.dp))
-                    Button(
-                        onClick = { showGrocycodeDialog = false },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = DeepPurple
-                        )
-                    ) {
-                        Text("Close", fontWeight = FontWeight.Bold)
+                        Text("Failed to generate QR Code", color = MaterialTheme.colorScheme.error)
                     }
                 }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showGrocycodeDialog = false }) { Text("Close") }
             }
-        }
+        )
     }
 
     if (showLabelPicker) {
@@ -500,67 +477,47 @@ private fun StockEntryPickerDialog(
     onPick: (LabelChoice?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        // Same frame as the Gemini model picker
-        androidx.compose.material3.Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = DeepPurple,
-            border = androidx.compose.foundation.BorderStroke(2.dp, Color.White),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(choices) { choice ->
-                        val first = if (choice.isOpen && choice.opened != null) {
-                            "Opened ${shortDate(choice.opened)}"
-                        } else {
-                            choice.purchased?.let { "Purchased ${shortDate(it)}" } ?: "Sealed"
-                        }
-                        val due = choice.due?.let { "Due ${shortDate(it)}" } ?: "No due date"
-                        val amountStr = if (choice.amount % 1.0 == 0.0) choice.amount.toInt().toString() else choice.amount.toString()
-                        Button(
-                            onClick = { onPick(choice) },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = DeepPurple
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("$first · $due", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text("×$amountStr")
-                        }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(choices) { choice ->
+                    val first = if (choice.isOpen && choice.opened != null) {
+                        "Opened ${shortDate(choice.opened)}"
+                    } else {
+                        choice.purchased?.let { "Purchased ${shortDate(it)}" } ?: "Sealed"
                     }
-                }
-
-                if (productOption != null) {
-                    HorizontalDivider(color = Color.Gray, modifier = Modifier.padding(vertical = 12.dp))
-                    Button(
-                        onClick = { onPick(null) },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = Color.White.copy(alpha = 0.15f),
-                            contentColor = Color.White
-                        ),
+                    val due = choice.due?.let { "Due ${shortDate(it)}" } ?: "No due date"
+                    val amountStr = if (choice.amount % 1.0 == 0.0) choice.amount.toInt().toString() else choice.amount.toString()
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { onPick(choice) },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(productOption)
+                        Text("$first · $due", modifier = Modifier.weight(1f))
+                        Text("×$amountStr")
+                    }
+                }
+                if (productOption != null) {
+                    item {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        androidx.compose.material3.TextButton(
+                            onClick = { onPick(null) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(productOption)
+                        }
                     }
                 }
             }
-        }
-    }
+        },
+        confirmButton = {},
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 private fun generateQrCodeBitmap(contents: String, size: Int = 400): Bitmap? {

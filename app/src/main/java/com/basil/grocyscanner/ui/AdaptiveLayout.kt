@@ -1,5 +1,17 @@
 package com.basil.grocyscanner.ui
 
+import com.basil.grocyscanner.ui.theme.SheetPurple
+import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.components.ForwardScannerKeys
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.navigationBarsPadding
 import android.content.Context
 import android.util.Base64
 import androidx.compose.foundation.BorderStroke
@@ -9,7 +21,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.basil.grocyscanner.ui.theme.DeepPurple
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -123,12 +136,16 @@ private fun Pane(modifier: Modifier, scrolls: Boolean, content: @Composable Colu
  * On a short landscape screen, where that would push Save off the bottom, [top] (the
  * picker) and [bottom] (the shortcuts and buttons) sit side by side instead; both are
  * told which, so dividers between them can be left out.
+ *
+ * Styled like Basil's other sheets and dialogs. [highlight], when set, colours the sheet's
+ * handle (or the dialog's edge), as the date prompt does to flash a scan it can't use.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PromptDialog(
     onDismissRequest: () -> Unit,
-    borderColor: Color,
     padding: Dp,
+    highlight: Color? = null,
     top: @Composable ColumnScope.(sideBySide: Boolean) -> Unit,
     bottom: @Composable ColumnScope.(sideBySide: Boolean) -> Unit
 ) {
@@ -136,20 +153,41 @@ fun PromptDialog(
     val sideBySide = config.screenHeightDp.dp < ScreenLayout.COMPACT_HEIGHT &&
         config.screenWidthDp.dp >= ScreenLayout.TWO_PANE_MIN_WIDTH
     if (!sideBySide) {
-        Dialog(onDismissRequest = onDismissRequest) {
-            Surface(shape = RoundedCornerShape(16.dp), color = DeepPurple, border = BorderStroke(2.dp, borderColor)) {
-                Column(modifier = Modifier.padding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
-                    top(false)
-                    bottom(false)
+        // Slides up from the bottom, like the item sheets
+        ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            modifier = Modifier.sheetBelowHeader(),
+            containerColor = SheetPurple,
+            scrimColor = SheetScrim,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            dragHandle = {
+                if (highlight != null) {
+                    BottomSheetDefaults.DragHandle(color = highlight)
+                } else {
+                    BottomSheetDefaults.DragHandle()
                 }
+            }
+        ) {
+            ForwardScannerKeys()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(padding)
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                top(false)
+                bottom(false)
             }
         }
     } else {
         Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = DeepPurple,
-                border = BorderStroke(2.dp, borderColor),
+                shape = AlertDialogDefaults.shape,
+                color = AlertDialogDefaults.containerColor,
+                tonalElevation = AlertDialogDefaults.TonalElevation,
+                border = highlight?.let { BorderStroke(2.dp, it) },
                 modifier = Modifier.widthIn(max = 680.dp).padding(horizontal = 24.dp, vertical = 8.dp)
             ) {
                 Row(
@@ -164,6 +202,15 @@ fun PromptDialog(
         }
     }
 }
+
+/**
+ * For bottom sheets: their top edge stops just below Basil's header, however tall their
+ * content, so the header (and the status bar and camera cutout above it) stays in view.
+ */
+@Composable
+fun Modifier.sheetBelowHeader(): Modifier =
+    windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+        .padding(top = com.basil.grocyscanner.ui.components.BasilHeaderHeight + 4.dp)
 
 /** Where Grocy serves a product's picture, or null when it has none. */
 fun productImageUrl(context: Context, pictureName: String?): String? {

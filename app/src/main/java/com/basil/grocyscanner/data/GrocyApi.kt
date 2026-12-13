@@ -1,7 +1,6 @@
 package com.basil.grocyscanner.data
 
 import retrofit2.http.Body
-import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -9,6 +8,11 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface GrocyApi {
+    // The user the API key belongs to: Grocy's per-user settings (new-product presets) are
+    // theirs. Grocy answers with a one-user list, though its docs describe an object.
+    @GET("user")
+    suspend fun getCurrentUser(): com.google.gson.JsonElement
+
     @GET("stock/products/by-barcode/{barcode}")
     suspend fun getProductByBarcode(@Path("barcode") barcode: String): ProductResponse
 
@@ -37,24 +41,11 @@ interface GrocyApi {
     @POST("stock/shoppinglist/add-product")
     suspend fun addToShoppingList(@Body request: AddToShoppingListRequest)
 
-    @GET("objects/shopping_list")
-    suspend fun getShoppingList(): List<ShoppingListItem>
-
-    @DELETE("objects/shopping_list/{id}")
-    suspend fun deleteShoppingListItem(@Path("id") id: Int)
-
-    @PUT("objects/shopping_list/{id}")
-    suspend fun updateShoppingListItem(@Path("id") id: Int, @Body data: @JvmSuppressWildcards Map<String, Any>)
-
     @GET("objects/products")
     suspend fun getProducts(): List<ProductDetails>
 
     @POST("objects/products")
     suspend fun createProduct(@Body productData: @JvmSuppressWildcards Map<String, Any>): CreatedObjectResponse
-
-    // Every product that currently has stock
-    @GET("stock")
-    suspend fun getCurrentStock(): List<CurrentStock>
 
     // Grocy replaces the whole entry, so send every field, not just the changed ones
     @PUT("stock/entry/{entryId}")
@@ -102,6 +93,10 @@ interface GrocyApi {
 
     @GET("userfields/products/{productId}")
     suspend fun getProductUserfields(@Path("productId") productId: Int): Map<String, Any>
+
+    // Only for leftovers, once they're eaten
+    @retrofit2.http.DELETE("objects/products/{productId}")
+    suspend fun deleteProduct(@Path("productId") productId: Int): retrofit2.Response<Unit>
 
     @PUT("userfields/products/{productId}")
     suspend fun updateProductUserfields(@Path("productId") productId: Int, @Body userfields: @JvmSuppressWildcards Map<String, Any>)

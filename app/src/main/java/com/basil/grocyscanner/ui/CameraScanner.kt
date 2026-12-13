@@ -1,5 +1,9 @@
 package com.basil.grocyscanner.ui
 
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.lifecycle.Observer
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -9,7 +13,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.util.Size
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -44,11 +47,8 @@ import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -95,6 +95,7 @@ import kotlinx.coroutines.flow.Flow
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.hypot
+import com.basil.grocyscanner.ui.components.rememberBasilMessage
 
 /**
  * Whether this device scans with its camera instead of a hardware scanner.
@@ -118,6 +119,7 @@ private const val VIEWFINDER_TIMEOUT_MS = 30_000L
 @Composable
 fun rememberCameraPermission(onGranted: () -> Unit): () -> Unit {
     val context = LocalContext.current
+    val showMessage = rememberBasilMessage()
     val currentOnGranted by rememberUpdatedState(onGranted)
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -127,10 +129,10 @@ fun rememberCameraPermission(onGranted: () -> Unit): () -> Unit {
             val activity = context.findActivity()
             val canAskAgain = activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == true
             if (canAskAgain) {
-                Toast.makeText(context, "Basil needs the camera to scan barcodes", Toast.LENGTH_LONG).show()
+                showMessage("Basil needs the camera to scan barcodes", true)
             } else {
                 // Refused for good: the only way back is the app's system settings
-                Toast.makeText(context, "Allow camera access in Basil's settings to scan", Toast.LENGTH_LONG).show()
+                showMessage("Allow camera access in Basil's settings to scan", true)
                 context.startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -198,7 +200,7 @@ fun InlineCameraScan(
             modifier = modifier
                 .size(width = width, height = height)
                 .clip(RoundedCornerShape(4.dp))
-                .background(Color.Black)
+                .background(CameraBoxColor)
                 .scanCornerBrackets(width)
         ) {
             CameraViewfinder(
@@ -210,9 +212,10 @@ fun InlineCameraScan(
             )
             IconButton(
                 onClick = stop,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                // Top left: the light has the top right, as in every viewfinder
+                modifier = Modifier.align(Alignment.TopStart).padding(10.dp).size(44.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
             ) {
-                Icon(imageVector = Icons.Filled.Close, contentDescription = "Stop camera", tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(imageVector = Icons.Filled.Close, contentDescription = "Stop camera", tint = Color.White, modifier = Modifier.size(22.dp))
             }
         }
     } else {
@@ -243,26 +246,6 @@ fun rememberCameraScanner(onScan: (String) -> Unit, closeOnVolumeKeys: Boolean =
     }
 
     return rememberCameraPermission { showScanner = true }
-}
-
-/** Floating camera button for the scanner screen. */
-@Composable
-fun CameraScanFab(onClick: () -> Unit) {
-    FloatingActionButton(onClick = onClick, containerColor = SuccessGreen, contentColor = DeepPurple) {
-        Icon(imageVector = Icons.Filled.PhotoCamera, contentDescription = "Scan with camera")
-    }
-}
-
-/** Compact camera button, for the shopping status bar. */
-@Composable
-fun CameraScanIconButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FilledIconButton(
-        onClick = onClick,
-        modifier = modifier,
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = SuccessGreen, contentColor = DeepPurple)
-    ) {
-        Icon(imageVector = Icons.Filled.PhotoCamera, contentDescription = "Scan with camera")
-    }
 }
 
 /**
@@ -322,7 +305,7 @@ private fun CameraScanCard(onResult: (String) -> Unit, onDismiss: () -> Unit, cl
                     .fillMaxWidth()
                     .aspectRatio(1.55f)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color.Black)
+                    .background(CameraBoxColor)
                     .scanCornerBrackets(280.dp)
             ) {
                 CameraViewfinder(onResult = onResult, modifier = Modifier.fillMaxSize())
@@ -358,18 +341,13 @@ private fun Barcode.is2D() = format == Barcode.FORMAT_QR_CODE || format == Barco
 @Composable
 fun CameraViewfinder(onResult: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val showMessage = rememberBasilMessage()
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnResult by rememberUpdatedState(onResult)
     var camera by remember { mutableStateOf<Camera?>(null) }
     var torchOn by remember { mutableStateOf(false) }
 
-    val previewView = remember {
-        PreviewView(context).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
-            // TextureView-backed, so the feed clips to the box's shape
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-        }
-    }
+    val previewView = rememberCameraPreviewView()
 
     DisposableEffect(lifecycleOwner) {
         val executor = Executors.newSingleThreadExecutor()
@@ -434,7 +412,7 @@ fun CameraViewfinder(onResult: (String) -> Unit, modifier: Modifier = Modifier) 
                     camera = it.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                 }
             } catch (e: Exception) {
-                Toast.makeText(context, "Couldn't open the camera", Toast.LENGTH_SHORT).show()
+                showMessage("Couldn't open the camera", true)
             }
         }, mainExecutor)
 
@@ -449,25 +427,80 @@ fun CameraViewfinder(onResult: (String) -> Unit, modifier: Modifier = Modifier) 
     }
 
     Box(modifier = modifier) {
-        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        CameraFeed(previewView, modifier = Modifier.fillMaxSize())
         if (camera?.cameraInfo?.hasFlashUnit() == true) {
-            IconButton(
-                onClick = {
+            TorchButton(
+                on = torchOn,
+                onToggle = {
                     torchOn = !torchOn
                     camera?.cameraControl?.enableTorch(torchOn)
                 },
-                modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(36.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
-            ) {
-                Icon(
-                    imageVector = if (torchOn) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
-                    contentDescription = if (torchOn) "Turn off light" else "Turn on light",
-                    tint = if (torchOn) SuccessGreen else Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+                accentColor = SuccessGreen,
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
         }
     }
 }
+
+/**
+ * A camera preview for Basil's viewfinders: it fills and crops to its box, clips to the
+ * box's rounded shape (TextureView-backed), and is see-through until the first frame,
+ * so the box behind it shows instead of black while the camera starts.
+ */
+@Composable
+fun rememberCameraPreviewView(): PreviewView {
+    val context = LocalContext.current
+    return remember {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+    }
+}
+
+/**
+ * Shows [previewView]'s feed, fading it in once frames arrive rather than flashing black
+ * while the camera starts. Put it over the frosted plum box ([CameraBoxColor]).
+ */
+@Composable
+fun CameraFeed(previewView: PreviewView, modifier: Modifier = Modifier) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var streaming by remember { mutableStateOf(false) }
+    DisposableEffect(previewView, lifecycleOwner) {
+        val observer = Observer<PreviewView.StreamState> { streaming = it == PreviewView.StreamState.STREAMING }
+        previewView.previewStreamState.observe(lifecycleOwner, observer)
+        onDispose { previewView.previewStreamState.removeObserver(observer) }
+    }
+    val alpha by animateFloatAsState(if (streaming) 1f else 0f, tween(250), label = "camera feed")
+    AndroidView(factory = { previewView }, modifier = modifier.alpha(alpha))
+}
+
+/**
+ * The flashlight toggle every viewfinder shows when the camera has a flash. Put it in the
+ * viewfinder's top right corner.
+ */
+@Composable
+fun TorchButton(on: Boolean, onToggle: () -> Unit, accentColor: Color, modifier: Modifier = Modifier) {
+    IconButton(
+        onClick = onToggle,
+        modifier = modifier
+            .padding(10.dp)
+            .size(44.dp)
+            .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+    ) {
+        Icon(
+            imageVector = if (on) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
+            contentDescription = if (on) "Turn off light" else "Turn on light",
+            tint = if (on) accentColor else Color.White,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+/** The box a viewfinder sits in while its camera starts: the frosted plum of Basil's fields. */
+val CameraBoxColor: Color
+    @Composable get() = MaterialTheme.colorScheme.surface
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

@@ -1,5 +1,7 @@
 package com.basil.grocyscanner.viewmodel
 
+import com.basil.grocyscanner.data.repository.UnknownProductLookup
+import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,16 +10,13 @@ import com.basil.grocyscanner.work.EnrichmentRequest
 import com.basil.grocyscanner.work.EnrichmentScheduler
 import com.basil.grocyscanner.work.EnrichmentWorker
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import java.util.UUID
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
@@ -31,35 +30,24 @@ enum class AppMode { PURCHASE, CONSUME, INVENTORY, BATCH_MOVE }
 // to tune the sounds out (the same call basil-capture makes).
 enum class ScanSound { ERROR, SERVER_ERROR, PRINTED, UNDONE }
 
-// What a shopping-mode purchase did to the shopping list
-enum class ListStatus { CHECKED_OFF, REDUCED, NOT_ON_LIST }
-
-data class PurchaseSheet(
-    // Distinguishes one purchase's sheet from the next, even for the same product
-    val id: Long,
-    val product: ProductDetails,
-    val amount: Double,
-    val newStock: Double,
-    val listStatus: ListStatus,
-    val remainingOnList: Double = 0.0,
-    val isDoNotBuy: Boolean = false,
-    val isNewProduct: Boolean = false,
-    val parentName: String? = null,
-    val siblings: List<SiblingStock> = emptyList(),
-    // The background job is still working out the parent
-    val siblingsPending: Boolean = false,
-    val canUndo: Boolean = false,
-    val isUndoing: Boolean = false,
-    val isUndone: Boolean = false
-)
+/** A product a scan just created with no picture from its source: Basil offers to take one. */
+data class PhotoPrompt(val productId: Int, val productName: String)
 
 class ScannerViewModel(
     private val api: GrocyApi,
     private val geminiApiKey: String?,
     private val enrichment: EnrichmentScheduler? = null,
-    private val geminiModelName: String = GeminiConfig.DEFAULT_MODEL
+    private val geminiModelName: String = GeminiConfig.DEFAULT_MODEL,
+    // Settings' "Look up unknown barcodes"; without it, Grocy's lookup as before
+    private val unknownProducts: UnknownProductLookup? = null,
 ) : ViewModel() {
     private val categoriesRequiringDate = listOf(3, 5, 8)
+
+    private val _photoPrompt = MutableStateFlow<PhotoPrompt?>(null)
+    val photoPrompt: StateFlow<PhotoPrompt?> = _photoPrompt.asStateFlow()
+
+    // The picture Basil's lookup found for the product it just created, until it's queued
+    private var lookupImageUrl: String? = null
     private var cachedGroups = listOf<GrocyProductGroup>()
     private var isProcessingAction = false
 
@@ -76,22 +64,6 @@ class ScannerViewModel(
             val showGemini: Boolean = false,
             val showOff: Boolean = false,
             val showGrocy: Boolean = false
-        ) : AppState()
-        data class ShoppingList(
-            val items: List<ShoppingListItem>,
-            val scanErrorTrigger: Long = 0L,
-            // List row to scroll to and pulse (the one a scan just checked off)
-            val newlyAddedProductId: Int? = null,
-            val scanError: String? = null,
-            // A scan is being purchased (or added, per processingLabel)
-            val isProcessing: Boolean = false,
-            val processingLabel: String? = null,
-            // Pop-up confirming the last purchase, shown over the list
-            val sheet: PurchaseSheet? = null,
-            // The "+" is armed: the next scan goes on the list instead of being bought
-            val addNextScan: Boolean = false,
-            // Brief confirmation for the status bar, e.g. "Added to list: Ketchup"
-            val notice: String? = null
         ) : AppState()
         data class NeedsDate(
             val product: ProductDetails,
@@ -186,6 +158,9 @@ class ScannerViewModel(
     companion object {
         const val INVALID_SCAN_MESSAGE = "Not a product code"
 
+        // Grocy's "never due"
+        private const val NO_DUE_DATE = "2999-12-31"
+
         // Scans matching any of these are rejected rather than sent to Grocy.
         // Catches URL QR codes, e.g. the "SmartLabel" codes next to UPCs.
         // Kept in step with basil-capture's DEFAULT_REJECT_PATTERNS.
@@ -258,280 +233,6 @@ class ScannerViewModel(
         _state.value = AppState.BatchMoveActive(locationName)
     }
 
-    fun showShoppingList() {
-        viewModelScope.launch {
-            _state.value = AppState.Loading("Fetching shopping list...", showGrocy = true)
-            fetchShoppingList()
-        }
-    }
-
-    // Names, pictures and categories for the list rows, sorted for display
-    private fun enrichListItems(items: List<ShoppingListItem>, allProducts: List<ProductDetails>): List<ShoppingListItem> {
-        val productsById = allProducts.associateBy { it.id }
-        return items.map { item ->
-            val product = productsById[item.product_id]
-            val group = cachedGroups.find { it.id == product?.product_group_id }
-
-            item.copy(
-                product_name = product?.name ?: item.product_name,
-                product_picture_file_name = product?.picture_file_name ?: item.product_picture_file_name,
-                category_name = group?.name ?: "Uncategorized"
-            )
-        }.sortedWith(compareBy({ it.category_name }, { if (isItemDone(it)) 1 else 0 }, { it.product_name ?: it.note }))
-    }
-
-    private fun isItemDone(item: ShoppingListItem): Boolean {
-        val d = item.done
-        return if (d is Boolean) d
-        else if (d is String) d == "1"
-        else (d as? Number)?.toInt() == 1
-    }
-
-    private suspend fun fetchShoppingList() {
-        try {
-            val items = enrichListItems(api.getShoppingList(), api.getProducts())
-            // Keep an open purchase sheet across a refresh (e.g. a row tapped meanwhile)
-            val sheet = (_state.value as? AppState.ShoppingList)?.sheet
-            _state.value = AppState.ShoppingList(items, sheet = sheet, addNextScan = armedForAdd())
-        } catch (e: Exception) {
-            Log.e("BasilDebug", "Failed to fetch shopping list", e)
-            showError("Failed to fetch shopping list", e)
-        }
-    }
-
-    fun markItemAsDone(item: ShoppingListItem) {
-        viewModelScope.launch {
-            try {
-                val newDone = if (isItemDone(item)) 0 else 1
-                api.updateShoppingListItem(item.id, mapOf("done" to newDone))
-                fetchShoppingList() // Refresh
-            } catch (e: Exception) {
-                Log.e("BasilDebug", "Failed to update item", e)
-            }
-        }
-    }
-
-    // ---- Shopping mode: a scan on the list purchases the item ----
-
-    // What Undo needs to put back for the purchase the open sheet shows
-    private data class ShoppingPurchase(
-        val sheetId: Long,
-        val transactionId: String,
-        val stockId: String?,
-        // The list row as it was before the scan changed it
-        val listItemBefore: ShoppingListItem?
-    )
-
-    private var lastShoppingPurchase: ShoppingPurchase? = null
-    private val shoppingMutex = Mutex()
-
-    // Looks a shopping scan up in Grocy. A barcode Grocy doesn't know is created
-    // from OpenFoodFacts right here; Gemini fills in the rest later. Returns
-    // null (after flagging the error) when nobody recognizes it.
-    private suspend fun identifyShoppingScan(barcode: String, rearmAddOnFail: Boolean): Pair<ProductResponse, Boolean>? {
-        return try {
-            api.getProductByBarcode(barcode) to false
-        } catch (e: HttpException) {
-            if (e.code() != 400) throw e
-            try {
-                api.externalBarcodeLookup(barcode, true)
-            } catch (ex: Exception) {
-                Log.w("BasilDebug", "External lookup failed: ${ex.message}")
-            }
-            try {
-                api.getProductByBarcode(barcode) to true
-            } catch (e2: HttpException) {
-                if (e2.code() == 400) {
-                    flagShoppingScanError("Barcode not recognized", null, rearmAddOnFail)
-                    return null
-                }
-                throw e2
-            }
-        }
-    }
-
-    // The "+" in the toolbar: the next scan goes on the list instead of being bought
-    fun toggleAddNextScanToList() {
-        val state = _state.value as? AppState.ShoppingList ?: return
-        _state.value = state.copy(addNextScan = !state.addNextScan)
-    }
-
-    private suspend fun addScanToShoppingList(barcode: String) {
-        (_state.value as? AppState.ShoppingList)?.let { _state.value = it.copy(isProcessing = true, processingLabel = "Adding to list…") }
-        try {
-            val (response, _) = identifyShoppingScan(barcode, rearmAddOnFail = true) ?: return
-            val product = response.product
-            api.addToShoppingList(AddToShoppingListRequest(product_id = product.id, amount = 1))
-            // Grocy adds to an existing row for the product. If that row was
-            // already checked off, it's needed again, so un-gray it.
-            api.getShoppingList()
-                .filter { it.product_id == product.id && isItemDone(it) }
-                .forEach { api.updateShoppingListItem(it.id, mapOf("done" to 0)) }
-
-            val items = enrichListItems(api.getShoppingList(), api.getProducts())
-            val current = _state.value as? AppState.ShoppingList
-            _state.value = AppState.ShoppingList(
-                items = items,
-                newlyAddedProductId = product.id,
-                sheet = current?.sheet,
-                notice = "Added to list: ${product.name}",
-                addNextScan = armedForAdd()
-            )
-        } catch (e: HttpException) {
-            flagShoppingScanError("HTTP ${e.code()}: Couldn't add to list", e, rearmAdd = true)
-        } catch (e: Exception) {
-            Log.e("BasilDebug", "Add to shopping list failed", e)
-            flagShoppingScanError("Connection Error: Couldn't add to list", e, rearmAdd = true)
-        }
-    }
-
-    // Removes every checked-off row from the shopping list (after the user confirms)
-    fun clearCompletedShoppingItems() {
-        val state = _state.value as? AppState.ShoppingList ?: return
-        if (state.items.none { isItemDone(it) }) return
-        viewModelScope.launch {
-            shoppingMutex.withLock {
-                (_state.value as? AppState.ShoppingList)?.let {
-                    _state.value = it.copy(isProcessing = true, processingLabel = "Clearing completed items…")
-                }
-                try {
-                    // Fresh from Grocy, in case the list changed since it was drawn
-                    val done = api.getShoppingList().filter { isItemDone(it) }
-                    done.forEach { api.deleteShoppingListItem(it.id) }
-
-                    val items = enrichListItems(api.getShoppingList(), api.getProducts())
-                    val current = _state.value as? AppState.ShoppingList
-                    _state.value = AppState.ShoppingList(
-                        items = items,
-                        sheet = current?.sheet,
-                        addNextScan = armedForAdd(),
-                        notice = if (done.size == 1) "Cleared 1 completed item" else "Cleared ${done.size} completed items"
-                    )
-                } catch (e: HttpException) {
-                    // Some rows may be gone already: redraw, then show the error.
-                    fetchShoppingList()
-                    flagShoppingScanError("HTTP ${e.code()}: Couldn't clear completed items", e)
-                } catch (e: Exception) {
-                    Log.e("BasilDebug", "Clear completed failed", e)
-                    flagShoppingScanError("Connection Error: Couldn't clear completed items", e)
-                }
-            }
-        }
-    }
-
-    fun clearShoppingNotice(notice: String) {
-        val state = _state.value as? AppState.ShoppingList ?: return
-        if (state.notice == notice) _state.value = state.copy(notice = null)
-    }
-
-    private suspend fun purchaseFromShoppingList(barcode: String) {
-        (_state.value as? AppState.ShoppingList)?.let { _state.value = it.copy(isProcessing = true, processingLabel = null) }
-        try {
-            // 1. Identify
-            val (response, isNew) = identifyShoppingScan(barcode, rearmAddOnFail = false) ?: return
-            val product = response.product
-            val amount = response.barcode?.amount ?: fetchBarcodeDetails(barcode)?.amount ?: 1.0
-            val doNotBuy = isDoNotBuy(product.id)
-
-            // 2. Purchase with what's known now. No waiting on Gemini for a
-            // price, and no date prompt: the background job fills both in.
-            val knownPrice = (response.last_price ?: product.default_price)?.takeIf { it > 0.0 }
-            val strategy = cachedGroups.find { it.id == product.product_group_id }?.userfields?.expiration_strategy ?: "ai_estimate"
-            val tracksExpiry = strategy.isNotEmpty() && strategy != "not_required"
-            // The device's purchase location, if set; a freezer brings its own shelf life
-            val target = DeviceLocation.forPurchase(product, deviceLocation())
-            val shelfLife = target.shelfLifeDays
-            val bestBefore = if (tracksExpiry && !isNew && shelfLife > 0) {
-                LocalDate.now().plusDays(shelfLife.toLong()).format(DateTimeFormatter.ISO_LOCAL_DATE)
-            } else null
-            val needsBestBefore = tracksExpiry && bestBefore == null
-
-            val log = api.addStock(product.id, AddStockRequest(amount, knownPrice, bestBefore, target.locationId))
-            val stockId = log.firstOrNull()?.stock_id
-            val transactionId = log.firstNotNullOfOrNull { it.transaction_id }
-
-            // 3. Check it off the list: the product's own row, else its parent's
-            // (a list entry for "Ketchup" is covered by any ketchup).
-            val listBefore = api.getShoppingList()
-            val match = listBefore.firstOrNull { it.product_id == product.id && !isItemDone(it) }
-                ?: product.parent_product_id?.let { parentId ->
-                    listBefore.firstOrNull { it.product_id == parentId && !isItemDone(it) }
-                }
-            var listStatus = ListStatus.NOT_ON_LIST
-            var remaining = 0.0
-            if (match != null) {
-                val left = match.amount - amount
-                if (left > 0.0001) {
-                    api.updateShoppingListItem(match.id, mapOf("amount" to left))
-                    listStatus = ListStatus.REDUCED
-                    remaining = left
-                } else {
-                    api.updateShoppingListItem(match.id, mapOf("done" to 1))
-                    listStatus = ListStatus.CHECKED_OFF
-                }
-            }
-
-            // 4. Hand the rest to the background job
-            val needsPrice = knownPrice == null
-            val needsParent = product.parent_product_id == null && (product.no_own_stock ?: 0) == 0
-            var workId: UUID? = null
-            if (enrichment != null && geminiApiKey != null && (isNew || needsPrice || needsBestBefore || needsParent)) {
-                workId = enrichment.enqueue(EnrichmentRequest(product.id, isNew, needsPrice, needsBestBefore, stockId, target.inFreezer))
-            }
-
-            // 5. Show it
-            val allProducts = api.getProducts()
-            val items = enrichListItems(api.getShoppingList(), allProducts)
-            val newStock = api.getProductById(product.id).stock_amount ?: 0.0
-            val (parentName, siblings) = loadSiblings(product, allProducts)
-
-            val sheetId = System.nanoTime()
-            lastShoppingPurchase = transactionId?.let { ShoppingPurchase(sheetId, it, stockId, match) }
-            val sheet = PurchaseSheet(
-                id = sheetId,
-                product = product,
-                amount = amount,
-                newStock = newStock,
-                listStatus = listStatus,
-                remainingOnList = remaining,
-                isDoNotBuy = doNotBuy,
-                isNewProduct = isNew,
-                parentName = parentName,
-                siblings = siblings,
-                siblingsPending = workId != null && needsParent,
-                canUndo = transactionId != null
-            )
-            _state.value = AppState.ShoppingList(items = items, newlyAddedProductId = match?.product_id, sheet = sheet, addNextScan = armedForAdd())
-            if (doNotBuy) playSound(ScanSound.ERROR)
-
-            if (workId != null && needsParent) watchEnrichment(workId, sheetId, product.id)
-        } catch (e: HttpException) {
-            flagShoppingScanError("HTTP ${e.code()}: Purchase failed", e)
-        } catch (e: Exception) {
-            Log.e("BasilDebug", "Shopping purchase failed", e)
-            flagShoppingScanError("Connection Error: Purchase failed", e)
-        }
-    }
-
-    // Whether the "+" is armed right now (it can be tapped while a scan is processing)
-    private fun armedForAdd(): Boolean = (_state.value as? AppState.ShoppingList)?.addNextScan ?: false
-
-    // rearmAdd: a failed add-to-list scan leaves the "+" armed, so a retry
-    // scan still goes on the list rather than being bought.
-    private fun flagShoppingScanError(message: String, cause: Throwable?, rearmAdd: Boolean = false) {
-        val current = _state.value as? AppState.ShoppingList ?: return
-        _state.value = current.copy(
-            scanErrorTrigger = System.currentTimeMillis(),
-            scanError = message,
-            isProcessing = false,
-            processingLabel = null,
-            sheet = null,
-            notice = null,
-            addNextScan = current.addNextScan || rearmAdd
-        )
-        playSound(errorSoundFor(cause))
-    }
-
     private suspend fun isDoNotBuy(productId: Int): Boolean = try {
         api.getProductUserfields(productId)["do_not_buy"]?.let {
             it == true || it == 1 || it == "1" || it.toString().lowercase() == "true"
@@ -539,118 +240,6 @@ class ScannerViewModel(
     } catch (e: Exception) {
         Log.e("BasilDebug", "Failed to check do_not_buy userfield: ${e.message}")
         false
-    }
-
-    // The scanned product's parent and every other product under it that's in
-    // stock (the parent too, if it holds stock of its own).
-    private suspend fun loadSiblings(product: ProductDetails, allProducts: List<ProductDetails>): Pair<String?, List<SiblingStock>> {
-        val parentId = product.parent_product_id ?: return null to emptyList()
-        val parent = allProducts.find { it.id == parentId }
-        val stock = try {
-            api.getCurrentStock().associate { it.product_id to it.amount }
-        } catch (e: Exception) {
-            Log.e("BasilDebug", "Failed to fetch current stock: ${e.message}")
-            return parent?.name to emptyList()
-        }
-        val siblings = allProducts
-            .filter { it.id != product.id && (it.parent_product_id == parentId || it.id == parentId) }
-            .mapNotNull { p -> stock[p.id]?.takeIf { it > 0.0 }?.let { SiblingStock(p.name, it) } }
-            .sortedByDescending { it.amount }
-        return parent?.name to siblings
-    }
-
-    // Once the background job has found the parent, fill in the open sheet's siblings
-    private fun watchEnrichment(workId: UUID, sheetId: Long, productId: Int) {
-        val scheduler = enrichment ?: return
-        viewModelScope.launch {
-            try {
-                scheduler.observe(workId).first { it == null || it.state.isFinished }
-                if ((_state.value as? AppState.ShoppingList)?.sheet?.id != sheetId) return@launch
-                val (product, allProducts) = coroutineScope {
-                    val product = async { api.getProductById(productId).product }
-                    val all = async { api.getProducts() }
-                    product.await() to all.await()
-                }
-                val (parentName, siblings) = loadSiblings(product, allProducts)
-                val current = _state.value as? AppState.ShoppingList ?: return@launch
-                val sheet = current.sheet?.takeIf { it.id == sheetId } ?: return@launch
-                _state.value = current.copy(sheet = sheet.copy(parentName = parentName, siblings = siblings, siblingsPending = false))
-            } catch (e: Exception) {
-                Log.w("BasilDebug", "Couldn't refresh siblings: ${e.message}")
-                val current = _state.value as? AppState.ShoppingList ?: return@launch
-                val sheet = current.sheet?.takeIf { it.id == sheetId } ?: return@launch
-                _state.value = current.copy(sheet = sheet.copy(siblingsPending = false))
-            }
-        }
-    }
-
-    fun undoShoppingPurchase() {
-        val state = _state.value as? AppState.ShoppingList ?: return
-        val sheet = state.sheet ?: return
-        val purchase = lastShoppingPurchase?.takeIf { it.sheetId == sheet.id } ?: return
-        if (sheet.isUndoing || sheet.isUndone) return
-        _state.value = state.copy(sheet = sheet.copy(isUndoing = true))
-
-        viewModelScope.launch {
-            shoppingMutex.withLock {
-                try {
-                    api.undoTransaction(purchase.transactionId)
-                    purchase.stockId?.let { enrichment?.cancelStockEntryFix(it) }
-                    purchase.listItemBefore?.let { before ->
-                        try {
-                            api.updateShoppingListItem(before.id, mapOf("amount" to before.amount, "done" to 0))
-                        } catch (e: HttpException) {
-                            // The row is gone (e.g. "Clear completed" removed it): put it back.
-                            Log.w("BasilDebug", "List row ${before.id} missing on undo: HTTP ${e.code()}")
-                            before.product_id?.let { productId ->
-                                api.addToShoppingList(AddToShoppingListRequest(product_id = productId, amount = before.amount.toInt().coerceAtLeast(1)))
-                            }
-                        }
-                    }
-                    lastShoppingPurchase = null
-
-                    val items = enrichListItems(api.getShoppingList(), api.getProducts())
-                    val newStock = api.getProductById(sheet.product.id).stock_amount ?: 0.0
-                    val current = _state.value as? AppState.ShoppingList
-                    val currentSheet = current?.sheet?.takeIf { it.id == sheet.id } ?: sheet
-                    _state.value = AppState.ShoppingList(
-                        items = items,
-                        sheet = currentSheet.copy(isUndoing = false, isUndone = true, newStock = newStock),
-                        addNextScan = armedForAdd()
-                    )
-                    playSound(ScanSound.UNDONE)
-                } catch (e: Exception) {
-                    val message = if (e is HttpException) {
-                        val body = e.response()?.errorBody()?.string().orEmpty()
-                        if (e.code() == 400 && body.contains("undone", ignoreCase = true)) "Already undone" else "HTTP ${e.code()}: Undo failed"
-                    } else "Connection Error: Undo failed"
-                    val current = _state.value as? AppState.ShoppingList
-                    if (current != null) {
-                        _state.value = current.copy(
-                            scanError = message,
-                            scanErrorTrigger = System.currentTimeMillis(),
-                            sheet = current.sheet?.takeIf { it.id == sheet.id }?.copy(isUndoing = false)
-                        )
-                    }
-                    playSound(errorSoundFor(e))
-                }
-            }
-        }
-    }
-
-    // Clears a shopping error once its timer runs out, unless a newer error replaced it
-    fun clearShoppingScanError(trigger: Long) {
-        val state = _state.value as? AppState.ShoppingList ?: return
-        if (state.scanErrorTrigger == trigger && state.scanError != null) {
-            _state.value = state.copy(scanError = null)
-        }
-    }
-
-    fun dismissPurchaseSheet(sheetId: Long) {
-        val state = _state.value as? AppState.ShoppingList ?: return
-        if (state.sheet?.id == sheetId && state.sheet.isUndoing.not()) {
-            _state.value = state.copy(sheet = null)
-        }
     }
 
     fun onBarcodeScanned(barcode: String) {
@@ -663,33 +252,6 @@ class ScannerViewModel(
         if (currentState is AppState.NeedsDate) {
             _state.value = currentState.copy(scanErrorTrigger = System.currentTimeMillis())
             playSound(ScanSound.ERROR)
-            return
-        }
-        if (currentState is AppState.ShoppingList) {
-            if (isRejectedScan(barcode)) {
-                // e.g. a URL QR code. Never sent to Grocy; flagged in the list instead.
-                Log.d("BasilDebug", "Scan rejected: $barcode")
-                _state.value = currentState.copy(scanErrorTrigger = System.currentTimeMillis(), scanError = INVALID_SCAN_MESSAGE)
-                playSound(ScanSound.ERROR)
-                return
-            }
-            val now = System.currentTimeMillis()
-            if (barcode == lastScannedBarcode && (now - lastScanTime) < 1500) {
-                Log.d("BasilDebug", "Scan ignored: Duplicate debounced.")
-                return
-            }
-            lastScannedBarcode = barcode
-            lastScanTime = now
-            // "Add next scan" applies to this one scan only; the one after
-            // goes back to purchasing.
-            val addToList = currentState.addNextScan
-            if (addToList) _state.value = currentState.copy(addNextScan = false)
-            // Scans queue up rather than overlap: each one changes Grocy.
-            viewModelScope.launch {
-                shoppingMutex.withLock {
-                    if (addToList) addScanToShoppingList(barcode) else purchaseFromShoppingList(barcode)
-                }
-            }
             return
         }
         if (currentState is AppState.LinkingChild) {
@@ -830,16 +392,22 @@ class ScannerViewModel(
                 return
             }
 
+            val lookup = unknownProducts?.unknownBarcodeLookup() ?: UnknownBarcodeLookup.GROCY
+            if (lookup == UnknownBarcodeLookup.OFF) {
+                showError("Barcode not in Grocy.\n(Looking up unknown barcodes is off in Settings.)")
+                return
+            }
             _state.value = AppState.Loading("Looking up externally...", showOff = true)
             var externalLookupError: String? = null
             try {
-                api.externalBarcodeLookup(barcode, true)
+                lookUpUnknownBarcode(barcode, lookup)
             } catch (ex: Exception) {
-                Log.w("BasilDebug", "External lookup failed: ${ex.message}")
+                val detail = (ex as? HttpException)?.response()?.errorBody()?.string()?.take(500)
+                Log.w("BasilDebug", "External lookup failed: ${ex.message} $detail")
                 if (ex is java.io.IOException) {
                     externalLookupError = "Network error during external lookup."
                 } else if (ex is HttpException) {
-                    externalLookupError = "OpenFoodFacts lookup failed (HTTP ${ex.code()})."
+                    externalLookupError = "Barcode lookup failed (HTTP ${ex.code()})."
                 }
             }
 
@@ -869,6 +437,7 @@ class ScannerViewModel(
         }
 
         currentProduct?.let { product ->
+            if (isNewlyAdded) pictureForNewProduct(product)
             if (isNewlyAdded && geminiApiKey != null) {
                 _state.value = AppState.Loading("Analyzing product...", showGemini = true)
                 estimateNewProductDetails(product)
@@ -884,6 +453,60 @@ class ScannerViewModel(
                 processFoundProduct(product, knownPrice, scanAmount, barcodeId, barcode)
             }
         }
+    }
+
+    /**
+     * Has whoever Settings picked look up [barcode], which Grocy doesn't know: Grocy's
+     * barcode lookup plugin or Basil's own sources, either of which creates the product
+     * in Grocy when it finds it. Returns the lookup used; OFF does nothing.
+     */
+    private suspend fun lookUpUnknownBarcode(
+        barcode: String,
+        lookup: UnknownBarcodeLookup? = null,
+    ): UnknownBarcodeLookup {
+        val which = lookup ?: unknownProducts?.unknownBarcodeLookup() ?: UnknownBarcodeLookup.GROCY
+        lookupImageUrl = null
+        when (which) {
+            UnknownBarcodeLookup.OFF -> Unit
+            UnknownBarcodeLookup.GROCY -> try {
+                api.externalBarcodeLookup(barcode, true)
+            } catch (ex: Exception) {
+                // Only the purchase scan reports why; it passes the lookup in and catches
+                if (lookup != null) throw ex
+                Log.w("BasilDebug", "External lookup failed: ${ex.message}")
+            }
+            UnknownBarcodeLookup.BASIL -> {
+                val created = unknownProducts?.createProductFromBasilLookup(barcode)
+                lookupImageUrl = created?.imageUrl
+                Log.d("BasilDebug", "Basil lookup for $barcode created a product: ${created != null}")
+            }
+        }
+        return which
+    }
+
+    /**
+     * A scan just created [product]. Grocy's own lookup already stored any picture its
+     * source had; Basil's lookup hands back a link, which the background queue fetches.
+     * With no picture from anywhere, the Scan screen offers to take one.
+     */
+    private fun pictureForNewProduct(product: ProductDetails) {
+        val sourcePicture = lookupImageUrl.also { lookupImageUrl = null }
+        if (!product.picture_file_name.isNullOrBlank()) return
+        if (sourcePicture != null && enrichment != null) {
+            enrichment.enqueueProductPicture(product.id, imageUrl = sourcePicture)
+            return
+        }
+        if (enrichment != null) _photoPrompt.value = PhotoPrompt(product.id, product.name)
+    }
+
+    /** The photo for [prompt] is saved at [photoPath]: the background queue sends it to Grocy. */
+    fun onProductPhotoTaken(prompt: PhotoPrompt, photoPath: String) {
+        _photoPrompt.value = null
+        enrichment?.enqueueProductPicture(prompt.productId, photoPath = photoPath)
+    }
+
+    fun dismissPhotoPrompt() {
+        _photoPrompt.value = null
     }
 
     private suspend fun fetchBarcodeDetails(barcode: String): BarcodeDetails? {
@@ -980,35 +603,113 @@ class ScannerViewModel(
     private fun expirationStrategy(product: ProductDetails): String =
         cachedGroups.find { it.id == product.product_group_id }?.userfields?.expiration_strategy ?: "ai_estimate"
 
+    /**
+     * A product's stock, batch by batch, with its label and open actions: what an
+     * Inventory scan shows, and the Inventory tab's product sheet.
+     */
+    private suspend fun loadInventoryResult(product: ProductDetails, quiet: Boolean = false) {
+        try {
+            if (!quiet) _state.value = AppState.Loading("Checking inventory...", showGrocy = true)
+            val rawEntries = api.getStockEntries(product.id)
+            val canOpen = rawEntries.any { it.open == 0 }
+            val canPrint = rawEntries.isNotEmpty()
+            val groupedEntries = rawEntries
+                .groupBy { if (it.best_before_date.isNullOrBlank()) "2999-12-31" else it.best_before_date }
+                .map { mapEntry ->
+                    StockEntry(
+                        id = mapEntry.value.first().id,
+                        amount = mapEntry.value.sumOf { it.amount },
+                        best_before_date = mapEntry.key,
+                        open = if (mapEntry.value.all { it.open == 1 }) 1 else 0,
+                        location_id = mapEntry.value.first().location_id
+                    )
+                }
+                .sortedBy { it.best_before_date }
+            val parentStock = fetchParentStock(product, rawEntries.sumOf { it.amount })
+            _state.value = AppState.InventoryResult(
+                product, groupedEntries, canOpen = canOpen, canPrint = canPrint, parentStock = parentStock,
+                labelEntries = rawEntries.sortedWith(labelEntryOrder)
+            )
+        } catch (e: Exception) {
+            showError("Failed to fetch stock entries.", e)
+        }
+    }
+
+    /** Reloads the open product sheet's batches in place, after its stock changed. */
+    fun refreshProductStock(productId: Int) {
+        val shown = _state.value as? AppState.InventoryResult ?: return
+        if (shown.product.id != productId) return
+        viewModelScope.launch {
+            try {
+                loadInventoryResult(api.getProductById(productId).product, quiet = true)
+            } catch (e: Exception) {
+                Log.w("ScannerViewModel", "Couldn't refresh product $productId", e)
+            }
+        }
+    }
+
+    /**
+     * Gives the stock entries [entryIds] of [productId] a due date ([due]; null for none) and,
+     * when given, a new [locationId], then reloads the open product sheet. [onDone] runs once
+     * Grocy has them, to refresh lists.
+     */
+    fun setDueDate(productId: Int, entryIds: List<Int>, due: LocalDate?, locationId: Int? = null, onDone: () -> Unit = {}) {
+        if (entryIds.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val dueText = due?.format(DateTimeFormatter.ISO_LOCAL_DATE) ?: NO_DUE_DATE
+                api.getStockEntries(productId).filter { it.id in entryIds }.forEach { entry ->
+                    // Grocy's entry edit wants the entry's other fields restated, as StockEntryFixWorker does
+                    val update = mutableMapOf<String, Any>(
+                        "amount" to entry.amount,
+                        "open" to (entry.open == 1),
+                        "best_before_date" to dueText,
+                    )
+                    entry.purchased_date?.let { update["purchased_date"] = it.take(10) }
+                    entry.price?.let { update["price"] = it }
+                    (locationId ?: entry.location_id)?.let { update["location_id"] = it }
+                    entry.shopping_location_id?.let { update["shopping_location_id"] = it }
+                    entry.note?.let { update["note"] = it }
+                    api.updateStockEntry(entry.id, update)
+                }
+                loadInventoryResult(api.getProductById(productId).product, quiet = true)
+                onDone()
+            } catch (e: HttpException) {
+                showError("HTTP ${e.code()}: Couldn't change the stock entry", e)
+            } catch (e: Exception) {
+                showError("Connection Error: Couldn't change the stock entry", e)
+            }
+        }
+    }
+
+    /** The Inventory tab's product sheet, for a product picked from the list. */
+    fun showProductStock(productId: Int) {
+        viewModelScope.launch {
+            _state.value = AppState.Loading("Checking inventory...", showGrocy = true)
+            try {
+                loadInventoryResult(api.getProductById(productId).product)
+            } catch (e: Exception) {
+                showError("Couldn't load this product from Grocy.", e)
+            }
+        }
+    }
+
+    /** The Inventory tab's scan-to-search: the product with this barcode, any of its barcodes. */
+    fun showProductStockByBarcode(barcode: String) {
+        viewModelScope.launch {
+            _state.value = AppState.Loading("Looking up $barcode...", showGrocy = true)
+            try {
+                loadInventoryResult(api.getProductByBarcode(barcode).product)
+            } catch (e: Exception) {
+                val notFound = (e as? retrofit2.HttpException)?.code() in listOf(400, 404)
+                showError(if (notFound) "Nothing in Grocy has barcode $barcode." else "Couldn't look up $barcode in Grocy.", e)
+            }
+        }
+    }
+
     private suspend fun processFoundProduct(product: ProductDetails, knownPrice: Double? = null, amount: Double = 1.0, barcodeId: Int? = null, scannedBarcode: String? = null) {
         when (_currentMode.value) {
-            AppMode.INVENTORY -> {
-                try {
-                    _state.value = AppState.Loading("Checking inventory...", showGrocy = true)
-                    val rawEntries = api.getStockEntries(product.id)
-                    val canOpen = rawEntries.any { it.open == 0 }
-                    val canPrint = rawEntries.isNotEmpty()
-                    val groupedEntries = rawEntries
-                        .groupBy { if (it.best_before_date.isNullOrBlank()) "2999-12-31" else it.best_before_date }
-                        .map { mapEntry ->
-                            StockEntry(
-                                id = mapEntry.value.first().id,
-                                amount = mapEntry.value.sumOf { it.amount },
-                                best_before_date = mapEntry.key,
-                                open = if (mapEntry.value.all { it.open == 1 }) 1 else 0,
-                                location_id = mapEntry.value.first().location_id
-                            )
-                        }
-                        .sortedBy { it.best_before_date }
-                    val parentStock = fetchParentStock(product, rawEntries.sumOf { it.amount })
-                    _state.value = AppState.InventoryResult(
-                        product, groupedEntries, canOpen = canOpen, canPrint = canPrint, parentStock = parentStock,
-                        labelEntries = rawEntries.sortedWith(labelEntryOrder)
-                    )
-                } catch (e: Exception) {
-                    showError("Failed to fetch stock entries.", e)
-                }
-            }
+            AppMode.INVENTORY -> loadInventoryResult(product)
             AppMode.CONSUME -> confirmAction(product.id, amount, null, null)
             AppMode.PURCHASE -> {
                 // Both lookups at once rather than one after the other
@@ -1112,6 +813,10 @@ class ScannerViewModel(
                 val remaining = updatedData.stock_amount ?: 0.0
                 val stockStr = if (remaining % 1.0 == 0.0) remaining.toInt().toString() else remaining.toString()
                 val parentStock = fetchParentStock(updatedData.product, remaining)
+                // The last of a leftover: its product goes too, quietly (and so no Undo)
+                if (_currentMode.value == AppMode.CONSUME && remaining <= 0.0 && deleteFinishedLeftover(productId)) {
+                    consumeTransactionId = null
+                }
 
                 val placement = DeviceLocation.forPurchase(updatedData.product, target)
                 if (_currentMode.value == AppMode.PURCHASE) {
@@ -1328,6 +1033,21 @@ class ScannerViewModel(
 
     // announce: play the "printed" sound as printing starts. Used for the
     // purchase auto-print, which happens without the user tapping anything.
+    /** Deletes [productId] when it's a leftover (Basil flags them); true when it did. */
+    private suspend fun deleteFinishedLeftover(productId: Int): Boolean = try {
+        val flag = api.getProductUserfields(productId)["leftover"]?.toString()?.trim()?.lowercase()
+        if (flag in setOf("1", "1.0", "true")) {
+            api.deleteProduct(productId).isSuccessful.also {
+                Log.d("BasilDebug", "Leftover $productId finished; deleted: $it")
+            }
+        } else {
+            false
+        }
+    } catch (e: Exception) {
+        Log.w("BasilDebug", "Couldn't check or delete a finished leftover: ${e.message}")
+        false
+    }
+
     fun performQuickAction(productId: Int, action: String, stockId: String? = null, amount: Double = 1.0, announce: Boolean = false) {
         viewModelScope.launch {
             try {

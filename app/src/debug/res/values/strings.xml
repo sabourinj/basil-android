@@ -1,0 +1,4 @@
+<resources>
+    <!-- Debug builds sit beside the released Basil, so name them apart -->
+    <string name="app_name">Basil Dev</string>
+</resources>

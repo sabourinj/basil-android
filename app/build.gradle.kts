@@ -23,6 +23,21 @@ android {
     }
 
     buildTypes {
+        // Debug builds install beside the released Basil instead of replacing it,
+        // so the phone's real Basil (and its Grocy setup) stays untouched
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
+        // The dev app at release speed, for timing on slow devices: the same package and
+        // signature as debug, so it installs over the dev app and keeps its setup, but not
+        // debuggable, so Android compiles it ahead of time and Compose drops its debug checks
+        create("fast") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -70,6 +85,12 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.aboutlibraries.core)
+
+    // Stock, Plan, Shop and alert screens: Grocy over Retrofit and Moshi
+    implementation(libs.retrofit.moshi)
+    implementation(libs.moshi.kotlin)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
 
     // TESTING
     testImplementation(libs.junit)
