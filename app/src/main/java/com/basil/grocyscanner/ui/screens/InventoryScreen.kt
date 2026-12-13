@@ -84,6 +84,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import com.basil.grocyscanner.ui.components.ZoomablePhoto
+import com.basil.grocyscanner.ui.components.largerPicture
 import com.basil.grocyscanner.R
 import com.basil.grocyscanner.data.local.DatabaseBackendMode
 import com.basil.grocyscanner.domain.model.ExpirationHelper
@@ -649,17 +651,25 @@ private fun InventoryItemCard(
                 }
 
                 if (!item.imageUrl.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
+                    ZoomablePhoto(
+                        key = "stock_photo_${item.id}_${item.name}",
                         model = item.imageUrl,
-                        contentDescription = item.name,
-                        contentScale = ContentScale.Crop,
-                        loading = { fallbackBadge() },
-                        error = { fallbackBadge() },
+                        fullModel = largerPicture(item.imageUrl),
+                        description = item.name,
                         modifier = Modifier
                             .size(52.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
-                    )
+                    ) { imageModifier ->
+                        SubcomposeAsyncImage(
+                            model = item.imageUrl,
+                            contentDescription = item.name,
+                            contentScale = ContentScale.Crop,
+                            loading = { fallbackBadge() },
+                            error = { fallbackBadge() },
+                            modifier = imageModifier,
+                        )
+                    }
                 } else {
                     fallbackBadge()
                 }

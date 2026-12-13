@@ -69,6 +69,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalContext
+import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.components.AiSparkle
+import com.basil.grocyscanner.ui.components.PhotoViewerHost
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
 import com.basil.grocyscanner.R
 import com.basil.grocyscanner.ui.components.BasilHeader
 import com.basil.grocyscanner.ui.components.EditItemSheet
@@ -179,6 +187,23 @@ fun BasilShell(
         }
     }
     val mealPlan by viewModel.mealPlan.collectAsStateWithLifecycle()
+    val planNews by viewModel.planNews.collectAsStateWithLifecycle()
+
+    // Basil on screen or not: meal ideas notify only while it isn't
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val activity = LocalContext.current as? android.app.Activity
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setAppInFront(true)
+                // A rotation stops the activity too, but Basil hasn't been left
+                Lifecycle.Event.ON_STOP -> if (activity?.isChangingConfigurations != true) viewModel.setAppInFront(false)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val mealIdeas by viewModel.mealIdeas.collectAsStateWithLifecycle()
     val shoppingNotes by viewModel.shoppingListNotes.collectAsStateWithLifecycle()
 
@@ -198,7 +223,22 @@ fun BasilShell(
     @Composable
     fun TabIcon(tab: BasilTab, selected: Boolean) {
         val badge = if (tab == BasilTab.RESTOCK) restockBadge else 0
-        BadgedBox(badge = { if (badge > 0) Badge { Text(badge.toString()) } }) {
+        // Meal ideas (or a planned meal) ready while Plan isn't showing: the icon turns green
+        // and the AI sparkle twinkles around it until Plan is opened
+        val news = tab == BasilTab.PLAN && planNews && !selected
+        if (news) {
+            AiSparkle(color = SuccessGreen) {
+                Icon(
+                    imageVector = tab.selectedIcon,
+                    contentDescription = stringResource(tab.labelRes) + ", meal ideas ready",
+                    tint = SuccessGreen,
+                )
+            }
+            return
+        }
+        BadgedBox(
+            badge = { if (badge > 0) Badge { Text(badge.toString()) } },
+        ) {
             Icon(
                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                 contentDescription = stringResource(tab.labelRes),
@@ -327,7 +367,9 @@ fun BasilShell(
                                 settingsAction()
                             },
                         )
-                    Box(modifier = Modifier.weight(1f)) {
+                    // A photo tapped in Stock or Plan opens large over the tab
+                    PhotoViewerHost(modifier = Modifier.weight(1f)) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                         when (selectedTab) {
                             BasilTab.INVENTORY -> PullToRefresh(uiState.isRefreshingBackend, { viewModel.refreshBackend(what = "Stock") }) { InventoryScreen(
                                 uiState = uiState,
@@ -411,6 +453,7 @@ fun BasilShell(
                                 onClose = { closeAudit() },
                             )
                         }
+                    }
                     }
                     }
                 }
