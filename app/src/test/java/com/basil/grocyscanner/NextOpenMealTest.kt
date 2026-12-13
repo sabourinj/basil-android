@@ -71,6 +71,30 @@ class NextOpenMealTest {
     }
 
     @Test
+    fun `the last meal is the latest one that has begun`() {
+        val today = sunday.plusDays(2)
+        val w = week(listOf(note(1, today, 1), note(2, today, 2), note(3, today.minusDays(1), 2)))
+        // Dinner's time has come
+        assertEquals(listOf(2), w.lastMealEntries(today, LocalTime.of(19, 0)).map { it.id })
+        // Before dinner, breakfast was the last
+        assertEquals(listOf(1), w.lastMealEntries(today, LocalTime.of(12, 0)).map { it.id })
+        // Before breakfast, last night's dinner
+        assertEquals(listOf(3), w.lastMealEntries(today, LocalTime.of(6, 0)).map { it.id })
+    }
+
+    @Test
+    fun `an empty last meal falls back to the one before it`() {
+        val today = sunday.plusDays(2)
+        val w = week(listOf(note(1, today, 1)))
+        assertEquals(listOf(1), w.lastMealEntries(today, LocalTime.of(20, 0)).map { it.id })
+        // On the first day, yesterday is the day before the week
+        val first = week(listOf(note(4, sunday.minusDays(1), 2)))
+        assertEquals(listOf(4), first.lastMealEntries(sunday, LocalTime.of(7, 0)).map { it.id })
+        // Nothing today or yesterday
+        assertEquals(emptyList<Int>(), week(emptyList()).lastMealEntries(today, LocalTime.of(20, 0)).map { it.id })
+    }
+
+    @Test
     fun `today's meals that have gone by are skipped`() {
         val today = sunday.plusDays(2)
         val slot = week(emptyList()).nextOpenMeal(today, LocalTime.of(12, 0))

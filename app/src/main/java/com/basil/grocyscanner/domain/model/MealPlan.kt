@@ -39,6 +39,25 @@ data class MealPlanWeek(
             }
         }
     }
+
+    /**
+     * What was planned for the last meal that's begun, for naming its leftovers: today's
+     * latest section whose time has come (or, with no time, with something marked done),
+     * else yesterday's last meal with anything in it. Empty when neither day is in this week.
+     */
+    fun lastMealEntries(today: LocalDate, now: LocalTime): List<MealPlanEntry> {
+        val todays = days.firstOrNull { it.date == today }
+        val yesterday = today.minusDays(1)
+        val yesterdays = days.firstOrNull { it.date == yesterday } ?: dayBefore?.takeIf { it.date == yesterday }
+        val begun = todays?.sections.orEmpty().filter { section ->
+            val time = section.timeInfo?.let(::parseMealTime)
+            if (time != null) !now.isBefore(time) else section.entries.any { it.done }
+        }
+        return (begun.asReversed() + yesterdays?.sections.orEmpty().asReversed())
+            .firstOrNull { it.entries.isNotEmpty() }
+            ?.entries
+            .orEmpty()
+    }
 }
 
 /** A meal with nothing in it yet: [section] of [date], or the whole day when null. */

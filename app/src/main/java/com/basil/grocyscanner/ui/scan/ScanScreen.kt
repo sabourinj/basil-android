@@ -573,7 +573,8 @@ private fun ViewfinderCard(
                 body = null,
                 accent = accent,
             )
-            !permissionGranted -> CardMessage(
+            // Each message steps aside while a status takes the middle
+            !permissionGranted -> if (loading == null) CardMessage(
                 icon = Icons.Filled.NoPhotography,
                 title = "Camera access needed",
                 body = "Basil scans barcodes with the camera. Nothing is recorded or sent anywhere.",
@@ -587,7 +588,7 @@ private fun ViewfinderCard(
                     .clickable(onClick = onWakeCamera),
                 contentAlignment = Alignment.Center,
             ) {
-                CardMessage(
+                if (loading == null) CardMessage(
                     icon = Icons.Filled.PhotoCamera,
                     title = "Tap to Scan",
                     body = null,
@@ -807,8 +808,8 @@ private fun ResultSheet(
     ) {
         Column {
             // Counts down to the scanner being ready again, as a ring around the close button.
-            // Linking waits for its second scan, so it doesn't.
-            val autoReset = state is AppState.Success || state is AppState.Error
+            // Linking waits for its second scan, so it doesn't, and nor does Forever.
+            val autoReset = (state is AppState.Success || state is AppState.Error) && resetDurationSeconds != RESULT_FOREVER
             val countdown = if (autoReset) {
                 rememberCountdown(
                     durationMillis = resetDurationSeconds * 1000L,
@@ -901,7 +902,19 @@ private fun ColumnScope.SuccessSheetContent(
                     if (height > textHeight) textHeight = height
                 },
         ) {
-            Text(state.message, style = MaterialTheme.typography.titleLarge, color = accent, fontWeight = FontWeight.Bold)
+            // The product's name heads the card, two lines at most; what happened shows in
+            // the stock line, or in the message under the name ("Undone", "Transferred!")
+            Text(
+                product?.name ?: state.message,
+                style = MaterialTheme.typography.titleLarge,
+                color = accent,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (product != null && state.message.isNotBlank()) {
+                Text(state.message, style = MaterialTheme.typography.bodyMedium, color = accent)
+            }
             if (state.stockMessage.isNotEmpty()) {
                 Text(state.stockMessage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -946,7 +959,7 @@ private fun ColumnScope.SuccessSheetContent(
             state.lastScannedBarcode?.let { code ->
                 add(SheetAction("Link", Icons.Filled.AddLink, false, description = "Link a single item") { viewModel.startLinkingChild(product, code) })
             }
-        } else if (currentMode == AppMode.CONSUME && !state.isUndone) {
+        } else if (currentMode == AppMode.CONSUME && !state.isUndone && !state.isLeftover) {
             if (state.transactionId != null) {
                 add(SheetAction("Undo", Icons.AutoMirrored.Filled.Undo, false) { viewModel.undoConsume() })
             }
@@ -979,6 +992,9 @@ private fun ColumnScope.SuccessSheetContent(
         }
     }
 }
+
+/** "Scan result stays on screen" set to Forever: no countdown; X or the next scan clears it. */
+const val RESULT_FOREVER = 0
 
 /** How long the result card takes to slide in or out; the camera resizes alongside it. */
 private const val RESULT_SLIDE_MILLIS = 300

@@ -101,7 +101,9 @@ class ScannerViewModel(
             // ("Added to Garage Freezer", "From Kitchen Pantry")
             val locationNote: String? = null,
             // Went into a freezer though the product is marked "should not be frozen"
-            val freezeWarning: Boolean = false
+            val freezeWarning: Boolean = false,
+            // A leftover was consumed: the result shows no actions
+            val isLeftover: Boolean = false,
         ) : AppState()
         data class Error(val error: String) : AppState()
         data class InventoryResult(
@@ -818,8 +820,10 @@ class ScannerViewModel(
                 val remaining = updatedData.stock_amount ?: 0.0
                 val stockStr = if (remaining % 1.0 == 0.0) remaining.toInt().toString() else remaining.toString()
                 val parentStock = fetchParentStock(updatedData.product, remaining)
-                // The last of a leftover: its product goes too, quietly (and so no Undo)
-                if (_currentMode.value == AppMode.CONSUME && remaining <= 0.0 && deleteFinishedLeftover(productId)) {
+                // A leftover's result offers nothing more to do; the last of one takes
+                // its product with it, quietly (and so no Undo)
+                val leftover = _currentMode.value == AppMode.CONSUME && isLeftover(productId)
+                if (leftover && remaining <= 0.0 && deleteLeftover(productId)) {
                     consumeTransactionId = null
                 }
 
@@ -829,7 +833,8 @@ class ScannerViewModel(
                 }
 
                 _state.value = AppState.Success(
-                    message = "Success!",
+                    // The card shows the product's name instead
+                    message = "",
                     stockMessage = "${if (_currentMode.value == AppMode.PURCHASE) "New stock level" else "Remaining stock"}: $stockStr",
                     product = updatedData.product,
                     currentStock = remaining,
@@ -841,7 +846,8 @@ class ScannerViewModel(
                     parentStock = parentStock,
                     transactionId = consumeTransactionId,
                     locationNote = target?.let { "Added to ${it.name}" } ?: consumedFrom?.let { "From $it" },
-                    freezeWarning = placement.freezeWarning
+                    freezeWarning = placement.freezeWarning,
+                    isLeftover = leftover,
                 )
 
                 if (autoPrint && _currentMode.value == AppMode.PURCHASE) {
@@ -1038,18 +1044,21 @@ class ScannerViewModel(
 
     // announce: play the "printed" sound as printing starts. Used for the
     // purchase auto-print, which happens without the user tapping anything.
-    /** Deletes [productId] when it's a leftover (Basil flags them); true when it did. */
-    private suspend fun deleteFinishedLeftover(productId: Int): Boolean = try {
-        val flag = api.getProductUserfields(productId)["leftover"]?.toString()?.trim()?.lowercase()
-        if (flag in setOf("1", "1.0", "true")) {
-            api.deleteProduct(productId).isSuccessful.also {
-                Log.d("BasilDebug", "Leftover $productId finished; deleted: $it")
-            }
-        } else {
-            false
+    /** Whether [productId] is a leftover (Basil flags them); false when Grocy can't say. */
+    private suspend fun isLeftover(productId: Int): Boolean = try {
+        api.getProductUserfields(productId)["leftover"]?.toString()?.trim()?.lowercase() in setOf("1", "1.0", "true")
+    } catch (e: Exception) {
+        Log.w("BasilDebug", "Couldn't check whether $productId is a leftover: ${e.message}")
+        false
+    }
+
+    /** Deletes a finished leftover's product; true when it did. */
+    private suspend fun deleteLeftover(productId: Int): Boolean = try {
+        api.deleteProduct(productId).isSuccessful.also {
+            Log.d("BasilDebug", "Leftover $productId finished; deleted: $it")
         }
     } catch (e: Exception) {
-        Log.w("BasilDebug", "Couldn't check or delete a finished leftover: ${e.message}")
+        Log.w("BasilDebug", "Couldn't delete a finished leftover: ${e.message}")
         false
     }
 

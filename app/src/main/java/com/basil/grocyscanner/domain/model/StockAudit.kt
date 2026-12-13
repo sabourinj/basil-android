@@ -1,6 +1,6 @@
 package com.basil.grocyscanner.domain.model
 
-import java.time.LocalDate
+import kotlin.random.Random
 
 /**
  * The stock audit: every row of stock dealt out one card at a time, swiped "still here"
@@ -45,23 +45,11 @@ data class StockAudit(
 
     companion object {
         /**
-         * Everything in stock, likeliest ghosts first: expired stock (longest overdue
-         * first), then the rest by purchase date, oldest first. Stock with no known
-         * purchase date goes last, by due date, then name.
+         * The audit's cards: every row of [items] still in stock, once each, in random
+         * order. [items] is what the Stock screen shows, so the audit covers exactly that.
          */
-        fun deal(items: List<InventoryItem>, today: LocalDate = LocalDate.now()): List<InventoryItem> {
-            fun date(raw: String?): LocalDate? =
-                ExpirationHelper.normalizeIsoDate(raw)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-
-            val inStock = items.filter { it.quantity > 0 }
-            val (expired, rest) = inStock.partition { item -> date(item.bestBeforeDate)?.isBefore(today) == true }
-            return expired.sortedWith(compareBy<InventoryItem> { date(it.bestBeforeDate) }.thenBy { it.name.lowercase() }) +
-                rest.sortedWith(
-                    compareBy<InventoryItem, LocalDate?>(nullsLast()) { date(it.purchasedDate) }
-                        .thenBy(nullsLast()) { date(it.bestBeforeDate) }
-                        .thenBy { it.name.lowercase() },
-                )
-        }
+        fun deal(items: List<InventoryItem>, random: Random = Random.Default): List<InventoryItem> =
+            items.filter { it.quantity > 0 }.shuffled(random)
     }
 }
 
