@@ -7,10 +7,10 @@ import android.content.SharedPreferences
  * when that should be longer than the device's own timeout (a scanner on a counter).
  * Basil holds the screen on while it's open and has been used (a touch, a key or a
  * scan) within [holdMillis]; after that the device's own timeout takes over again.
- * Device setting holds nothing; Never holds it for as long as Basil is open.
+ * Device default holds nothing; Never holds it for as long as Basil is open.
  */
 enum class ScreenTimeout(val prefValue: String, val label: String, val holdMillis: Long?) {
-    DEVICE("device", "Device setting", null),
+    DEVICE("device", "Device default", null),
     MIN_5("5m", "5 minutes", 5 * 60_000L),
     MIN_10("10m", "10 minutes", 10 * 60_000L),
     MIN_30("30m", "30 minutes", 30 * 60_000L),

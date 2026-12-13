@@ -1,5 +1,7 @@
 package com.basil.grocyscanner.ui.components
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,22 +45,27 @@ import com.basil.grocyscanner.domain.model.Leftovers
 import com.basil.grocyscanner.ui.sheetBelowHeader
 import com.basil.grocyscanner.ui.theme.SheetPurple
 import com.basil.grocyscanner.ui.theme.SheetScrim
+import androidx.compose.material3.Slider
+import androidx.compose.ui.text.font.FontWeight
+import kotlin.math.roundToInt
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Asks what the leftover is and how long it keeps. [onAdd] does the work and calls back
+ * Asks what the leftover is and how long it keeps. [lastMeal] is what was planned for the
+ * last meal, offered as chips that fill in the name. [onAdd] does the work and calls back
  * with null when it's done, or what went wrong; the sheet stays open until then.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LeftoverSheet(
+    lastMeal: List<String>,
     onAdd: (name: String, days: Int, onDone: (String?) -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
-    var days by rememberSaveable { mutableStateOf(Leftovers.DAYS.first()) }
+    var days by rememberSaveable { mutableStateOf(Leftovers.DEFAULT_DAYS) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
@@ -93,38 +100,69 @@ fun LeftoverSheet(
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Leftovers", style = MaterialTheme.typography.headlineSmall)
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.take(100) },
-                label = { Text("What is it?") },
-                placeholder = { Text("Chicken curry") },
-                singleLine = true,
-                enabled = !saving,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
+            // Everything but the buttons scrolls when the keyboard leaves too little room,
+            // so Add & print stays in sight above it
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focus)
-                    .testTag("leftover_name"),
-            )
-            Text("Good for", style = MaterialTheme.typography.titleSmall)
-            ChoiceChips(
-                options = Leftovers.DAYS.map { ChoiceChip(it, "$it days") },
-                selected = days,
-                onSelect = { if (!saving) days = it },
-                testTagPrefix = "leftover_days",
-            )
-            Text(
-                "Due ${today.plusDays(days.toLong()).format(dayName)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            error?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text("Leftovers", style = MaterialTheme.typography.headlineSmall)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(100) },
+                    label = { Text("What is it?") },
+                    placeholder = { Text("Chicken curry") },
+                    singleLine = true,
+                    enabled = !saving,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                        .testTag("leftover_name"),
+                )
+                if (lastMeal.isNotEmpty()) {
+                    Text("From the last meal", style = MaterialTheme.typography.titleSmall)
+                    ChoiceChips(
+                        options = lastMeal.map { ChoiceChip(it, it) },
+                        selected = lastMeal.firstOrNull { it.equals(name.trim(), ignoreCase = true) },
+                        onSelect = { if (!saving) name = it.take(100) },
+                        testTagPrefix = "leftover_meal",
+                    )
+                }
+                // A slider a day at a step, like Settings' result timer
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Good for", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text(
+                            if (days == 1) "1 day" else "$days days",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Slider(
+                        value = days.toFloat(),
+                        onValueChange = { if (!saving) days = it.roundToInt() },
+                        valueRange = Leftovers.DAYS.first.toFloat()..Leftovers.DAYS.last.toFloat(),
+                        steps = Leftovers.DAYS.last - Leftovers.DAYS.first - 1,
+                        enabled = !saving,
+                        modifier = Modifier.testTag("leftover_days"),
+                    )
+                }
+                Text(
+                    "Due ${today.plusDays(days.toLong()).format(dayName)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                error?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

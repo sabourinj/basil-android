@@ -22,7 +22,7 @@ enum class DatabaseBackendMode {
 /** Who looks up a barcode Grocy doesn't know yet. */
 enum class UnknownBarcodeLookup(val label: String) {
     // Nobody: a new product is added by hand
-    OFF("No"),
+    OFF("Disabled"),
     // Grocy's own barcode lookup plugin, which also creates the product
     GROCY("Grocy"),
     // Basil asks Open Food Facts, Open Products Facts and UPCitemdb itself

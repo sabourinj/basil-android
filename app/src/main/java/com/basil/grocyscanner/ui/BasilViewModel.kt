@@ -1341,30 +1341,19 @@ class BasilViewModel(
     private val _audit = MutableStateFlow(StockAuditUiState())
     val audit: StateFlow<StockAuditUiState> = _audit.asStateFlow()
 
-    /** Deals a fresh deck from what's in stock now. */
     /**
-     * Deals the audit from what the Stock screen is narrowed to: its location and product
-     * group, as they are now. Search and the low-stock chip don't narrow it.
+     * Deals the audit from exactly what the Stock screen lists right now (its location,
+     * product group, search and chips), shuffled. Rows that have run out are left out.
      */
     fun startAudit() {
         val state = uiState.value
-        val locationId = state.selectedLocationId
-        val categoryId = state.selectedCategoryId
-        val isGrocy = state.settings.backendMode == DatabaseBackendMode.GROCY
-        val items = state.allItems.filter { item ->
-            val inLocation = locationId == null || item.locationId.orEmpty() == locationId
-            val inGroup = categoryId == null || when {
-                !isGrocy -> item.category.name == categoryId
-                categoryId == UNGROUPED_CATEGORY_ID -> item.productGroupId == null
-                else -> item.productGroupId == categoryId
-            }
-            inLocation && inGroup
-        }
         val scope = listOfNotNull(
             state.selectedLocationFilter?.name,
-            categoryId?.let { id -> state.categories.firstOrNull { it.id == id }?.name },
+            state.selectedCategoryId?.let { id -> state.categories.firstOrNull { it.id == id }?.name },
+            state.searchQuery.trim().takeIf { it.isNotEmpty() }?.let { "\u201C$it\u201D" },
+            "Low stock".takeIf { state.showLowStockOnly },
         ).joinToString(" · ").ifEmpty { null }
-        _audit.value = StockAuditUiState(session = StockAudit(deck = StockAudit.deal(items)), scope = scope)
+        _audit.value = StockAuditUiState(session = StockAudit(deck = StockAudit.deal(state.filteredItems)), scope = scope)
     }
 
     fun auditSwipe(gone: Boolean) = _audit.update { state ->

@@ -1,5 +1,7 @@
 package com.basil.grocyscanner.ui.screens
 
+import kotlin.math.roundToInt
+import com.basil.grocyscanner.ui.scan.RESULT_FOREVER
 import com.basil.grocyscanner.ui.components.ChoiceChips
 import com.basil.grocyscanner.ui.components.ChoiceChip
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
@@ -185,7 +187,7 @@ fun SettingsScreen(
                     SwitchRow(
                         icon = Icons.Default.Apps,
                         title = "Scan only",
-                        subtitle = "For a dedicated scanner: just the Scan screen, with no tab bar. Settings stays behind the gear.",
+                        subtitle = "For a dedicated PDA: just the Scan screen, with no tab bar.",
                         checked = device.isScanOnly,
                         onCheckedChange = device.onToggleScanOnly,
                         testTag = "settings_scan_only_switch",
@@ -199,7 +201,7 @@ fun SettingsScreen(
                         subtitle = if (locationMissing) {
                             "No longer in Grocy; using item defaults"
                         } else {
-                            "Purchases go here, and consumes take from here first"
+                            "Purchases go here, and consumes take from here first. Best for fixed location devices."
                         },
                         subtitleColor = if (locationMissing) MaterialTheme.colorScheme.error else null,
                         value = when {
@@ -214,31 +216,36 @@ fun SettingsScreen(
                     UnknownLookupRow(uiState.settings.unknownBarcodeLookup, onUnknownLookupChange)
                     RowDivider()
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        val forever = device.resetDurationSeconds == RESULT_FOREVER
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             RowIcon(Icons.Default.Timer)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Result stays on screen", style = MaterialTheme.typography.titleMedium)
+                                Text("Scan result stays on screen", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Then the scanner is ready again",
+                                    if (forever) "Until you tap X or scan something else" else "You can always scan before result clears.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Text(
-                                "${device.resetDurationSeconds}s",
+                                if (forever) "Forever" else "${device.resetDurationSeconds}s",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.secondary,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
+                        // 2 to 10 seconds, then Forever at the far end
                         Slider(
-                            value = device.resetDurationSeconds.toFloat(),
-                            onValueChange = { device.onResetDurationChange(it.toInt()) },
-                            valueRange = 2f..10f,
-                            steps = 7,
+                            value = if (forever) FOREVER_STOP else device.resetDurationSeconds.toFloat(),
+                            onValueChange = {
+                                val seconds = it.roundToInt()
+                                device.onResetDurationChange(if (seconds >= FOREVER_STOP.toInt()) RESULT_FOREVER else seconds)
+                            },
+                            valueRange = 2f..FOREVER_STOP,
+                            steps = 8,
                             modifier = Modifier.padding(start = 38.dp),
                         )
                     }
@@ -357,7 +364,7 @@ fun SettingsScreen(
                     )
                     DayStepperRow(
                         // Also what Shop, Stock and meal ideas count as expiring soon
-                        label = "Expiring soon means within",
+                        label = "Expiring soon time limit",
                         value = uiState.settings.expiringSoonDays,
                         maxValue = 30,
                         onDecrease = { onChangeExpiringSoonDays(uiState.settings.expiringSoonDays - 1) },
@@ -527,9 +534,9 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmForgetGemini = false },
             icon = { Icon(Icons.Default.LinkOff, contentDescription = null) },
-            title = { Text("Remove Gemini key?") },
+            title = { Text("Disconnect Gemini") },
             text = {
-                Text("Basil forgets your Gemini API key and turns Gemini AI off. To use it again, you'll enter or scan a key.")
+                Text("Basil forgets your Gemini API key and turns Gemini AI off. To use it again, you'll enter or scan a key again.")
             },
             confirmButton = {
                 TextButton(
@@ -765,8 +772,8 @@ private fun UnknownLookupRow(current: UnknownBarcodeLookup, onChange: (UnknownBa
                 Text(
                     when (current) {
                         UnknownBarcodeLookup.OFF -> "No: a barcode Grocy doesn't know is added by hand"
-                        UnknownBarcodeLookup.GROCY -> "Using Grocy's own barcode lookup"
-                        UnknownBarcodeLookup.BASIL -> "Using Basil: Open Food Facts, Open Products Facts and UPCitemdb"
+                        UnknownBarcodeLookup.GROCY -> "Use Grocy's internal lookup logic (Open Food Facts only)"
+                        UnknownBarcodeLookup.BASIL -> "Use Open Food Facts, Open Products Facts and UPCitemdb"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -783,6 +790,9 @@ private fun UnknownLookupRow(current: UnknownBarcodeLookup, onChange: (UnknownBa
         )
     }
 }
+
+// The slider stop past 10 seconds that means Forever
+private const val FOREVER_STOP = 11f
 
 @Composable
 private fun ScannerChoiceRow(useCamera: Boolean, onChange: (Boolean) -> Unit) {
@@ -812,9 +822,8 @@ private fun ScannerChoiceRow(useCamera: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 /**
- * A pick-one row of segments, indented under its setting's title. Where a segment is
- * too narrow for its label and the selected tick (a small screen), the tick goes, the
- * fill still marks the choice, and a label that's still too long shrinks to fit.
+ * A pick-one row of segments, indented under its setting's title. The fill marks the
+ * choice, with no tick, and a label too long for its segment shrinks to fit.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -824,15 +833,14 @@ private fun ChoiceSegments(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = Modifier.padding(start = 38.dp)) {
-        val roomy = maxWidth / labels.size >= 120.dp
+    Box(modifier = Modifier.padding(start = 38.dp)) {
         SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
             labels.forEachIndexed { index, label ->
                 SegmentedButton(
                     selected = index == selectedIndex,
                     onClick = { onSelect(index) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = labels.size),
-                    icon = { if (roomy) SegmentedButtonDefaults.Icon(active = index == selectedIndex) },
+                    icon = {},
                 ) {
                     FitText(label)
                 }

@@ -10,8 +10,9 @@ data class LeftoverOutcome(
 )
 
 object Leftovers {
-    /** How long leftovers keep, to pick from. */
-    val DAYS = listOf(3, 5, 7)
+    /** How many days leftovers can be good for, and where the pick starts. */
+    val DAYS = 1..7
+    const val DEFAULT_DAYS = 3
 
     /** The note on a leftover's stock entry, which a label can show in place of "Purchased". */
     const val STOCK_NOTE = "Leftover"

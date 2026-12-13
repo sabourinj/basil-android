@@ -5,14 +5,13 @@ import com.basil.grocyscanner.domain.model.ItemCategory
 import com.basil.grocyscanner.domain.model.StockAudit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
+import kotlin.random.Random
 
 class StockAuditTest {
-
-    private val today = LocalDate.of(2026, 12, 11)
 
     private fun item(
         id: String,
@@ -32,36 +31,17 @@ class StockAuditTest {
     )
 
     @Test
-    fun `deal puts expired stock first, longest overdue first`() {
-        val deck = StockAudit.deal(
-            listOf(
-                item("fresh", purchased = "2025-01-01", due = "2027-01-01"),
-                item("recent-expiry", purchased = "2026-12-01", due = "2026-12-10"),
-                item("long-expired", purchased = "2026-11-01", due = "2026-11-15"),
-            ),
-            today,
-        )
-        assertEquals(listOf("long-expired", "recent-expiry", "fresh"), deck.map { it.id })
-    }
-
-    @Test
-    fun `deal orders the rest by purchase date, oldest first, unknown purchases last`() {
-        val deck = StockAudit.deal(
-            listOf(
-                item("no-date", due = "2027-03-01"),
-                item("new", purchased = "2026-12-01"),
-                item("old", purchased = "2025-06-01"),
-                // Grocy's never-expires sentinel isn't a real date, so it isn't expired either
-                item("never", purchased = "2026-01-01", due = "2999-12-31"),
-            ),
-            today,
-        )
-        assertEquals(listOf("old", "never", "new", "no-date"), deck.map { it.id })
+    fun `deal deals every in-stock row once, in a shuffled order`() {
+        val items = (1..20).map { item("i$it") }
+        val deck = StockAudit.deal(items, Random(7))
+        assertEquals(items.map { it.id }.toSet(), deck.map { it.id }.toSet())
+        assertEquals(items.size, deck.size)
+        assertNotEquals(items.map { it.id }, deck.map { it.id })
     }
 
     @Test
     fun `deal leaves out stock that has run out`() {
-        val deck = StockAudit.deal(listOf(item("gone", quantity = 0), item("here")), today)
+        val deck = StockAudit.deal(listOf(item("gone", quantity = 0), item("here")))
         assertEquals(listOf("here"), deck.map { it.id })
     }
 

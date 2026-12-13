@@ -123,16 +123,16 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
             Spacer(modifier = Modifier.height(16.dp))
             Text("Basil", style = basilWordmark(MaterialTheme.typography.displaySmall))
             Text(
-                "Your pantry, scanned into Grocy",
+                "Your pantry, in Grocy",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.secondary,
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(32.dp))
-            Feature(Icons.Filled.QrCodeScanner, "Scan as you unpack", "Purchase, consume or look up stock with the camera or a barcode scanner")
+            Feature(Icons.Filled.QrCodeScanner, "Scan as you go", "As you buy or unpack, scan to purchase each item. Scan to consume as you use to keep stock current!")
             Feature(Icons.Filled.Inventory2, "See what you have", "Every location, with expiry dates and how long each item has left")
             Feature(Icons.Filled.ShoppingCart, "Shop with it", "Your Grocy shopping list, checked off as you scan")
-            Feature(Icons.Filled.NotificationsActive, "Hear about it", "Alerts when stock runs low or food is about to expire")
+            Feature(Icons.Filled.NotificationsActive, "Hear about it", "Alerts for low stock or expiring food")
             Spacer(modifier = Modifier.height(32.dp))
             Button(
                 onClick = onGetStarted,
@@ -230,7 +230,7 @@ fun GrocyConnectSheet(
     LaunchedEffect(incomingScans) { incomingScans.collect { takeQr(it) } }
 
     BasilSheet(onDismiss = onDismiss, enabled = !testing) {
-        SheetTitle("Connect to Grocy", "In Grocy, open Manage API keys and show the QR code for a key.")
+        SheetTitle("Connect to Grocy", "In Grocy, open Manage API keys from settings. Create a key and show the QR code.")
 
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -245,7 +245,7 @@ fun GrocyConnectSheet(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Filled.QrCodeScanner, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(32.dp))
                         Text(
-                            if (hasCamera) "Scan the QR code with the camera, or with a barcode scanner" else "Scan the QR code with this device's scanner, or a USB or Bluetooth scanner",
+                            if (hasCamera) "Scan the QR code with the camera (or connected barcode scanner)" else "Scan the QR code with this device's scanner, or a USB or Bluetooth scanner",
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
@@ -274,7 +274,7 @@ fun GrocyConnectSheet(
         TextButton(onClick = { showManual = !showManual }) {
             Icon(if (showManual) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text(if (showManual) "Hide the URL and key" else "Or type the URL and API key")
+            Text(if (showManual) "Hide the URL and key" else "Manually enter URL and API key")
         }
         AnimatedVisibility(visible = showManual) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -309,13 +309,13 @@ fun GrocyConnectSheet(
         }
 
         if (serverUrl.trim().startsWith("http://", ignoreCase = true)) {
-            Notice(Icons.Filled.WarningAmber, "Unencrypted HTTP. Fine on your home network; use HTTPS for remote access.", Color(0xFFFFB74D))
+            Notice(Icons.Filled.WarningAmber, "Unencrypted HTTP! Fine on your home network; use HTTPS for remote access.", Color(0xFFFFB74D))
         }
         error?.let { Notice(Icons.Filled.WarningAmber, it, MaterialTheme.colorScheme.error) }
         tested?.let {
             Notice(
                 Icons.Filled.CheckCircle,
-                "Connected to Grocy ${it.grocyVersion}\n${it.productCount} products · ${it.locations.size} locations",
+                "Found Grocy ${it.grocyVersion}\n${it.productCount} products · ${it.locations.size} locations",
                 SuccessGreen,
             )
         }
@@ -391,8 +391,8 @@ fun SetupExtrasSheet(
 
     BasilSheet(onDismiss = { finish(skipGemini = true) }) {
         SheetTitle(
-            if (inSetup) "Almost done" else "Gemini AI",
-            if (inSetup) "A few quick choices, all changeable later in Settings." else "Add a Gemini API key to turn it on.",
+            if (inSetup) "Quick settings" else "Gemini AI",
+            if (inSetup) "All options can be changed later in Settings." else "Add a Gemini API key to turn it on.",
         )
 
         if (askScanner) {
@@ -400,7 +400,7 @@ fun SetupExtrasSheet(
             ChoiceCard(
                 icon = Icons.Filled.PhotoCamera,
                 title = "This phone's camera",
-                body = "Always on in the Scan tab",
+                body = null,
                 selected = useCamera,
                 onClick = { useCamera = true },
             )
@@ -419,14 +419,14 @@ fun SetupExtrasSheet(
             ChoiceCard(
                 icon = Icons.Filled.QrCodeScanner,
                 title = "Scan only",
-                body = "Just the Scan screen, with no Stock, Plan or Shop tabs",
+                body = "Recommended for dedicated PDA",
                 selected = scanOnly,
                 onClick = { scanOnly = true },
             )
             ChoiceCard(
                 icon = Icons.Filled.Apps,
                 title = "Everything",
-                body = "Scan, Stock, Plan and Shop",
+                body = "Recommended for personal devices",
                 selected = !scanOnly,
                 onClick = { scanOnly = false },
             )
@@ -435,10 +435,10 @@ fun SetupExtrasSheet(
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-            Text(if (inSetup) "Gemini AI (optional)" else "Gemini API key", style = MaterialTheme.typography.titleMedium)
+            Text(if (inSetup) "Gemini AI (recommended)" else "Gemini API key", style = MaterialTheme.typography.titleMedium)
         }
         Text(
-            "Names unknown products, reads expiry dates off packaging and estimates prices. Get a free key at aistudio.google.com.",
+            "Estimates prices and expiration dates. Enhances new product data. Creates meal suggestions. Get a free key at aistudio.google.com.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -552,7 +552,7 @@ private fun Notice(icon: ImageVector, text: String, color: Color) {
 }
 
 @Composable
-private fun ChoiceCard(icon: ImageVector, title: String, body: String, selected: Boolean, onClick: () -> Unit) {
+private fun ChoiceCard(icon: ImageVector, title: String, body: String?, selected: Boolean, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.secondary
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -567,7 +567,7 @@ private fun ChoiceCard(icon: ImageVector, title: String, body: String, selected:
             Icon(icon, contentDescription = null, tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant)
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                body?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             if (selected) Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = accent)
         }
