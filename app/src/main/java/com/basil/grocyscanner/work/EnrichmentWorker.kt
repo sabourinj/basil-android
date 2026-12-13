@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.basil.grocyscanner.data.GeminiClient
 import com.basil.grocyscanner.data.GeminiConfig
 import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.data.GrocyLocation
@@ -13,9 +14,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import com.basil.grocyscanner.data.ProductDetails
 import com.basil.grocyscanner.data.SecurePrefs
-import com.google.ai.client.generativeai.GenerativeModel
-import com.google.ai.client.generativeai.type.generationConfig
-import org.json.JSONObject
+import com.basil.grocyscanner.data.optDouble
+import com.basil.grocyscanner.data.optInt
+import com.basil.grocyscanner.data.optString
+import kotlinx.serialization.json.JsonObject
 import retrofit2.HttpException
 import java.io.IOException
 
@@ -213,24 +215,15 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
         const val KEY_STOCK_ID = "stock_id"
         const val KEY_IN_FREEZER = "in_freezer"
 
-        suspend fun askGemini(geminiKey: String, modelName: String, prompt: String): JSONObject =
-            JSONObject(askGeminiJsonText(geminiKey, modelName, prompt))
+        suspend fun askGemini(geminiKey: String, modelName: String, prompt: String): JsonObject =
+            GeminiClient.shared.generateJson(geminiKey, modelName, prompt)
 
         // The raw JSON text of a reply. A little temperature suits ideas; facts want none.
-        suspend fun askGeminiJsonText(geminiKey: String, modelName: String, prompt: String, temperature: Float = 0.0f): String {
-            val model = GenerativeModel(
-                modelName = modelName,
-                apiKey = geminiKey,
-                generationConfig = generationConfig {
-                    responseMimeType = "application/json"
-                    this.temperature = temperature
-                }
-            )
-            return model.generateContent(prompt).text ?: throw IllegalStateException("Empty Gemini reply")
-        }
+        suspend fun askGeminiJsonText(geminiKey: String, modelName: String, prompt: String, temperature: Float = 0.0f): String =
+            GeminiClient.shared.generateText(geminiKey, modelName, prompt, temperature)
 
         // Product fields from a reply that included the shelf-life keys
-        fun productDetailsUpdate(json: JSONObject, locationId: Int?, groupId: Int?): Map<String, Any> {
+        fun productDetailsUpdate(json: JsonObject, locationId: Int?, groupId: Int?): Map<String, Any> {
             val update = mutableMapOf<String, Any>(
                 "default_best_before_days" to json.optInt("default_best_before_days", 0),
                 "default_best_before_days_after_open" to json.optInt("default_best_before_days_after_open", 0),

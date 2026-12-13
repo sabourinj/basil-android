@@ -1,0 +1,167 @@
+package com.basil.grocyscanner.data
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.content.TextContent
+import io.ktor.http.encodeURLPathPart
+import io.ktor.http.isSuccess
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+
+// Gemini refused or gave nothing usable. code is the HTTP status, when there was one.
+class GeminiException(message: String, val code: Int? = null) : Exception(message)
+
+/**
+ * Gemini's REST API (generativelanguage.googleapis.com), called directly: text, JSON,
+ * pictures and the model list. The key goes in a header, not the URL, so it never
+ * shows up in logs.
+ */
+class GeminiClient(private val client: HttpClient) {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /** The reply to [prompt] as text: JSON text when [jsonReply], which Gemini then guarantees. */
+    suspend fun generateText(
+        apiKey: String,
+        model: String,
+        prompt: String,
+        temperature: Float = 0.0f,
+        jsonReply: Boolean = true,
+    ): String {
+        val body = request(prompt) {
+            if (jsonReply) put("responseMimeType", "application/json")
+            put("temperature", temperature)
+        }
+        return replyText(post(apiKey, model, body))
+    }
+
+    /** The reply to [prompt] as a JSON object. temperature 0, so the same product gets the same answer. */
+    suspend fun generateJson(apiKey: String, model: String, prompt: String, temperature: Float = 0.0f): JsonObject =
+        json.parseToJsonElement(generateText(apiKey, model, prompt, temperature).trim()).jsonObject
+
+    /** A picture for [prompt] from an image model, as the bytes Gemini sent (usually PNG). */
+    @OptIn(ExperimentalEncodingApi::class)
+    suspend fun generateImage(apiKey: String, model: String, prompt: String): ByteArray {
+        val body = request(prompt) {
+            putJsonArray("responseModalities") { add("TEXT"); add("IMAGE") }
+        }
+        val data = imageData(post(apiKey, model, body)) ?: throw GeminiException("Gemini sent no picture")
+        return Base64.Default.decode(data.filterNot { it.isWhitespace() })
+    }
+
+    /** Every model the key can use, as Gemini lists them. */
+    suspend fun listModels(apiKey: String): List<JsonObject> {
+        val response = client.get("$BASE_URL/models") {
+            header(KEY_HEADER, apiKey)
+            parameter("pageSize", 1000)
+        }
+        val root = json.parseToJsonElement(okBody(response)).jsonObject
+        return root["models"]?.jsonArray?.map { it.jsonObject }.orEmpty()
+    }
+
+    // --- plumbing ---
+
+    private fun request(prompt: String, config: JsonObjectBuilder.() -> Unit) = buildJsonObject {
+        putJsonArray("contents") {
+            add(buildJsonObject {
+                put("role", "user")
+                putJsonArray("parts") { add(buildJsonObject { put("text", prompt) }) }
+            })
+        }
+        putJsonObject("generationConfig", config)
+    }
+
+    private suspend fun post(apiKey: String, model: String, body: JsonObject): String {
+        val response = client.post("$BASE_URL/models/${model.encodeURLPathPart()}:generateContent") {
+            header(KEY_HEADER, apiKey)
+            setBody(TextContent(body.toString(), ContentType.Application.Json))
+        }
+        return okBody(response)
+    }
+
+    private suspend fun okBody(response: HttpResponse): String {
+        val body = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            val reason = runCatching {
+                json.parseToJsonElement(body).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            val code = response.status.value
+            throw GeminiException("Gemini HTTP $code" + (reason?.let { ": $it" } ?: ""), code)
+        }
+        return body
+    }
+
+    // The first candidate's text, without any thinking parts
+    internal fun replyText(body: String): String {
+        val candidate = firstCandidate(body)
+        val text = parts(candidate)
+            .filter { it["thought"]?.jsonPrimitive?.booleanOrNull != true }
+            .mapNotNull { it["text"]?.jsonPrimitive?.contentOrNull }
+            .joinToString("")
+        if (text.isBlank()) {
+            val finish = candidate["finishReason"]?.jsonPrimitive?.contentOrNull
+            throw GeminiException("Empty Gemini reply" + (finish?.let { " ($it)" } ?: ""))
+        }
+        return text
+    }
+
+    // The first picture in any candidate, still base64
+    internal fun imageData(body: String): String? {
+        val root = json.parseToJsonElement(body).jsonObject
+        return root["candidates"]?.jsonArray.orEmpty().asSequence()
+            .flatMap { parts(it.jsonObject).asSequence() }
+            .mapNotNull { (it["inlineData"] ?: it["inline_data"]) as? JsonObject }
+            .mapNotNull { it["data"]?.jsonPrimitive?.contentOrNull?.takeIf { d -> d.isNotEmpty() } }
+            .firstOrNull()
+    }
+
+    private fun firstCandidate(body: String): JsonObject {
+        val root = json.parseToJsonElement(body).jsonObject
+        return root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject ?: run {
+            val blocked = root["promptFeedback"]?.jsonObject?.get("blockReason")?.jsonPrimitive?.contentOrNull
+            throw GeminiException(if (blocked != null) "Gemini blocked the prompt: $blocked" else "Empty Gemini reply")
+        }
+    }
+
+    private fun parts(candidate: JsonObject): List<JsonObject> =
+        candidate["content"]?.jsonObject?.get("parts")?.jsonArray.orEmpty().map { it.jsonObject }
+
+    companion object {
+        const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+        private const val KEY_HEADER = "x-goog-api-key"
+
+        // One for the app: connections are reused. Generous timeout: pictures and
+        // thinking models take a while.
+        val shared by lazy {
+            GeminiClient(HttpClient(OkHttp) {
+                expectSuccess = false
+                install(HttpTimeout) {
+                    connectTimeoutMillis = 15_000
+                    requestTimeoutMillis = 120_000
+                }
+            })
+        }
+    }
+}
