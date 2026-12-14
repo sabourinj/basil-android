@@ -163,6 +163,8 @@ fun ProduceSheet(
     onModeChange: ((AppMode) -> Unit)? = null,
     // Offer Stock among the modes too, as the scanner does in scan-only use
     withStockMode: Boolean = false,
+    // Picking for the shopping list rather than scanning: "Add 3 to list"
+    toShoppingList: Boolean = false,
 ) {
     val context = LocalContext.current
     // The codes Grocy has, with how many are in stock; null while asking. If Grocy can't
@@ -224,6 +226,7 @@ fun ProduceSheet(
                 accent = accent,
                 onBack = { picked = null },
                 inGrocy = known?.containsKey(current.barcode(organic)),
+                toShoppingList = toShoppingList,
                 onConfirm = { amount ->
                     val code = current.barcode(organic)
                     recents.add(code)
@@ -547,6 +550,7 @@ private fun AmountStep(
     onConfirm: (Double) -> Unit,
     // Grocy has it already (null: couldn't ask), so buying it creates nothing
     inGrocy: Boolean? = null,
+    toShoppingList: Boolean = false,
 ) {
     // Inventory shows what's in stock and a move takes it all: neither needs a count
     val counts = mode == AppMode.PURCHASE || mode == AppMode.CONSUME
@@ -644,20 +648,24 @@ private fun AmountStep(
                     .testTag("produce_confirm"),
             ) {
                 Text(
-                    when (mode) {
+                    when {
+                        toShoppingList -> "Add $count to list"
+                        else -> when (mode) {
                         AppMode.PURCHASE -> "Buy $count"
                         AppMode.CONSUME -> "Use $count"
                         AppMode.INVENTORY -> "Show stock"
                         AppMode.BATCH_MOVE -> "Move it"
+                        }
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
             }
-            if (mode == AppMode.PURCHASE && inGrocy != true) {
+            // Only when Grocy said it has no such product, not when it couldn't be asked
+            if (mode == AppMode.PURCHASE && inGrocy == false) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "In Grocy as “${item.productName(organic)}”, in Fresh Produce: added the first time you buy it",
+                    "New Grocy product will be added.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -89,6 +88,27 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.SubcomposeAsyncImage
 import com.basil.grocyscanner.R
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import com.basil.grocyscanner.ui.sheetBelowHeader
+import com.basil.grocyscanner.ui.scan.ProduceButton
+import com.basil.grocyscanner.ui.theme.SheetPurple
+import com.basil.grocyscanner.ui.theme.SheetScrim
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.basil.grocyscanner.domain.model.ProduceCatalog
+import com.basil.grocyscanner.domain.model.StockGroup
+import com.basil.grocyscanner.ui.scan.ProduceSheet
+import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.viewmodel.AppMode
 import com.basil.grocyscanner.data.local.DatabaseBackendMode
 import com.basil.grocyscanner.domain.model.ExpirationHelper
 import com.basil.grocyscanner.domain.model.InventoryItem
@@ -107,6 +127,11 @@ fun RestockScreen(
     onToggleShoppingItemDone: (ShoppingListItem) -> Unit,
     onRemoveShoppingItem: (ShoppingListItem) -> Unit,
     onAddNoteToShoppingList: (note: String, amount: Double) -> Unit,
+    // A Grocy product picked in the add box: on the list as itself, so buying it clears it
+    onAddProductToShoppingList: (productId: Int, amount: Double) -> Unit = { _, _ -> },
+    // The produce picker beside the add box (the Produce setting), and what it adds
+    produceEnabled: Boolean = false,
+    onAddProduceToShoppingList: (plu: String, name: String, emoji: String, amount: Double) -> Unit = { _, _, _, _ -> },
     onAddLowStockItemToShoppingList: (InventoryItem) -> Unit,
     onAddExpiringItemToShoppingList: (InventoryItem) -> Unit,
     onAddMissingLowStockToShoppingList: () -> Unit,
@@ -118,6 +143,7 @@ fun RestockScreen(
     val context = LocalContext.current
     val isGrocy = uiState.settings.backendMode == DatabaseBackendMode.GROCY
     var showAddShoppingItemDialog by remember { mutableStateOf(false) }
+    var showProduce by remember { mutableStateOf(false) }
     var editingNotes by remember { mutableStateOf<ShoppingListNote?>(null) }
     // The shopping list starts open; low stock and expiring soon fold away until asked for
     var shoppingExpanded by rememberSaveable { mutableStateOf(true) }
@@ -503,12 +529,40 @@ fun RestockScreen(
     }
 
     if (showAddShoppingItemDialog) {
-        AddShoppingListItemDialog(
+        AddShoppingListItemSheet(
+            products = uiState.allItems,
+            produceEnabled = produceEnabled,
             onDismiss = { showAddShoppingItemDialog = false },
-            onAdd = { note, qty ->
+            onAddNote = { note, qty ->
                 showAddShoppingItemDialog = false
                 onAddNoteToShoppingList(note, qty.toDouble())
             },
+            onAddProduct = { productId, qty ->
+                showAddShoppingItemDialog = false
+                onAddProductToShoppingList(productId, qty.toDouble())
+            },
+            onPickProduce = {
+                showAddShoppingItemDialog = false
+                showProduce = true
+            },
+        )
+    }
+
+    if (showProduce) {
+        // Produce Grocy has, by sticker code, with how much is in stock: listed first
+        val produceInGrocy = remember(uiState.allItems) {
+            uiState.allItems
+                .mapNotNull { item -> item.barcode?.trim()?.takeIf(ProduceCatalog::isProduceCode)?.let { it to item } }
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (_, rows) -> rows.sumOf { it.quantity }.toDouble() }
+        }
+        ProduceSheet(
+            mode = AppMode.PURCHASE,
+            accent = SuccessGreen,
+            onPick = onAddProduceToShoppingList,
+            onDismiss = { showProduce = false },
+            grocyLoader = { produceInGrocy },
+            toShoppingList = true,
         )
     }
 }
@@ -647,60 +701,166 @@ private fun ShoppingListItemCard(
     }
 }
 
+/**
+ * Adding to the shopping list, as a sheet like the rest of Basil. Products matching what's
+ * typed are listed as on the Stock search; picking one (or typing its whole name) puts that
+ * product on the list, so Grocy takes it off once it's bought. Any other text goes on as a
+ * note. The pepper beside the box picks produce instead.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddShoppingListItemDialog(
+private fun AddShoppingListItemSheet(
+    products: List<InventoryItem>,
+    produceEnabled: Boolean,
     onDismiss: () -> Unit,
-    onAdd: (note: String, quantity: Int) -> Unit,
+    onAddNote: (note: String, quantity: Int) -> Unit,
+    onAddProduct: (productId: Int, quantity: Int) -> Unit,
+    onPickProduce: () -> Unit,
 ) {
-    var note by remember { mutableStateOf("") }
-    var quantity by remember { mutableIntStateOf(1) }
+    var note by rememberSaveable { mutableStateOf("") }
+    var quantity by rememberSaveable { mutableIntStateOf(1) }
+    // The text a product was picked at: no list again until the text changes
+    var pickedAt by rememberSaveable { mutableStateOf<String?>(null) }
+    val suggestions = remember(note, products) { StockGroup.suggest(products, note, limit = 50) }
+    val match = suggestions.firstOrNull { it.primary.name.equals(note.trim(), ignoreCase = true) }
+    val matchId = match?.primary?.id?.substringBefore('@')?.toIntOrNull()
+    val showList = note != pickedAt && suggestions.isNotEmpty() && !(suggestions.size == 1 && match != null)
+    val focus = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    fun add() {
+        val text = note.trim()
+        if (text.isEmpty()) return
+        val amount = quantity.coerceAtLeast(1)
+        if (matchId != null) onAddProduct(matchId, amount) else onAddNote(text, amount)
+    }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Add to Shopping List") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = Modifier.sheetBelowHeader(),
+        containerColor = SheetPurple,
+        scrimColor = SheetScrim,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        ) {
+            Text("Add to Shopping List", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+                if (produceEnabled) "A product from Grocy, produce, or a note" else "A product from Grocy, or a note",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("Item or Note") },
-                    placeholder = { Text("e.g., Paper towels or olive oil") },
+                    placeholder = { Text("Paper towels or olive oil", maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (note.isNotEmpty()) {
+                            IconButton(onClick = { note = "" }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
+                        }
+                    },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (note.isNotBlank()) {
-                                onAdd(note.trim(), quantity.coerceAtLeast(1))
-                            }
-                        },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                     ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { add() }),
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
+                        .focusRequester(focusRequester)
                         .testTag("add_shopping_item_note_input"),
                 )
-                QuantityStepperBox(
-                    label = "Amount",
-                    value = quantity,
-                    onValueChange = { quantity = it.coerceAtLeast(1) },
-                    modifier = Modifier.fillMaxWidth(),
+                if (produceEnabled) {
+                    ProduceButton(
+                        enabled = true,
+                        onClick = onPickProduce,
+                        modifier = Modifier.testTag("add_shopping_item_produce"),
+                    )
+                }
+            }
+            Text(
+                when {
+                    match != null -> "The Grocy product: it comes off the list once it's bought"
+                    note.isNotBlank() -> "Goes on the list as a note"
+                    else -> ""
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+            )
+            if (showList) {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(top = 4.dp)
+                        .testTag("add_shopping_item_suggestions"),
+                ) {
+                    items(suggestions, key = { it.productKey }) { group ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    // Completes the typing: the whole name, which makes it this product
+                                    note = group.primary.name
+                                    pickedAt = group.primary.name
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                highlightMatch(group.primary.name, note.trim()),
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                if (group.isOutOfStock) "Out of stock" else "${group.quantity} ${group.unit}".trim() + " in stock",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            QuantityStepperBox(
+                label = "Amount",
+                value = quantity,
+                onValueChange = { quantity = it.coerceAtLeast(1) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    focus.clearFocus()
+                    add()
+                },
+                enabled = note.isNotBlank(),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .testTag("add_shopping_item_confirm_button"),
+            ) {
+                Text(
+                    if (match != null) "Add $quantity to list" else "Add note",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onAdd(note.trim(), quantity.coerceAtLeast(1)) },
-                enabled = note.isNotBlank(),
-                modifier = Modifier.testTag("add_shopping_item_confirm_button"),
-            ) {
-                Text("Add")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel_action))
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable

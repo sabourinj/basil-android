@@ -99,4 +99,14 @@ class StockGroupTest {
         assertTrue(row("8", "Pantry", 1, threshold = 1).isLowStock)
         assertFalse(row("8", "Pantry", 3, threshold = 1).isLowStock)
     }
+
+    @Test
+    fun `locations and groups match by the same rule as products, best first`() {
+        val names = listOf("Garage Freezer", "Freezer", "Pantry", "Kitchen freezer drawer", "Antifreeze shelf")
+        assertEquals(
+            listOf("Freezer", "Garage Freezer", "Kitchen freezer drawer", "Antifreeze shelf"),
+            StockGroup.matching(names, " freez") { it },
+        )
+        assertTrue(StockGroup.matching(names, "  ") { it }.isEmpty())
+    }
 }

@@ -94,6 +94,10 @@ object ProduceCatalog {
     /** "94011" is organic 4011; null when [code] isn't an organic PLU. */
     fun organicCode(code: String): String? =
         code.takeIf { it.length == 5 && it.startsWith("9") && it.all(Char::isDigit) }?.drop(1)
+
+    /** A barcode that's a produce sticker's code: 4 digits, or 9 and those 4 for organic. */
+    fun isProduceCode(code: String): Boolean =
+        (code.length == 4 && code.all(Char::isDigit)) || organicCode(code) != null
 }
 
 /** Lowercase, without accents or punctuation: "Jalapeño - Red" reads "jalapeno red". */

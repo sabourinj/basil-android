@@ -29,6 +29,7 @@ data class InventoryCategoryOption(
     val id: String,
     val name: String,
     val itemCount: Int = 0,
+    val lowCount: Int = 0,
 )
 
 data class InventoryLocationOption(
@@ -37,6 +38,8 @@ data class InventoryLocationOption(
     val description: String = "",
     val itemCount: Int = 0,
     val lowCount: Int = 0,
+    // Grocy's "is a freezer" on the location: shown with a snowflake, as in Settings
+    val isFreezer: Boolean = false,
 )
 
 /** A Grocy shopping list's Notes, as Grocy keeps them: a bit of HTML (empty when none). */

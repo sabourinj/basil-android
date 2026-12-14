@@ -409,9 +409,9 @@ class GrocyInventoryDataSource(
      * Produce picked on the Scan screen, the first time it's used: [plu] (the sticker's
      * code, 9 in front for organic) becomes the barcode of a product called [name]. A
      * product by that name already in Grocy just gets the code; otherwise one is made in
-     * the Fresh Produce group, which is made too if Grocy has none.
+     * the Fresh Produce group, which is made too if Grocy has none. Gives the product's id.
      */
-    suspend fun createProduceProduct(plu: String, name: String): Result<Unit> {
+    suspend fun createProduceProduct(plu: String, name: String): Result<Int> {
         return try {
             val settings = settingsStore.getCurrentSettings()
             val api = createConfiguredClient(settings)
@@ -422,7 +422,7 @@ class GrocyInventoryDataSource(
                     api.createProductBarcode(GrocyCreateBarcodeRequest(productId = sameName.id, barcode = plu, amount = 1.0))
                 }
                 syncMutex.withLock { fetchAndStoreSnapshotLocked(api, settings) }
-                return Result.success(Unit)
+                return Result.success(sameName.id)
             }
             val groupId = withContext(Dispatchers.IO) { produceGroupId(api) }
             saveItem(
@@ -435,7 +435,7 @@ class GrocyInventoryDataSource(
                 lowStockThreshold = 0,
                 notes = "PLU $plu",
                 productGroupId = groupId?.toString(),
-            ).map { }
+            ).mapCatching { item -> requireNotNull(grocyProductIdFromItemId(item.id)) { "Grocy didn't say which product $name is" } }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {

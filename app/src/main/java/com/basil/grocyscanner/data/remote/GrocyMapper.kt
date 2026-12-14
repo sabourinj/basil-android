@@ -109,6 +109,7 @@ object GrocyMapper {
                     id = loc.id.toString(),
                     name = loc.name.ifBlank { "Location #${loc.id}" },
                     description = loc.description.orEmpty(),
+                    isFreezer = loc.isFreezer == 1,
                 )
             }
     }
