@@ -901,7 +901,8 @@ private fun ColumnScope.SuccessSheetContent(
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (product != null) {
             Box(modifier = Modifier.clip(RoundedCornerShape(14.dp))) {
-                ProductImage(product, size = imageSize, placeholder = true)
+                val pendingPictures by viewModel.pendingPictures.collectAsState()
+                ProductImage(product, size = imageSize, placeholder = true, pendingPicture = pendingPictures[product.id])
             }
         }
         Column(

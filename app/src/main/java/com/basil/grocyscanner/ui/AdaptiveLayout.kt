@@ -227,12 +227,19 @@ fun productImageUrl(context: Context, pictureName: String?): String? {
  * [placeholder] is set, so a two-pane layout keeps its balance; otherwise nothing.
  */
 @Composable
-fun ProductImage(product: ProductDetails, size: Dp, placeholder: Boolean = false) {
+fun ProductImage(product: ProductDetails, size: Dp, placeholder: Boolean = false, pendingPicture: String? = null) {
     val context = LocalContext.current
     // Previews have no encrypted prefs to read the server from
     val imageUrl = if (LocalInspectionMode.current) null else productImageUrl(context, product.picture_file_name)
     val shape = RoundedCornerShape(12.dp)
-    if (imageUrl != null) {
+    if (imageUrl == null && pendingPicture != null) {
+        // Not in Grocy yet: the picture on its way there, from the web or this phone
+        AsyncImage(
+            model = ImageRequest.Builder(context).data(pendingPicture).crossfade(true).build(),
+            contentDescription = "Product Image",
+            modifier = Modifier.size(size).clip(shape)
+        )
+    } else if (imageUrl != null) {
         val apiToken = SecurePrefs.get(context).getString("API_TOKEN", "") ?: ""
         AsyncImage(
             model = ImageRequest.Builder(context)
