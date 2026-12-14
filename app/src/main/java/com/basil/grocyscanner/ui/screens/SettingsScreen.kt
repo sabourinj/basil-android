@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.basil.grocyscanner.ui.scan.ProduceIcon
 import com.basil.grocyscanner.data.repository.GrocyEntity
 import com.basil.grocyscanner.domain.model.MealPlanSection
 import com.basil.grocyscanner.domain.model.StockSort
@@ -175,6 +176,9 @@ class DeviceSettings(
     val onLogout: () -> Unit,
     // Grocy's locations changed from Settings: Basil's own copy of them is read again
     val onGrocyListsChanged: () -> Unit = {},
+    // The produce button on Scan, for fruit and vegetables without a barcode
+    val isProduceEnabled: Boolean = true,
+    val onToggleProduce: (Boolean) -> Unit = {},
 )
 
 
@@ -283,6 +287,17 @@ fun SettingsSheet(
                                 checked = device.isScanOnly,
                                 onCheckedChange = device.onToggleScanOnly,
                                 testTag = "settings_scan_only_switch",
+                            )
+                            RowDivider()
+                            SwitchRow(
+                                icon = null,
+                                // The same pepper as the button on Scan
+                                leading = { ProduceIcon(size = 24.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                title = "Produce without barcodes",
+                                subtitle = "A button on Scan: pick fruit and vegetables by name or the code on their sticker.",
+                                checked = device.isProduceEnabled,
+                                onCheckedChange = device.onToggleProduce,
+                                testTag = "settings_produce_switch",
                             )
                             RowDivider()
                             val deviceLocation = device.deviceLocationId?.let { id -> device.locations.find { it.id == id } }
@@ -849,12 +864,14 @@ private fun RowText(title: String, subtitle: String?, subtitleColor: Color? = nu
 
 @Composable
 private fun SwitchRow(
-    icon: ImageVector,
+    icon: ImageVector?,
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
     testTag: String? = null,
+    // Drawn in place of [icon], for an icon that isn't a vector
+    leading: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -865,7 +882,7 @@ private fun SwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        RowIcon(icon)
+        if (leading != null) Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) { leading() } else RowIcon(icon)
         RowText(title, subtitle, modifier = Modifier.weight(1f))
         Switch(
             checked = checked,

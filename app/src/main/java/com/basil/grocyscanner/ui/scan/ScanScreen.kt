@@ -78,7 +78,8 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.RemoveShoppingCart
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.ShoppingCartCheckout
-import androidx.compose.material.icons.filled.TakeoutDining
+import androidx.compose.material.icons.filled.LocalDining
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.WarningAmber
 import com.basil.grocyscanner.ui.components.StockIcons
 import androidx.compose.material3.Button
@@ -105,6 +106,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -187,6 +189,8 @@ fun ScanScreen(
     // Start the camera on arrival (a volume press elsewhere); [onCameraStarted] clears it
     startCamera: Boolean = false,
     onCameraStarted: () -> Unit = {},
+    // A button for produce without a barcode, picked from the PLU list
+    produceEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
@@ -280,8 +284,10 @@ fun ScanScreen(
     }
     var showQuantityPrompt by remember { mutableStateOf(false) }
     LaunchedEffect(state) { if (state !is AppState.Success) showQuantityPrompt = false }
+    var showProduce by rememberSaveable { mutableStateOf(false) }
     // Busy or asking something: the camera watches but doesn't scan
-    val paused = state is AppState.Loading ||
+    val paused = showProduce ||
+        state is AppState.Loading ||
         state is AppState.NeedsDate ||
         state is AppState.DoNotBuyWarning ||
         state is AppState.ChildQuantityPrompt ||
@@ -310,7 +316,40 @@ fun ScanScreen(
     ) {
         // Top: typing a barcode, for one that won't scan (a dedicated scanner has no need)
         if (!scanOnly) {
-            ManualEntryRow(accent = accent, enabled = !paused, onSubmit = onManualScan)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(modifier = Modifier.weight(1f)) {
+                    ManualEntryRow(accent = accent, enabled = !paused, onSubmit = onManualScan)
+                }
+                if (produceEnabled) {
+                    ProduceButton(enabled = !paused, onClick = { focusManager.clearFocus(); showProduce = true })
+                }
+            }
+        } else if (produceEnabled) {
+            OutlinedButton(
+                onClick = { showProduce = true },
+                enabled = !paused,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) {
+                ProduceIcon(size = 24.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text("Produce without a barcode", style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        if (showProduce) {
+            ProduceSheet(
+                mode = currentMode,
+                accent = accent,
+                onPick = { plu, name, emoji, amount -> viewModel.scanProduce(plu, name, emoji, amount) },
+                onDismiss = { showProduce = false },
+                // Using up produce: only what there is
+                grocyLoader = viewModel::produceInGrocy,
+                onModeChange = { mode ->
+                    if (mode != currentMode) tick()
+                    viewModel.setMode(mode)
+                },
+                withStockMode = scanOnly,
+            )
         }
 
         // Middle: the camera, with results sliding up over its lower part
@@ -348,6 +387,8 @@ fun ScanScreen(
                         cameraOn = true
                         lastActivity = System.currentTimeMillis()
                     },
+                    // A tap on the running camera puts it away, as a volume press does
+                    onSleepCamera = { cameraOn = false },
                     paused = paused,
                     accent = accent,
                     loading = state as? AppState.Loading,
@@ -466,14 +507,14 @@ fun ScanScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModeSelector(current: AppMode, withStock: Boolean, onSelect: (AppMode) -> Unit) {
+internal fun ModeSelector(current: AppMode, withStock: Boolean, onSelect: (AppMode) -> Unit) {
     // The buttons pad themselves to a 48dp touch target around 40dp of button; trimming
     // that 4dp keeps the target but lets the gaps above and below be the ones drawn
     // Stock rides on the scanner's Inventory mode; MainActivity sends its scans to the
     // product's stock sheet instead of the scanner
     val modes = listOfNotNull(
         Triple(AppMode.PURCHASE, "Purchase", Icons.Filled.ShoppingCart),
-        Triple(AppMode.CONSUME, "Consume", Icons.Filled.TakeoutDining),
+        Triple(AppMode.CONSUME, "Consume", Icons.Filled.LocalDining),
         Triple(AppMode.INVENTORY, "Stock", StockIcons.Filled).takeIf { withStock },
     )
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().trimVertically(4.dp)) {
@@ -548,6 +589,7 @@ private fun ViewfinderCard(
     onRequestPermission: () -> Unit,
     cameraOn: Boolean,
     onWakeCamera: () -> Unit,
+    onSleepCamera: () -> Unit,
     paused: Boolean,
     accent: Color,
     loading: AppState.Loading?,
@@ -606,7 +648,10 @@ private fun ViewfinderCard(
                 paused = paused,
                 accentColor = accent,
                 onScan = onScan,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    // The torch button inside takes its own taps
+                    .clickable(onClickLabel = "Turn the camera off", onClick = onSleepCamera),
             )
         }
 
@@ -964,7 +1009,7 @@ private fun ColumnScope.SuccessSheetContent(
             add(SheetAction("Print", Icons.Filled.Print, state.isPrinting) {
                 viewModel.performQuickAction(product.id, "print", state.stockId, state.addedAmount)
             })
-            add(SheetAction("Open", Icons.Filled.TakeoutDining, state.isOpened) {
+            add(SheetAction("Open", Icons.Filled.Unarchive, state.isOpened) {
                 viewModel.performQuickAction(product.id, "open", state.stockId)
             })
             state.lastScannedBarcode?.let { code ->

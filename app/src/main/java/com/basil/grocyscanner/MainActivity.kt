@@ -291,6 +291,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 var soundEnabled by remember { mutableStateOf(sharedPrefs.getBoolean("SOUND_ENABLED", true)) }
                 var vibrationEnabled by remember { mutableStateOf(sharedPrefs.getBoolean("VIBRATION_ENABLED", true)) }
                 var volumeScanEnabled by remember { mutableStateOf(sharedPrefs.getBoolean("VOLUME_KEY_SCAN", true)) }
+                var produceEnabled by remember { mutableStateOf(sharedPrefs.getBoolean(PRODUCE_ENABLED, true)) }
                 var geminiModelState by remember { mutableStateOf(GeminiConfig.model(sharedPrefs)) }
                 var screenOrientation by remember { mutableStateOf(initialOrientation) }
                 var screenTimeoutState by remember { mutableStateOf(initialScreenTimeout) }
@@ -597,6 +598,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     sharedPrefs.edit { putString(ScreenTimeout.PREF_KEY, timeout.prefValue) }
                                     applyScreenTimeout(timeout)
                                 },
+                                isProduceEnabled = produceEnabled,
+                                onToggleProduce = { enabled ->
+                                    produceEnabled = enabled
+                                    sharedPrefs.edit { putBoolean(PRODUCE_ENABLED, enabled) }
+                                },
                                 isScanOnly = scanOnly,
                                 onToggleScanOnly = { enabled ->
                                     scanOnly = enabled
@@ -660,6 +666,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     soundEnabled = true
                                     vibrationEnabled = true
                                     volumeScanEnabled = true
+                                    produceEnabled = true
                                     geminiModelState = GeminiConfig.DEFAULT_MODEL
                                     deviceLocationId = null
                                     deviceLocationName = null
@@ -707,6 +714,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                             startCamera = startScanCamera,
                                             onCameraStarted = { startScanCamera = false },
                                             scanOnly = scanOnly,
+                                            produceEnabled = produceEnabled,
                                         )
                                     },
                                 )
@@ -737,6 +745,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         const val PURCHASE_LOCATION_ID = "PURCHASE_LOCATION_ID"
         const val PURCHASE_LOCATION_NAME = "PURCHASE_LOCATION_NAME"
         const val SCAN_ONLY = "SCAN_ONLY"
+        // The produce button on Scan; on unless turned off in Settings
+        const val PRODUCE_ENABLED = "PRODUCE_ENABLED"
     }
 
     private fun initializeApi(url: String, token: String, geminiKey: String?) {

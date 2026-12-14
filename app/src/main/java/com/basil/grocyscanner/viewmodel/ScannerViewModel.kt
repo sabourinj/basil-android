@@ -14,7 +14,9 @@ import com.basil.grocyscanner.data.remote.GrocyStockTransferRequest
 import com.basil.grocyscanner.work.EnrichmentRequest
 import com.basil.grocyscanner.work.EnrichmentScheduler
 import com.basil.grocyscanner.work.EnrichmentWorker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import com.basil.grocyscanner.data.remote.GrocyHttpException
+import com.basil.grocyscanner.domain.model.ProduceCatalog
 import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -316,6 +319,88 @@ class ScannerViewModel(
         }
     }
 
+    /**
+     * The produce codes (9 in front for organic) Grocy already has, with how much is in
+     * stock (0 for none): listed first when buying, and all there is to pick from in
+     * Consume. Null when Grocy couldn't be asked.
+     */
+    suspend fun produceInGrocy(): Map<String, Double>? = try {
+        api.barcodeAmounts().filterKeys { code ->
+            code.all(Char::isDigit) && (code.length == 4 || ProduceCatalog.organicCode(code) != null)
+        }
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Log.w("BasilDebug", "Couldn't read produce in Grocy: ${e.message}")
+        null
+    }
+
+    /**
+     * Produce picked from the PLU list, [amount] of it, done as if its sticker was scanned:
+     * [plu] is the barcode. The first time, while buying, the product is made in Grocy
+     * ([productName], in Fresh Produce); before that there's nothing to use or count.
+     */
+    fun scanProduce(plu: String, productName: String, emoji: String, amount: Double) {
+        if (_state.value is AppState.Loading) return
+        viewModelScope.launch {
+            if (_currentMode.value == AppMode.BATCH_MOVE) {
+                processBatchMove(plu)
+                return@launch
+            }
+            _state.value = AppState.Loading("Finding $productName...", showGrocy = true)
+            var isNew = false
+            val known = try {
+                api.getProductByBarcode(plu)
+            } catch (e: GrocyHttpException) {
+                // 400 is Grocy's "no product has that barcode"
+                if (e.code != 400) {
+                    showError("HTTP ${e.code}: Unable to identify product.", e)
+                    return@launch
+                }
+                null
+            } catch (e: Exception) {
+                showError("Connection Error: Check your network.", e)
+                return@launch
+            }
+            val response = known ?: run {
+                if (_currentMode.value != AppMode.PURCHASE) {
+                    showError("$productName isn't in Grocy yet.\nBuy it first, in Purchase.")
+                    return@launch
+                }
+                val lookup = unknownProducts ?: run {
+                    showError("Couldn't add $productName to Grocy.")
+                    return@launch
+                }
+                _state.value = AppState.Loading("Adding $productName to Grocy...", showGrocy = true)
+                lookup.createProduceProduct(plu, productName).onFailure { e ->
+                    showError(e.message ?: "Couldn't add $productName to Grocy.", e)
+                    return@launch
+                }
+                isNew = true
+                try {
+                    api.getProductByBarcode(plu)
+                } catch (e: Exception) {
+                    showError("Couldn't find $productName in Grocy after adding it.", e)
+                    return@launch
+                }
+            }
+            var product = response.product
+            if (isNew && product.picture_file_name.isNullOrBlank()) {
+                // Its emoji for a picture, shown on the result until Grocy has it
+                withContext(Dispatchers.IO) { enrichment?.enqueueEmojiPicture(product.id, emoji) }?.let { file ->
+                    _pendingPictures.value = _pendingPictures.value + (product.id to file.toURI().toString())
+                }
+            }
+            if (isNew && geminiApiKey != null) {
+                // Shelf life and where it's kept; the group stays Fresh Produce
+                _state.value = AppState.Loading("Analyzing product...", showGemini = true)
+                estimateNewProductDetails(product, keepGroup = true)
+                product = try { api.getProductById(product.id).product } catch (e: Exception) { product }
+            }
+            processFoundProduct(product, response.last_price ?: product.default_price, amount, response.barcode?.id, plu)
+        }
+    }
+
     private suspend fun processBatchMove(barcode: String) {
         val locationId = batchMoveLocationId ?: return
         val locationName = batchMoveLocationName ?: ""
@@ -588,7 +673,7 @@ class ScannerViewModel(
     // decides whether the user must enter a date. So its group, location and
     // shelf life are worked out now, while the user waits. Price and parent
     // still go to the background job.
-    private suspend fun estimateNewProductDetails(product: ProductDetails) {
+    private suspend fun estimateNewProductDetails(product: ProductDetails, keepGroup: Boolean = false) {
         val key = geminiApiKey ?: return
         try {
             val locations = _locations.value.ifEmpty { api.getLocations() }
@@ -606,6 +691,7 @@ class ScannerViewModel(
             val json = EnrichmentWorker.askGemini(key, geminiModelName, prompt)
             val locationId = locations.find { it.name.equals(json.optString("location"), ignoreCase = true) }?.id
             val groupId = groups.find { it.name.equals(json.optString("group"), ignoreCase = true) }?.id
+                ?.takeUnless { keepGroup }
             api.updateProduct(product.id, EnrichmentWorker.productDetailsUpdate(json, locationId, groupId))
         } catch (e: Exception) {
             Log.e("BasilDebug", "AI Enrichment Failed: ${e.message}")
