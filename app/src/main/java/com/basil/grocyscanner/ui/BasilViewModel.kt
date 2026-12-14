@@ -1214,6 +1214,26 @@ class BasilViewModel(
 
     private val pictureQueue by lazy { com.basil.grocyscanner.work.EnrichmentScheduler(appContext) }
 
+    // A product's picture, name, location and group land in Grocy a few seconds after the
+    // scan that asked for them, usually after Stock already reloaded: re-read Grocy as each
+    // of those jobs finishes, so the list doesn't wait for the next visit to show them
+    init {
+        val query = androidx.work.WorkQuery.fromTags(
+            com.basil.grocyscanner.work.ProductPictureWorker::class.java.name,
+            EnrichmentWorker::class.java.name,
+        )
+        viewModelScope.launch {
+            // Jobs that had already finished when Basil opened don't count
+            var finished: Set<java.util.UUID>? = null
+            androidx.work.WorkManager.getInstance(appContext).getWorkInfosFlow(query).collect { jobs ->
+                val now = jobs.filter { it.state == androidx.work.WorkInfo.State.SUCCEEDED }.mapTo(mutableSetOf()) { it.id }
+                val before = finished
+                finished = now
+                if (before != null && (now - before).isNotEmpty()) refreshBackend(silent = true)
+            }
+        }
+    }
+
     /** A photo taken in the Edit sheet goes up to Grocy in the background, as a scan's would. */
     fun addProductPhoto(productId: Int, photoPath: String) {
         pictureQueue.enqueueProductPicture(productId, photoPath = photoPath)

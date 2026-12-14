@@ -54,6 +54,11 @@ class ScannerViewModel(
     private val _photoPrompt = MutableStateFlow<PhotoPrompt?>(null)
     val photoPrompt: StateFlow<PhotoPrompt?> = _photoPrompt.asStateFlow()
 
+    // Pictures on their way to Grocy, by product: the barcode source's link or the photo
+    // just taken. The scan result shows one until Grocy has the picture itself
+    private val _pendingPictures = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val pendingPictures: StateFlow<Map<Int, String>> = _pendingPictures.asStateFlow()
+
     // The picture Basil's lookup found for the product it just created, until it's queued
     private var lookupImageUrl: String? = null
     private var cachedGroups = listOf<GrocyProductGroup>()
@@ -519,6 +524,7 @@ class ScannerViewModel(
         if (!product.picture_file_name.isNullOrBlank()) return
         if (sourcePicture != null && enrichment != null) {
             enrichment.enqueueProductPicture(product.id, imageUrl = sourcePicture)
+            _pendingPictures.value = _pendingPictures.value + (product.id to sourcePicture)
             return
         }
         askForPhoto(product, isNew = true)
@@ -545,7 +551,9 @@ class ScannerViewModel(
     /** The photo for [prompt] is saved at [photoPath]: the background queue sends it to Grocy. */
     fun onProductPhotoTaken(prompt: PhotoPrompt, photoPath: String) {
         _photoPrompt.value = null
-        enrichment?.enqueueProductPicture(prompt.productId, photoPath = photoPath)
+        val queue = enrichment ?: return
+        queue.enqueueProductPicture(prompt.productId, photoPath = photoPath)
+        _pendingPictures.value = _pendingPictures.value + (prompt.productId to java.io.File(photoPath).toURI().toString())
     }
 
     fun dismissPhotoPrompt() {

@@ -619,11 +619,14 @@ private fun ViewfinderCard(
             )
         }
 
+        // A scan being looked up blanks the camera, so the status is all there is to read.
+        // The camera keeps running underneath, paused: it comes straight back for the next
+        // scan, and still sees the code just read, so that one doesn't count twice.
         if (loading != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (cameraLive) Modifier.background(Color.Black.copy(alpha = 0.6f)) else Modifier),
+                    .then(if (cameraLive) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -898,7 +901,8 @@ private fun ColumnScope.SuccessSheetContent(
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (product != null) {
             Box(modifier = Modifier.clip(RoundedCornerShape(14.dp))) {
-                ProductImage(product, size = imageSize, placeholder = true)
+                val pendingPictures by viewModel.pendingPictures.collectAsState()
+                ProductImage(product, size = imageSize, placeholder = true, pendingPicture = pendingPictures[product.id])
             }
         }
         Column(
