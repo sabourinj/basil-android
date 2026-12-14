@@ -148,6 +148,7 @@ import com.basil.grocyscanner.viewmodel.ScannerViewModel.AppState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import com.basil.grocyscanner.ui.components.ActionPill
+import com.basil.grocyscanner.ui.components.LeafFlutter
 import com.basil.grocyscanner.ui.components.trimVertically
 
 private val ConsumeAmber = Color(0xFFFFB74D)
@@ -194,10 +195,12 @@ fun ScanScreen(
     val locations by viewModel.locations.collectAsState()
     val deviceLocationName = deviceLocationId?.let { id -> locations.find { it.id == id }?.name }
 
-    // A new product with no picture from its source: offer to take one, once the scan's
-    // own questions (the date) are out of the way
+    // A product with no picture (new, or bought without one): offer to take one, once the
+    // scan's own questions (the date, a Do Not Buy warning) are out of the way
     val photoPrompt by viewModel.photoPrompt.collectAsState()
-    photoPrompt?.takeIf { state !is AppState.Loading && state !is AppState.NeedsDate }?.let { prompt ->
+    photoPrompt?.takeIf {
+        state !is AppState.Loading && state !is AppState.NeedsDate && state !is AppState.DoNotBuyWarning
+    }?.let { prompt ->
         ProductPhotoPrompt(
             prompt = prompt,
             onPhotoTaken = viewModel::onProductPhotoTaken,
@@ -226,6 +229,10 @@ fun ScanScreen(
     DisposableEffect(scanSounds) { onDispose { scanSounds.release() } }
     LaunchedEffect(viewModel) {
         viewModel.sounds.collect { if (soundOn) scanSounds.play(it) }
+    }
+    // A scan that worked sets the header's leaf fluttering
+    LaunchedEffect(state) {
+        if (state is AppState.Success || state is AppState.InventoryResult) LeafFlutter.flutter()
     }
     LaunchedEffect(state) {
         when (val s = state) {

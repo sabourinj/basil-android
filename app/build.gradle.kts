@@ -23,6 +23,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // One debug key for every machine Basil is built on, so a dev build from any of them
+    // installs over another's and keeps the dev app's Grocy setup. It's Android's standard
+    // debug keystore and password: it signs dev builds only, never a release.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         // Debug builds install beside the released Basil instead of replacing it,
         // so the phone's real Basil (and its Grocy setup) stays untouched

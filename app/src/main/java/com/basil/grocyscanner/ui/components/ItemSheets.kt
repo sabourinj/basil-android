@@ -608,11 +608,13 @@ fun EditItemSheet(
         productId = item.productKey.toIntOrNull() ?: -1,
         productName = name.ifBlank { item.name },
         onPhotoTaken = photoAdded,
+        announce = false,
     )
     val choosePhoto = rememberProductPhotoPick(
         productId = item.productKey.toIntOrNull() ?: -1,
         productName = name.ifBlank { item.name },
         onPhotoTaken = photoAdded,
+        announce = false,
     )
     var locationId by remember(item.id) { mutableStateOf(item.locationId) }
     var locationName by remember(item.id) { mutableStateOf(item.locationName) }

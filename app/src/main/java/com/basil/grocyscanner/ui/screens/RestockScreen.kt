@@ -248,40 +248,6 @@ fun RestockScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Add item")
                                 }
-                                if (uiState.lowStockItems.isNotEmpty()) {
-                                    OutlinedButton(
-                                        onClick = onAddMissingLowStockToShoppingList,
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("shopping_list_add_missing_button"),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.PlaylistAdd,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Add low stock")
-                                    }
-                                }
-                                // Always shown so it's easy to find; greyed out until something is ticked
-                                OutlinedButton(
-                                    onClick = onClearDoneShoppingListItems,
-                                    enabled = doneShoppingCount > 0,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("shopping_list_clear_done_button"),
-                                ) {
-                                    Icon(
-                                        Icons.Default.DoneAll,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (doneShoppingCount > 0) "Clear done ($doneShoppingCount)" else "Clear done")
-                                }
                                 shoppingNotes.forEach { note ->
                                     OutlinedButton(
                                         onClick = { editingNotes = note },
@@ -307,6 +273,40 @@ fun RestockScreen(
                                                     .background(MaterialTheme.colorScheme.primary),
                                             )
                                         }
+                                    }
+                                }
+                                // Always shown so it's easy to find; greyed out until something is ticked
+                                OutlinedButton(
+                                    onClick = onClearDoneShoppingListItems,
+                                    enabled = doneShoppingCount > 0,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("shopping_list_clear_done_button"),
+                                ) {
+                                    Icon(
+                                        Icons.Default.DoneAll,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (doneShoppingCount > 0) "Clear done ($doneShoppingCount)" else "Clear done")
+                                }
+                                if (uiState.lowStockItems.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = onAddMissingLowStockToShoppingList,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("shopping_list_add_missing_button"),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.PlaylistAdd,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Add low stock")
                                     }
                                 }
                         }

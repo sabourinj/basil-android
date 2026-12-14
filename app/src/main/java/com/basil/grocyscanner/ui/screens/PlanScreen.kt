@@ -9,6 +9,26 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.LocalPinnableContainer
+import androidx.compose.ui.layout.PinnableContainer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import com.basil.grocyscanner.domain.model.MealPlanSectionEntries
+import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -170,18 +190,94 @@ fun PlanScreen(
     var plannedLeftovers by remember { mutableStateOf(setOf<String>()) }
     var deleting by remember { mutableStateOf<MealPlanEntry?>(null) }
 
+    // ---- A meal held down and dragged to another upcoming meal ----
+    var drag by remember { mutableStateOf<MealDrag?>(null) }
+    // The finger's height in the list, and the meal it's over
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var dropTarget by remember { mutableStateOf<MealPeriod?>(null) }
+    var listTop by remember { mutableFloatStateOf(0f) }
+    val listState = rememberLazyListState()
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val now = LocalTime.now()
+    // A meal still to come: a later day, or today's whose time hasn't passed
+    val upcoming: (LocalDate, String?) -> Boolean = { date, timeInfo ->
+        when {
+            date.isBefore(today) -> false
+            date == today -> timeInfo?.let(::parseMealTime)?.let { !now.isAfter(it) } ?: true
+            else -> true
+        }
+    }
+    // Every row of the list a meal can be dropped on, by its key
+    val week0 = state.week
+    val dropKeys = remember(week0, today, drag != null) {
+        buildMap<Any, MealPeriod> {
+            week0?.days?.forEach { day ->
+                dayRows(day, week0.sections, dragging = true, upcoming = { upcoming(day.date, it) }).forEach { row ->
+                    if (!upcoming(day.date, row.timeInfo)) return@forEach
+                    val period = MealPeriod(day.date, row.id)
+                    put(rowKey(day.date, row), period)
+                    row.section?.entries?.forEach { put("entry_${it.id}", period) }
+                }
+            }
+        }
+    }
+    val currentDropKeys by rememberUpdatedState(dropKeys)
+    val spacingPx = with(density) { 10.dp.toPx() }
+    fun periodAt(y: Float): MealPeriod? {
+        val info = listState.layoutInfo
+        val row = info.visibleItemsInfo.firstOrNull { item ->
+            val top = item.offset - info.viewportStartOffset
+            y >= top && y < top + item.size + spacingPx
+        } ?: return null
+        return currentDropKeys[row.key]
+    }
+    fun updateTarget() {
+        val target = periodAt(dragY)
+        if (target != dropTarget) {
+            dropTarget = target
+            if (target != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+    fun endDrag(drop: Boolean) {
+        val d = drag
+        val target = dropTarget
+        drag = null
+        dropTarget = null
+        if (drop && d != null && target != null && target != d.from) onMoveMeal(d.entry, target.date, target.sectionId)
+    }
+    // Held near the top or bottom edge, the list scrolls to reach the meals beyond it
+    LaunchedEffect(drag != null) {
+        if (drag == null) return@LaunchedEffect
+        val edge = with(density) { 88.dp.toPx() }
+        val maxStep = with(density) { 14.dp.toPx() }
+        while (true) {
+            val height = listState.layoutInfo.viewportSize.height.toFloat()
+            val step = when {
+                dragY < edge -> -maxStep * (1f - dragY / edge).coerceIn(0f, 1f)
+                dragY > height - edge -> maxStep * ((dragY - (height - edge)) / edge).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            if (step != 0f) listState.scrollBy(step)
+            updateTarget()
+            withFrameNanos { }
+        }
+    }
+
     // A swipe across the screen turns the week: left for the next, right for the last
     val scope = rememberCoroutineScope()
     val swipe = remember { Animatable(0f) }
     var widthPx by remember { mutableFloatStateOf(1f) }
-    val canSwipe = !mealIdeas.isOpen && moving == null && deleting == null && placingLeftover == null
+    val canSwipe = !mealIdeas.isOpen && moving == null && deleting == null && placingLeftover == null && drag == null
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxSize()
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .onGloballyPositioned { listTop = it.positionInRoot().y }
                 .pointerInput(canSwipe) {
                     if (!canSwipe) return@pointerInput
                     detectHorizontalDragGestures(
@@ -277,28 +373,37 @@ fun PlanScreen(
                     }
                     week.days.forEach { day ->
                         item(key = "day_${day.date}") { DayHeader(day = day, today = today) }
-                        // This day's open meals, each before the first planned section that comes after it
+                        // This day's open meals, each before the first planned section that comes
+                        // after it. While a meal is dragged they step aside for the empty meals.
                         val waiting = placed
-                            .filter { it.slot.date == day.date }
+                            .filter { drag == null && it.slot.date == day.date }
                             .sortedBy { cards -> cards.slot.section?.let { sectionOrder[it.id] } ?: Int.MAX_VALUE }
                             .toMutableList()
-                        day.sections.forEachIndexed { index, section ->
-                            val order = section.id?.let(sectionOrder::get) ?: -1
+                        val rows = dayRows(day, week.sections, dragging = drag != null, upcoming = { upcoming(day.date, it) })
+                        rows.forEach { row ->
+                            val order = row.id?.let(sectionOrder::get) ?: -1
                             while (waiting.isNotEmpty()) {
                                 val before = waiting.first().slot.section?.let { sectionOrder[it.id] } ?: break
                                 if (order <= before) break
                                 slotItems(waiting.removeAt(0))
                             }
+                            val period = MealPeriod(day.date, row.id)
+                            val isTarget = drag != null && dropTarget == period
+                            val section = row.section
+                            if (section == null) {
+                                // An upcoming meal with nothing in it, there to drop on
+                                item(key = rowKey(day.date, row)) {
+                                    DropZone(name = row.name.orEmpty(), timeInfo = row.timeInfo, highlighted = isTarget)
+                                }
+                                return@forEach
+                            }
                             if (section.name != null) {
-                                item(key = "section_${day.date}_$index") {
-                                    SectionLabel(name = section.name, timeInfo = section.timeInfo)
+                                item(key = rowKey(day.date, row)) {
+                                    SectionLabel(name = section.name, timeInfo = section.timeInfo, highlighted = isTarget)
                                 }
                             }
                             // Gone by: an earlier day, or today's meal whose time has passed
-                            val past = day.date.isBefore(today) || (
-                                day.date == today &&
-                                    section.timeInfo?.let(::parseMealTime)?.let { LocalTime.now().isAfter(it) } == true
-                                )
+                            val past = !upcoming(day.date, section.timeInfo)
                             items(section.entries, key = { "entry_${it.id}" }) { entry ->
                                 EntryCard(
                                     entry = entry,
@@ -306,6 +411,20 @@ fun PlanScreen(
                                     onToggleDone = { onSetMealDone(entry, !entry.done) },
                                     onMove = { moving = entry },
                                     onDelete = { deleting = entry },
+                                    lifted = drag?.entry?.id == entry.id,
+                                    dropHighlight = isTarget && drag?.entry?.id != entry.id,
+                                    dragEnabled = drag == null || drag?.entry?.id == entry.id,
+                                    onDragStart = { pointer, grab ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        dragY = pointer.y - listTop
+                                        drag = MealDrag(entry, period, grab.y)
+                                        dropTarget = period
+                                    },
+                                    onDrag = { pointer ->
+                                        dragY = pointer.y - listTop
+                                        updateTarget()
+                                    },
+                                    onDragEnd = { dropped -> endDrag(dropped) },
                                 )
                             }
                         }
@@ -327,6 +446,21 @@ fun PlanScreen(
                 item(key = "reload_error") { ErrorCard(message = state.error, onRetry = onRetry) }
             }
             item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
+        }
+
+        // The meal being dragged, under the finger
+        drag?.let { d ->
+            val sections = state.week?.sections.orEmpty()
+            DragGhost(
+                entry = d.entry,
+                target = dropTarget?.let { t -> periodLabel(t, sections, today) },
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .offset { IntOffset(0, (dragY - d.grabY).roundToInt()) }
+                    .zIndex(2f),
+            )
         }
 
         if (mealIdeas.isOpen) {
@@ -629,13 +763,132 @@ private fun DayHeader(day: MealPlanDay, today: LocalDate) {
 }
 
 @Composable
-private fun SectionLabel(name: String, timeInfo: String?) {
+private fun SectionLabel(name: String, timeInfo: String?, highlighted: Boolean = false) {
     Text(
         text = listOfNotNull(name, timeInfo).joinToString(" · ").uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.secondary,
+        fontWeight = if (highlighted) FontWeight.Bold else null,
+        color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
         modifier = Modifier.padding(start = 6.dp, top = 2.dp),
     )
+}
+
+/** One meal of one day: where a dragged meal can go. A null section is the day's unsorted meals. */
+private data class MealPeriod(val date: LocalDate, val sectionId: Int?)
+
+/** A meal being dragged: where it came from, and where on the card the finger took hold. */
+private class MealDrag(val entry: MealPlanEntry, val from: MealPeriod, val grabY: Float)
+
+/** A section of a day as the list shows it; [section] is null for an empty one, shown only while dragging. */
+private class DayRow(val id: Int?, val name: String?, val timeInfo: String?, val section: MealPlanSectionEntries?)
+
+/**
+ * The day's meals in Grocy's section order. While a meal is dragged ([dragging]), the
+ * upcoming sections with nothing planned join them, so it can be dropped there too.
+ */
+private fun dayRows(
+    day: MealPlanDay,
+    sections: List<MealPlanSection>,
+    dragging: Boolean,
+    upcoming: (timeInfo: String?) -> Boolean,
+): List<DayRow> {
+    val planned = day.sections.map { DayRow(it.id, it.name, it.timeInfo, it) }
+    if (!dragging) return planned
+    val empty = sections
+        .filter { section -> day.sections.none { it.id == section.id } && upcoming(section.timeInfo) }
+        .map { DayRow(it.id, it.name, it.timeInfo, null) }
+    val order = sections.withIndex().associate { it.value.id to it.index }
+    return (planned + empty).sortedBy { row -> row.id?.let(order::get) ?: Int.MAX_VALUE }
+}
+
+private fun rowKey(date: LocalDate, row: DayRow): String =
+    if (row.section == null) "drop_${date}_${row.id}" else "section_${date}_${row.id ?: "none"}"
+
+/** Where a dragged meal would land, e.g. "Tomorrow · Dinner". */
+private fun periodLabel(period: MealPeriod, sections: List<MealPlanSection>, today: LocalDate): String {
+    val day = when (period.date) {
+        today -> "Today"
+        today.plusDays(1) -> "Tomorrow"
+        else -> period.date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
+    }
+    val section = period.sectionId?.let { id -> sections.firstOrNull { it.id == id }?.name }
+    return listOfNotNull(day, section).joinToString(" · ")
+}
+
+/** An upcoming meal with nothing planned, shown while a meal is dragged so it can go there. */
+@Composable
+private fun DropZone(name: String, timeInfo: String?, highlighted: Boolean) {
+    val shape = RoundedCornerShape(18.dp)
+    val accent = MaterialTheme.colorScheme.primary
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionLabel(name = name, timeInfo = timeInfo, highlighted = highlighted)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(shape)
+                .background(if (highlighted) accent.copy(alpha = 0.16f) else Color.Transparent)
+                .border(
+                    width = if (highlighted) 2.dp else 1.dp,
+                    color = if (highlighted) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    shape = shape,
+                )
+                .testTag("plan_drop_zone"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (highlighted) "Drop here" else "Nothing planned",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (highlighted) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The meal under the finger while it's dragged, saying where it would land. */
+@Composable
+private fun DragGhost(entry: MealPlanEntry, target: String?, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+        shadowElevation = 12.dp,
+        modifier = modifier.testTag("plan_drag_ghost"),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (entry.imageUrl != null) {
+                    SubcomposeAsyncImage(
+                        model = entry.imageUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                } else {
+                    Icon(Icons.Default.EditCalendar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    target?.let { "Move to $it" } ?: "Drop on an upcoming meal",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (target != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -646,16 +899,62 @@ private fun EntryCard(
     onToggleDone: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    // Being dragged: it stays in its place, faded, while a copy follows the finger
+    lifted: Boolean = false,
+    // In the meal the dragged one would drop into
+    dropHighlight: Boolean = false,
+    dragEnabled: Boolean = true,
+    // A long press picks the meal up: the finger in root coordinates, and where on the card it is
+    onDragStart: (pointer: Offset, grab: Offset) -> Unit = { _, _ -> },
+    onDrag: (pointer: Offset) -> Unit = {},
+    // True when let go (drop it), false when the drag was cancelled
+    onDragEnd: (dropped: Boolean) -> Unit = {},
 ) {
     // A meal idea's instructions open under it with a tap
     var showInstructions by rememberSaveable(entry.id) { mutableStateOf(false) }
+    // Kept composed while dragged, even scrolled out of sight, so the drag isn't cut short
+    val pinnable = LocalPinnableContainer.current
+    var pin by remember { mutableStateOf<PinnableContainer.PinnedHandle?>(null) }
+    DisposableEffect(Unit) { onDispose { pin?.release() } }
+    var cardInRoot by remember { mutableStateOf(Offset.Zero) }
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        border = if (dropHighlight) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+        },
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (past) 0.55f else 1f)
+            .onGloballyPositioned { cardInRoot = it.positionInRoot() }
+            .pointerInput(entry.id, dragEnabled) {
+                if (!dragEnabled) return@pointerInput
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { grab ->
+                        pin = pinnable?.pin()
+                        currentOnDragStart(cardInRoot + grab, grab)
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        currentOnDrag(cardInRoot + change.position)
+                    },
+                    onDragEnd = {
+                        pin?.release()
+                        pin = null
+                        currentOnDragEnd(true)
+                    },
+                    onDragCancel = {
+                        pin?.release()
+                        pin = null
+                        currentOnDragEnd(false)
+                    },
+                )
+            }
+            .alpha(if (lifted) 0.3f else if (past) 0.55f else 1f)
             .clip(RoundedCornerShape(18.dp))
             .then(
                 if (entry.instructions != null) Modifier.clickable { showInstructions = !showInstructions } else Modifier,

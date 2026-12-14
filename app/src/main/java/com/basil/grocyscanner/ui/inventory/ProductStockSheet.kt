@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.ui.InventoryResultView
 import com.basil.grocyscanner.ui.ScreenLayout
@@ -241,32 +243,31 @@ private fun QuantitySteppers(stock: List<SheetStock>, productName: String) {
                             .background(Color.White.copy(alpha = 0.12f)),
                     )
                 }
-                QuantityStepperRow(row, productName, showLocationFirst = stock.size > 1)
+                QuantityStepperRow(row, productName)
             }
         }
     }
 }
 
 @Composable
-private fun QuantityStepperRow(stock: SheetStock, productName: String, showLocationFirst: Boolean) {
-    val countText = "${stock.quantity} ${stock.unit}".trim()
+private fun QuantityStepperRow(stock: SheetStock, productName: String) {
     val location = stock.locationName?.takeIf { it.isNotBlank() }
     Row(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            // With several places, lead with where; with one, lead with how many
-            if (showLocationFirst && location != null) {
-                Text(location, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(countText, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.75f))
-            } else {
-                Text(countText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                location?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
-                }
-            }
-        }
+        // Where it is leads, large; how many sits between − and +, the buttons that change it
+        Text(
+            text = location ?: "Stock",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+                .testTag("sheet_qty_location"),
+        )
         val colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = Color.White,
             contentColor = DeepPurple,
@@ -282,7 +283,30 @@ private fun QuantityStepperRow(stock: SheetStock, productName: String, showLocat
         ) {
             Icon(Icons.Filled.Remove, contentDescription = "Consume one $productName$where")
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Column(
+            modifier = Modifier
+                .widthIn(min = 64.dp)
+                .padding(horizontal = 8.dp)
+                .testTag("sheet_qty_count"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stock.quantity.toString(),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            if (stock.unit.isNotBlank()) {
+                Text(
+                    text = stock.unit,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 72.dp),
+                )
+            }
+        }
         FilledIconButton(
             onClick = stock.onIncrement,
             colors = colors,

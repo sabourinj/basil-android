@@ -399,6 +399,16 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     suspend fun getQuantityUnits(): List<GrocyQuantityUnitDto> = get("objects/quantity_units")
 
+    // Any of Grocy's objects by its entity name (locations, product_groups, meal_plan_sections):
+    // what Settings adds, renames and deletes in Grocy
+    suspend fun createObject(entity: String, body: JsonObject): GrocyReply =
+        send(HttpMethod.Post, "objects/$entity", json(body))
+
+    suspend fun updateObject(entity: String, id: Int, body: JsonObject): GrocyReply =
+        send(HttpMethod.Put, "objects/$entity/$id", json(body))
+
+    suspend fun deleteObject(entity: String, id: Int): GrocyReply = send(HttpMethod.Delete, "objects/$entity/$id")
+
     // Grocy filters, e.g. "barcode=0123"; none lists every barcode
     suspend fun getProductBarcodes(filters: List<String> = emptyList()): List<GrocyProductBarcodeDto> =
         get("objects/product_barcodes", filters)

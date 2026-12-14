@@ -141,6 +141,10 @@ fun InventoryScreen(
             onScanSearch = onScanSearch,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
         )
+        // One card per product, in the order picked in Settings
+        val sortedGroups = remember(uiState.filteredItems, uiState.settings.stockSort, uiState.settings.expiringSoonDays) {
+            uiState.settings.stockSort.arrange(StockGroup.of(uiState.filteredItems), uiState.settings.expiringSoonDays)
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             // Every gap down the screen is 12dp, the first one included
@@ -288,16 +292,19 @@ fun InventoryScreen(
                         hasAnyItems = uiState.allItems.isNotEmpty(),
                         showingOutOfStock = uiState.showOutOfStock,
                         outOfStockCount = uiState.outOfStockCount,
-                        selectedLocationId = uiState.selectedLocationId,
                         onShowAll = onShowAllItems,
-                        onOpenScanner = onOpenScanner,
-                        onAddManualItem = onAddManualItem,
+                        // Like the search field's scanner: drop what was searched, then scan
+                        // for a product already in stock
+                        onScan = {
+                            onSearchQueryChange("")
+                            (onScanSearch ?: onOpenScanner)()
+                        },
                     )
                 }
             } else {
                 // One card per product, however many locations hold it
                 items(
-                    items = StockGroup.of(uiState.filteredItems),
+                    items = sortedGroups,
                     key = { it.productKey },
                 ) { group ->
                     InventoryItemCard(
@@ -853,10 +860,8 @@ private fun InventoryEmptyCard(
     hasAnyItems: Boolean,
     showingOutOfStock: Boolean,
     outOfStockCount: Int,
-    selectedLocationId: String?,
     onShowAll: () -> Unit,
-    onOpenScanner: () -> Unit,
-    onAddManualItem: (String?) -> Unit,
+    onScan: () -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(22.dp),
@@ -890,47 +895,39 @@ private fun InventoryEmptyCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // With products in Grocy, a filter or the search hid them all: undoing that is
-            // the likely next step, so it's the highlighted button
-            if (hasAnyItems) {
-                Button(
-                    onClick = onShowAll,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("empty_show_all_button"),
-                ) {
-                    Text("Show all items")
-                }
-            }
+            // Clear and Scan side by side. With products in Grocy, a filter or the search hid
+            // them all: undoing that is the likely next step, so Clear is the highlighted one.
+            // Adding by hand is the + button's job.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (hasAnyItems) {
+                    Button(
+                        onClick = onShowAll,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("empty_show_all_button"),
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Clear")
+                    }
+                }
                 val scanContent: @Composable RowScope.() -> Unit = {
                     Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Scan Barcode")
+                    Text("Scan")
                 }
                 val scanModifier = Modifier
                     .weight(1f)
                     .height(48.dp)
                     .testTag("empty_scan_button")
                 if (hasAnyItems) {
-                    OutlinedButton(onClick = onOpenScanner, modifier = scanModifier, content = scanContent)
+                    OutlinedButton(onClick = onScan, modifier = scanModifier, content = scanContent)
                 } else {
-                    Button(onClick = onOpenScanner, modifier = scanModifier, content = scanContent)
-                }
-                OutlinedButton(
-                    onClick = { onAddManualItem(selectedLocationId) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("empty_manual_add_button"),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add Item")
+                    Button(onClick = onScan, modifier = scanModifier, content = scanContent)
                 }
             }
         }
