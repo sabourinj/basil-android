@@ -57,20 +57,38 @@ data class StockGroup(
             if (q.isEmpty()) return emptyList()
             return of(items)
                 .mapNotNull { group ->
-                    val name = group.primary.name
-                    val at = name.indexOf(q, ignoreCase = true)
-                    val rank = when {
-                        at == 0 -> 0
-                        at > 0 && !name[at - 1].isLetterOrDigit() -> 1
-                        at > 0 -> 2
-                        group.rows.any { it.barcode?.startsWith(q) == true } -> 3
-                        else -> return@mapNotNull null
-                    }
+                    val rank = nameRank(group.primary.name, q)
+                        ?: 3.takeIf { group.rows.any { it.barcode?.startsWith(q) == true } }
+                        ?: return@mapNotNull null
                     rank to group
                 }
                 .sortedWith(compareBy({ it.first }, { it.second.primary.name.lowercase() }))
                 .take(limit)
                 .map { it.second }
+        }
+
+        /**
+         * The [names] (of locations or product groups, say) that [query] matches, best first,
+         * by the same rule as [suggest]: starting with it, a word starting with it, then anywhere.
+         */
+        fun <T> matching(names: List<T>, query: String, name: (T) -> String): List<T> {
+            val q = query.trim()
+            if (q.isEmpty()) return emptyList()
+            return names
+                .mapNotNull { option -> nameRank(name(option), q)?.let { it to option } }
+                .sortedWith(compareBy({ it.first }, { name(it.second).lowercase() }))
+                .map { it.second }
+        }
+
+        // 0 when [name] starts with [q], 1 when one of its words does, 2 when it's in there
+        private fun nameRank(name: String, q: String): Int? {
+            val at = name.indexOf(q, ignoreCase = true)
+            return when {
+                at == 0 -> 0
+                at > 0 && !name[at - 1].isLetterOrDigit() -> 1
+                at > 0 -> 2
+                else -> null
+            }
         }
     }
 }

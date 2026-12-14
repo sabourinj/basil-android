@@ -96,6 +96,9 @@ data class BasilUiState(
     val showOutOfStock: Boolean = false,
     val outOfStockCount: Int = 0,
     val visibleScopeCount: Int = 0,
+    // The "All" group card: products (and low ones) at the picked location, any group
+    val groupScopeCount: Int = 0,
+    val groupScopeLowCount: Int = 0,
     // The Stock tab's location cards: the counts narrow to what the search matches
     val stockLocations: List<InventoryLocationOption> = emptyList(),
     val searchScopeCount: Int = 0,
@@ -318,8 +321,20 @@ class BasilViewModel(
                 item.barcode?.lowercase()?.contains(queryTrimmed) == true ||
                 item.notes.lowercase().contains(queryTrimmed)
         }
-        val searchScopeItems = visibleScopeItems.filter(matchesQuery)
-        val searchLowItems = allItems.filter { it.isLowStock && matchesQuery(it) }
+        // The product group picked on Stock: the location cards count only what's in it
+        val pickedCategoryId = filters.selectedCategoryId?.takeIf { id ->
+            id == UNGROUPED_CATEGORY_ID || core.categories.isEmpty() || core.categories.any { it.id == id }
+        }
+        val inPickedCategory: (InventoryItem) -> Boolean = { item ->
+            when {
+                pickedCategoryId == null -> true
+                !isGrocy -> item.category.name == pickedCategoryId
+                pickedCategoryId == UNGROUPED_CATEGORY_ID -> item.productGroupId == null
+                else -> item.productGroupId == pickedCategoryId
+            }
+        }
+        val searchScopeItems = visibleScopeItems.filter { matchesQuery(it) && inPickedCategory(it) }
+        val searchLowItems = allItems.filter { it.isLowStock && matchesQuery(it) && inPickedCategory(it) }
 
         val enrichedLocations = core.locations.map { loc ->
             loc.copy(
@@ -333,6 +348,9 @@ class BasilViewModel(
                 itemCount = searchScopeItems.count { itemLocationKey(it) == loc.id },
                 lowCount = searchLowItems.filter { itemLocationKey(it) == loc.id }.distinctBy { it.productKey }.size,
             )
+        }.filter { loc ->
+            // With a group picked, only the places that hold some of it (and the one picked)
+            pickedCategoryId == null || loc.itemCount > 0 || loc.lowCount > 0 || loc.id == filters.selectedLocationId
         }
 
         val activeLocationId = filters.selectedLocationId?.takeIf { id ->
@@ -347,16 +365,23 @@ class BasilViewModel(
             visibleScopeItems.filter { itemLocationKey(it) == activeLocationId }
         }
 
+        // Low products at the picked location, for the group cards' "low" counts
+        val locationScopedLowItems = allItems.filter { it.isLowStock && (activeLocationId == null || itemLocationKey(it) == activeLocationId) }
+        fun productCount(items: List<InventoryItem>) = items.distinctBy { it.productKey }.size
         val enrichedCategories = if (isGrocy) {
             val baseCategories = core.categories.map { cat ->
-                cat.copy(itemCount = locationScopedVisibleItems.count { it.productGroupId == cat.id })
+                cat.copy(
+                    itemCount = productCount(locationScopedVisibleItems.filter { it.productGroupId == cat.id }),
+                    lowCount = productCount(locationScopedLowItems.filter { it.productGroupId == cat.id }),
+                )
             }
-            val ungroupedCount = locationScopedVisibleItems.count { it.productGroupId == null }
+            val ungroupedCount = productCount(locationScopedVisibleItems.filter { it.productGroupId == null })
             if (ungroupedCount > 0) {
                 baseCategories + InventoryCategoryOption(
                     id = UNGROUPED_CATEGORY_ID,
                     name = "Ungrouped",
                     itemCount = ungroupedCount,
+                    lowCount = productCount(locationScopedLowItems.filter { it.productGroupId == null }),
                 )
             } else {
                 baseCategories
@@ -364,7 +389,10 @@ class BasilViewModel(
         } else {
             core.categories
                 .map { cat ->
-                    cat.copy(itemCount = locationScopedVisibleItems.count { it.category.name == cat.id })
+                    cat.copy(
+                        itemCount = productCount(locationScopedVisibleItems.filter { it.category.name == cat.id }),
+                        lowCount = productCount(locationScopedLowItems.filter { it.category.name == cat.id }),
+                    )
                 }
         }
 
@@ -410,6 +438,8 @@ class BasilViewModel(
             outOfStockCount = allItems.count { it.quantity <= 0 },
             // Products, not location rows: a product in two places is one
             visibleScopeCount = visibleScopeItems.distinctBy { it.productKey }.size,
+            groupScopeCount = productCount(locationScopedVisibleItems),
+            groupScopeLowCount = productCount(locationScopedLowItems),
             stockLocations = stockLocations,
             searchScopeCount = searchScopeItems.distinctBy { it.productKey }.size,
             searchLowCount = searchLowItems.distinctBy { it.productKey }.size,
@@ -1037,6 +1067,33 @@ class BasilViewModel(
             repository.addProductToShoppingList(productId = productId, amount = amount, note = note)
                 .onSuccess {
                     sheetState.update { it.copy(snackbarMessage = "Added to Grocy shopping list") }
+                }
+                .onFailure { error ->
+                    sheetState.update {
+                        it.copy(snackbarMessage = "Failed to add to shopping list: ${error.localizedMessage ?: "Error"}")
+                    }
+                }
+        }
+    }
+
+    /**
+     * Produce picked for the shopping list goes on as its product, so it comes off the
+     * list once it's bought. Not in Grocy yet, it's made now, with its emoji for a picture.
+     */
+    fun addProduceToShoppingList(plu: String, name: String, emoji: String, amount: Double) {
+        viewModelScope.launch {
+            val known = uiState.value.allItems
+                .firstOrNull { it.barcode?.trim() == plu }
+                ?.id?.substringBefore('@')?.toIntOrNull()
+            val productId = known ?: repository.createProduceProduct(plu, name).getOrElse { error ->
+                sheetState.update { it.copy(snackbarMessage = "Couldn't add $name to Grocy: ${error.localizedMessage ?: "Error"}") }
+                return@launch
+            }.also { id ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pictureQueue.enqueueEmojiPicture(id, emoji) }
+            }
+            repository.addProductToShoppingList(productId = productId, amount = amount)
+                .onSuccess {
+                    sheetState.update { it.copy(snackbarMessage = "Added $name to Grocy shopping list") }
                 }
                 .onFailure { error ->
                     sheetState.update {

@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.ui.screens
 
 import androidx.compose.foundation.layout.RowScope
+import com.basil.grocyscanner.ui.inventory.GroupIcons
 import com.basil.grocyscanner.ui.components.clearFocusOnKeyboardClose
 import com.basil.grocyscanner.ui.components.clearFocusOnTap
 import androidx.compose.ui.text.withStyle
@@ -44,6 +45,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -137,6 +140,8 @@ fun InventoryScreen(
         StockSearchField(
             uiState = uiState,
             onSearchQueryChange = onSearchQueryChange,
+            onSelectLocation = onSelectLocation,
+            onSelectCategory = onSelectCategory,
             onOpenProduct = onOpenProduct,
             onScanSearch = onScanSearch,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
@@ -152,18 +157,16 @@ fun InventoryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header") {
-                BasilHeaderSection(
+                // Product groups first, as the big cards; locations are the chips below
+                GroupCards(
                     uiState = uiState,
-                    onSelectLocation = onSelectLocation,
-                    onRefreshBackend = onRefreshBackend,
+                    onSelectCategory = onSelectCategory,
                 )
             }
 
             item(key = "filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Category / Grocy product group & low-stock chips
-                    val isGrocy = uiState.settings.backendMode == DatabaseBackendMode.GROCY
-                    val availableCategories: List<InventoryCategoryOption> = uiState.categories
+                    // What's on hand or everything, low stock, and the locations
                     // The chips' 8dp of touch padding above and below is trimmed from the layout
                     // (the touch target stays), so the gaps around this row match the others
                     Row(
@@ -216,29 +219,29 @@ fun InventoryScreen(
                             modifier = Modifier.testTag("filter_low_stock_chip"),
                         )
 
-                        FilterChip(
-                            selected = uiState.selectedCategoryId == null,
-                            onClick = { onSelectCategory(null) },
-                            label = { Text(if (isGrocy) "All Groups" else "All Categories") },
-                        )
-
-                        availableCategories.forEach { category ->
-                            val selected = uiState.selectedCategoryId == category.id
+                        if (uiState.stockLocations.isNotEmpty()) {
+                            FilterChip(
+                                selected = uiState.selectedLocationId == null,
+                                onClick = { onSelectLocation(null) },
+                                label = { Text("All locations (${uiState.searchScopeCount})") },
+                                modifier = Modifier.testTag("zone_tab_all"),
+                            )
+                        }
+                        // Only the places holding some of the picked group (the view model's list)
+                        uiState.stockLocations.forEach { loc ->
+                            val selected = uiState.selectedLocationId == loc.id
                             FilterChip(
                                 selected = selected,
-                                onClick = {
-                                    onSelectCategory(if (selected) null else category.id)
-                                },
-                                label = {
-                                    Text(
-                                        if (isGrocy && category.itemCount > 0) {
-                                            "${category.name} (${category.itemCount})"
-                                        } else {
-                                            category.name
-                                        },
+                                onClick = { onSelectLocation(if (selected) null else loc.id) },
+                                label = { Text("${loc.name} (${loc.itemCount})") },
+                                leadingIcon = {
+                                    Icon(
+                                        if (loc.isFreezer) Icons.Default.AcUnit else Icons.Default.LocationOn,
+                                        contentDescription = if (loc.isFreezer) "Freezer" else null,
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 },
-                                modifier = Modifier.testTag("filter_category_chip_${category.id}"),
+                                modifier = Modifier.testTag("location_tab_${loc.id}"),
                             )
                         }
                     }
@@ -332,6 +335,9 @@ fun InventoryScreen(
 private fun StockSearchField(
     uiState: BasilUiState,
     onSearchQueryChange: (String) -> Unit,
+    // A location or product group picked from the list: Stock shows just that one
+    onSelectLocation: (String?) -> Unit,
+    onSelectCategory: (String?) -> Unit,
     onOpenProduct: (StockGroup) -> Unit,
     onScanSearch: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -343,9 +349,21 @@ private fun StockSearchField(
     var pickedAt by remember { mutableStateOf<String?>(null) }
     // Plenty to scroll through; the list itself stays a handful of rows tall
     val suggestions = remember(query, uiState.allItems) { StockGroup.suggest(uiState.allItems, query, limit = 50) }
+    // Places and groups first: picking one narrows Stock to it, a wider step than one product
+    val locationMatches = remember(query, uiState.locations) { StockGroup.matching(uiState.locations, query) { it.name } }
+    val groupMatches = remember(query, uiState.categories) { StockGroup.matching(uiState.categories, query) { it.name } }
     // Typing a product's whole name needs no list to pick it from
-    val onlyExact = suggestions.size == 1 && suggestions[0].primary.name.equals(query.trim(), ignoreCase = true)
-    val expanded = focused && query != pickedAt && suggestions.isNotEmpty() && !onlyExact
+    val onlyExact = locationMatches.isEmpty() && groupMatches.isEmpty() &&
+        suggestions.size == 1 && suggestions[0].primary.name.equals(query.trim(), ignoreCase = true)
+    val anyMatches = locationMatches.isNotEmpty() || groupMatches.isNotEmpty() || suggestions.isNotEmpty()
+    val expanded = focused && query != pickedAt && anyMatches && !onlyExact
+    // Each kind under its own heading, once there's more than one kind to tell apart
+    val showHeadings = listOf(locationMatches, groupMatches, suggestions).count { it.isNotEmpty() } > 1
+    fun narrowTo(select: () -> Unit) {
+        select()
+        onSearchQueryChange("")
+        focusManager.clearFocus()
+    }
 
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = {}, modifier = modifier) {
         OutlinedTextField(
@@ -402,6 +420,31 @@ private fun StockSearchField(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.heightIn(max = 340.dp).testTag("inventory_search_suggestions"),
         ) {
+            if (locationMatches.isNotEmpty()) {
+                if (showHeadings) SuggestionHeading("Locations", first = true)
+                locationMatches.forEach { location ->
+                    FilterSuggestion(
+                        icon = if (location.isFreezer) Icons.Default.AcUnit else Icons.Default.LocationOn,
+                        name = highlightMatch(location.name, query.trim()),
+                        detail = countLine(location.itemCount),
+                        onClick = { narrowTo { onSelectLocation(location.id) } },
+                        modifier = Modifier.testTag("inventory_search_location_${location.id}"),
+                    )
+                }
+            }
+            if (groupMatches.isNotEmpty()) {
+                if (showHeadings) SuggestionHeading("Product groups", first = locationMatches.isEmpty())
+                groupMatches.forEach { category ->
+                    FilterSuggestion(
+                        icon = GroupIcons.forName(category.name),
+                        name = highlightMatch(category.name, query.trim()),
+                        detail = countLine(category.itemCount),
+                        onClick = { narrowTo { onSelectCategory(category.id) } },
+                        modifier = Modifier.testTag("inventory_search_group_${category.id}"),
+                    )
+                }
+            }
+            if (showHeadings && suggestions.isNotEmpty()) SuggestionHeading("Products", first = false)
             suggestions.forEach { group ->
                 val detail = if (group.isOutOfStock) {
                     "Out of stock"
@@ -443,8 +486,55 @@ private fun StockSearchField(
     }
 }
 
+/** A heading in the search list, a rule above it to set it off from the kind before. */
+@Composable
+private fun SuggestionHeading(text: String, first: Boolean) {
+    Column {
+        if (!first) HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        Text(
+            text.uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+        )
+    }
+}
+
+/** A location or product group in the search list: picking it narrows Stock to it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilterSuggestion(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    name: AnnotatedString,
+    detail: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                detail?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+        },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        onClick = onClick,
+        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+        modifier = modifier,
+    )
+}
+
+private fun countLine(count: Int): String? = when {
+    count <= 0 -> null
+    count == 1 -> "1 product"
+    else -> "$count products"
+}
+
 /** [name] with the typed part in bold, so it's clear why each product came up. */
-private fun highlightMatch(name: String, query: String): AnnotatedString = buildAnnotatedString {
+internal fun highlightMatch(name: String, query: String): AnnotatedString = buildAnnotatedString {
     val at = if (query.isEmpty()) -1 else name.indexOf(query, ignoreCase = true)
     if (at < 0) {
         append(name)
@@ -455,83 +545,58 @@ private fun highlightMatch(name: String, query: String): AnnotatedString = build
     }
 }
 
+/**
+ * The product groups as cards, "All" first, each with how many products it has (and how
+ * many are low) at the picked location. A group with nothing there is left out, unless
+ * it's the one picked.
+ */
 @Composable
-private fun BasilHeaderSection(
+private fun GroupCards(
     uiState: BasilUiState,
-    onSelectLocation: (String?) -> Unit,
-    onRefreshBackend: () -> Unit,
+    onSelectCategory: (String?) -> Unit,
 ) {
+    val groups = uiState.categories.filter { it.itemCount > 0 || it.lowCount > 0 || it.id == uiState.selectedCategoryId }
     val isGrocy = uiState.settings.backendMode == DatabaseBackendMode.GROCY
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Location switcher cards (All + each Grocy location)
-        val locations = uiState.stockLocations
-        if (locations.size <= 2) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ZoneSummaryCard(
-                    title = "All",
-                    count = uiState.searchScopeCount,
-                    lowCount = uiState.searchLowCount,
-                    selected = uiState.selectedLocationId == null,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    icon = Icons.Default.Inventory2,
-                    onClick = { onSelectLocation(null) },
-                    modifier = Modifier
-                        .weight(0.85f)
-                        .testTag("zone_tab_all"),
-                )
-                locations.forEach { loc ->
-                    ZoneSummaryCard(
-                        title = loc.name,
-                        count = loc.itemCount,
-                        lowCount = loc.lowCount,
-                        selected = uiState.selectedLocationId == loc.id,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        icon = Icons.Default.LocationOn,
-                        onClick = { onSelectLocation(loc.id) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("location_tab_${loc.id}"),
-                    )
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .bleedHorizontally(16.dp)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ZoneSummaryCard(
-                    title = "All",
-                    count = uiState.searchScopeCount,
-                    lowCount = uiState.searchLowCount,
-                    selected = uiState.selectedLocationId == null,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    icon = Icons.Default.Inventory2,
-                    onClick = { onSelectLocation(null) },
-                    modifier = Modifier
-                        .widthIn(min = 104.dp, max = 148.dp)
-                        .testTag("zone_tab_all"),
-                )
-                locations.forEach { loc ->
-                    ZoneSummaryCard(
-                        title = loc.name,
-                        count = loc.itemCount,
-                        lowCount = loc.lowCount,
-                        selected = uiState.selectedLocationId == loc.id,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        icon = Icons.Default.LocationOn,
-                        onClick = { onSelectLocation(loc.id) },
-                        modifier = Modifier
-                            .widthIn(min = 116.dp, max = 168.dp)
-                            .testTag("location_tab_${loc.id}"),
-                    )
-                }
-            }
+    @Composable
+    fun allCard(modifier: Modifier) = ZoneSummaryCard(
+        title = if (isGrocy) "All groups" else "All",
+        count = uiState.groupScopeCount,
+        lowCount = uiState.groupScopeLowCount,
+        selected = uiState.selectedCategoryId == null,
+        accentColor = MaterialTheme.colorScheme.primary,
+        icon = Icons.Default.Inventory2,
+        onClick = { onSelectCategory(null) },
+        modifier = modifier.testTag("group_tab_all"),
+    )
+    @Composable
+    fun groupCard(group: InventoryCategoryOption, modifier: Modifier) {
+        val selected = uiState.selectedCategoryId == group.id
+        ZoneSummaryCard(
+            title = group.name,
+            count = group.itemCount,
+            lowCount = group.lowCount,
+            selected = selected,
+            accentColor = MaterialTheme.colorScheme.primary,
+            icon = GroupIcons.forName(group.name),
+            onClick = { onSelectCategory(if (selected) null else group.id) },
+            modifier = modifier.testTag("filter_category_chip_${group.id}"),
+        )
+    }
+    if (groups.size <= 2) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            allCard(Modifier.weight(0.85f))
+            groups.forEach { groupCard(it, Modifier.weight(1f)) }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .bleedHorizontally(16.dp)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            allCard(Modifier.widthIn(min = 104.dp, max = 148.dp))
+            groups.forEach { groupCard(it, Modifier.widthIn(min = 116.dp, max = 168.dp)) }
         }
     }
 }

@@ -17,7 +17,7 @@ interface UnknownProductLookup {
      * Produce picked by its PLU code, the first time: a product called [name] with [plu]
      * as its barcode, in Grocy's Fresh Produce group.
      */
-    suspend fun createProduceProduct(plu: String, name: String): Result<Unit>
+    suspend fun createProduceProduct(plu: String, name: String): Result<Int>
 }
 
 /** A product Basil's lookup just created; [imageUrl] is the source's picture, if it had one. */
