@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.TransformOrigin
@@ -14,6 +15,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,17 +83,16 @@ fun BasilHeader(
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
             )
-            // An easter egg: a tap, or shaking the phone, sends a gust through the sprig,
-            // each leaf swaying on its own
+            // A tap, or a scan that worked, sets the sprig fluttering, each leaf on its own
             val wind = remember { Animatable(1f) }
             val scope = rememberCoroutineScope()
             val blow: () -> Unit = {
                 scope.launch {
                     wind.snapTo(0f)
-                    wind.animateTo(1f, tween(durationMillis = WIND_MILLIS, easing = LinearEasing))
+                    wind.animateTo(1f, tween(durationMillis = FLUTTER_MILLIS, easing = LinearEasing))
                 }
             }
-            OnPhoneShake(onShake = blow)
+            LaunchedEffect(Unit) { LeafFlutter.events.collect { blow() } }
             Box(
                 modifier = Modifier
                     .size(width = LOGO_HEIGHT * LOGO_ASPECT, height = LOGO_HEIGHT)
@@ -135,7 +137,16 @@ fun BasilHeader(
     }
 }
 
-private const val WIND_MILLIS = 3200
+private const val FLUTTER_MILLIS = 3200
+
+/** Sets the header's leaf fluttering from anywhere: a scan that worked calls [flutter]. */
+object LeafFlutter {
+    internal val events = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    fun flutter() {
+        events.tryEmit(Unit)
+    }
+}
 
 /**
  * One leaf of the logo, cut from it so it can move alone: where it joins the stem, which

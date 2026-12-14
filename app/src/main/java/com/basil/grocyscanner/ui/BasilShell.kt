@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
@@ -93,7 +94,9 @@ import com.basil.grocyscanner.ui.rememberCameraScanner
 import kotlinx.coroutines.flow.Flow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.basil.grocyscanner.ui.screens.SettingsScreen
+import com.basil.grocyscanner.ui.screens.SettingsSheet
+import com.basil.grocyscanner.ui.screens.SettingsMode
+import com.basil.grocyscanner.ui.screens.GrocyListActions
 
 /** The tabs. Saved by name, so the open tab survives turning the device. */
 enum class BasilTab(
@@ -154,6 +157,8 @@ fun BasilShell(
     LaunchedEffect(inventoryScans) { inventoryScans?.collect { searchFromScan(it) } }
     LaunchedEffect(stockScans) { stockScans?.collect { productTarget = ProductTarget.Scanned(it, fromScanScreen = true) } }
     var showTransferPicker by remember { mutableStateOf(false) }
+    // Settings: a sheet over the tab it was opened from
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var showLeftover by remember { mutableStateOf(false) }
     var confirmDiscardAudit by remember { mutableStateOf(false) }
     val audit by viewModel.audit.collectAsStateWithLifecycle()
@@ -315,14 +320,11 @@ fun BasilShell(
                         // Settings lives behind the gear at the top right of every tab
                         val settingsAction: @Composable RowScope.() -> Unit = {
                             when (selectedTab) {
-                                BasilTab.SETTINGS -> IconButton(onClick = onCloseSettings, modifier = Modifier.testTag("header_close_settings")) {
-                                    Icon(Icons.Default.Close, contentDescription = "Close settings")
-                                }
                                 BasilTab.AUDIT -> IconButton(onClick = { closeAudit() }, modifier = Modifier.testTag("header_close_audit")) {
                                     Icon(Icons.Default.Close, contentDescription = "Close the audit")
                                 }
                                 else -> {
-                                    IconButton(onClick = { onSelectTab(BasilTab.SETTINGS) }, modifier = Modifier.testTag("header_settings")) {
+                                    IconButton(onClick = { settingsOpen = true }, modifier = Modifier.testTag("header_settings")) {
                                         Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings))
                                     }
                                 }
@@ -433,15 +435,8 @@ fun BasilShell(
                                 onRefreshBackend = { viewModel.refreshBackend() },
                             ) }
 
-                            BasilTab.SETTINGS -> SettingsScreen(
-                                uiState = uiState,
-                                onRefreshBackend = { viewModel.refreshBackend() },
-                                device = deviceSettings,
-                                onToggleNotifications = viewModel::setNotificationsEnabled,
-                                onToggleExpiringAlerts = viewModel::setExpiringAlertsEnabled,
-                                onChangeExpiringSoonDays = viewModel::setExpiringSoonDays,
-                                onUnknownLookupChange = viewModel::setUnknownBarcodeLookup,
-                            )
+                            // Settings opens as a sheet; this is never the tab on screen
+                            BasilTab.SETTINGS -> Unit
 
                             BasilTab.AUDIT -> AuditScreen(
                                 state = audit,
@@ -497,6 +492,36 @@ fun BasilShell(
                 // Opening or printing changes what Grocy holds
                 viewModel.refreshBackend(silent = true)
             },
+        )
+    }
+
+    if (settingsOpen) {
+        // The meal planner's sections come with the plan, which only loads with the Plan tab
+        LaunchedEffect(Unit) { if (mealPlan.week == null) viewModel.loadMealPlan() }
+        SettingsSheet(
+            mode = when (selectedTab) {
+                BasilTab.INVENTORY, BasilTab.AUDIT -> SettingsMode.STOCK
+                BasilTab.RESTOCK -> SettingsMode.SHOP
+                BasilTab.PLAN -> SettingsMode.PLAN
+                BasilTab.SCAN, BasilTab.SETTINGS -> SettingsMode.SCAN
+            },
+            uiState = uiState,
+            device = deviceSettings,
+            onRefreshBackend = { viewModel.refreshBackend() },
+            onToggleNotifications = viewModel::setNotificationsEnabled,
+            onToggleExpiringAlerts = viewModel::setExpiringAlertsEnabled,
+            onChangeExpiringSoonDays = viewModel::setExpiringSoonDays,
+            onUnknownLookupChange = viewModel::setUnknownBarcodeLookup,
+            onStockSortChange = viewModel::setStockSort,
+            mealSections = mealPlan.week?.sections.orEmpty(),
+            grocyLists = remember(viewModel) {
+                GrocyListActions(
+                    onSave = viewModel::saveGrocyListItem,
+                    onDelete = viewModel::deleteGrocyListItem,
+                    onReorderMealSections = viewModel::reorderMealSections,
+                )
+            },
+            onDismiss = { settingsOpen = false },
         )
     }
 

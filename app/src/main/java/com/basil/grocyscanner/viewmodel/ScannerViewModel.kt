@@ -35,8 +35,11 @@ enum class AppMode { PURCHASE, CONSUME, INVENTORY, BATCH_MOVE }
 // to tune the sounds out (the same call basil-capture makes).
 enum class ScanSound { ERROR, SERVER_ERROR, PRINTED, UNDONE }
 
-/** A product a scan just created with no picture from its source: Basil offers to take one. */
-data class PhotoPrompt(val productId: Int, val productName: String)
+/**
+ * A product scanned with no picture: one the scan just created whose source had none, or
+ * one being bought that never got one. Basil offers to take one.
+ */
+data class PhotoPrompt(val productId: Int, val productName: String, val isNew: Boolean = true)
 
 class ScannerViewModel(
     private val api: GrocyScanApi,
@@ -192,6 +195,17 @@ class ScannerViewModel(
     }
 
     fun getCachedLocations() = _locations.value
+
+    /** Reads Grocy's locations again, after Settings added, renamed or deleted one. */
+    fun reloadLocations() {
+        viewModelScope.launch {
+            // A moment for Grocy's write to land before asking again
+            kotlinx.coroutines.delay(1_500)
+            runCatching { api.getLocations() }
+                .onSuccess { _locations.value = it }
+                .onFailure { Log.w("BasilDebug", "Couldn't reload locations: ${it.message}") }
+        }
+    }
 
     // Device location setting: purchases from this device go there, and consumes come
     // from there when it has enough; null is "Item defaults" (Grocy decides, as before).
@@ -444,7 +458,11 @@ class ScannerViewModel(
         }
 
         currentProduct?.let { product ->
-            if (isNewlyAdded) pictureForNewProduct(product)
+            if (isNewlyAdded) {
+                pictureForNewProduct(product)
+            } else if (_currentMode.value == AppMode.PURCHASE) {
+                pictureForPurchase(product)
+            }
             if (isNewlyAdded && geminiApiKey != null) {
                 _state.value = AppState.Loading("Analyzing product...", showGemini = true)
                 estimateNewProductDetails(product)
@@ -503,7 +521,25 @@ class ScannerViewModel(
             enrichment.enqueueProductPicture(product.id, imageUrl = sourcePicture)
             return
         }
-        if (enrichment != null) _photoPrompt.value = PhotoPrompt(product.id, product.name)
+        askForPhoto(product, isNew = true)
+    }
+
+    /**
+     * Buying [product], already in Grocy, which still has no picture: the Scan screen offers
+     * to take one, as it does for a new product.
+     */
+    private fun pictureForPurchase(product: ProductDetails) {
+        if (!product.picture_file_name.isNullOrBlank()) return
+        askForPhoto(product, isNew = false)
+    }
+
+    // Once a session per product: a photo just taken may not have reached Grocy yet,
+    // and one turned down shouldn't be asked for on every scan
+    private val photoAskedFor = mutableSetOf<Int>()
+
+    private fun askForPhoto(product: ProductDetails, isNew: Boolean) {
+        if (enrichment == null || !photoAskedFor.add(product.id)) return
+        _photoPrompt.value = PhotoPrompt(product.id, product.name, isNew)
     }
 
     /** The photo for [prompt] is saved at [photoPath]: the background queue sends it to Grocy. */

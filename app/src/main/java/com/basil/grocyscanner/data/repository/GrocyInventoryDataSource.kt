@@ -1172,6 +1172,39 @@ class GrocyInventoryDataSource(
         api.deleteMealPlanEntry(entryId)
     }
 
+    /**
+     * Adds ([id] null), changes or deletes ([fields] null) one of Grocy's own lists: a
+     * location, product group or meal plan section. Locations and groups are read again
+     * after, since the Stock list shows them.
+     */
+    suspend fun writeGrocyObject(entity: GrocyEntity, id: Int?, fields: Map<String, Any?>?): Result<Unit> {
+        val fallback = when {
+            fields == null -> "Couldn't delete it in Grocy"
+            id == null -> "Couldn't add it in Grocy"
+            else -> "Couldn't save it in Grocy"
+        }
+        return try {
+            val settings = settingsStore.getCurrentSettings()
+            val api = createConfiguredClient(settings)
+            val reply = withContext(Dispatchers.IO) {
+                when {
+                    fields == null -> api.deleteObject(entity.path, requireNotNull(id))
+                    id == null -> api.createObject(entity.path, jsonFields(fields, keepNulls = false))
+                    else -> api.updateObject(entity.path, id, jsonFields(fields, keepNulls = true))
+                }
+            }
+            ensureWriteSuccess(readWriteOutcome(reply), fallback)
+            if (entity != GrocyEntity.MEAL_PLAN_SECTIONS) {
+                syncMutex.withLock { fetchAndStoreSnapshotLocked(api, settings) }
+            }
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
     private suspend fun mealPlanWrite(fallback: String, call: suspend (GrocyApi) -> GrocyReply): Result<Unit> {
         return try {
             val settings = settingsStore.getCurrentSettings()
@@ -2179,4 +2212,11 @@ class GrocyInventoryDataSource(
     companion object {
         private const val TAG = "GrocyDataSource"
     }
+}
+
+/** Grocy's lists Settings can edit, by the name its API knows them by. */
+enum class GrocyEntity(val path: String) {
+    LOCATIONS("locations"),
+    PRODUCT_GROUPS("product_groups"),
+    MEAL_PLAN_SECTIONS("meal_plan_sections"),
 }

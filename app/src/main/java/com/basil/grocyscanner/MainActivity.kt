@@ -601,8 +601,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                 onToggleScanOnly = { enabled ->
                                     scanOnly = enabled
                                     sharedPrefs.edit { putBoolean(SCAN_ONLY, enabled) }
-                                    // Closing Settings then lands on Scan, the one screen left
-                                    if (enabled) lastBarTab = BasilTab.SCAN
+                                    // Scan is the one screen left
+                                    if (enabled) {
+                                        lastBarTab = BasilTab.SCAN
+                                        shellTab = BasilTab.SCAN
+                                    }
                                     // Stock mode is Scan only's; without it, back to Purchase
                                     if (!enabled && it.currentMode.value == AppMode.INVENTORY) it.setMode(AppMode.PURCHASE)
                                 },
@@ -628,6 +631,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     it.setDeviceLocationId(location?.id)
                                 },
                                 isDefaultHome = isDefaultHome,
+                                onGrocyListsChanged = { it.reloadLocations() },
                                 onOpenAndroidSettings = { openSystemSettings(Settings.ACTION_SETTINGS) },
                                 onChangeHomeApp = {
                                     if (!openSystemSettings(Settings.ACTION_HOME_SETTINGS)) openSystemSettings(Settings.ACTION_SETTINGS)

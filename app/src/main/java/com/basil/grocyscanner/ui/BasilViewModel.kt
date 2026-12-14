@@ -49,6 +49,7 @@ import com.basil.grocyscanner.data.SecurePrefs
 import com.basil.grocyscanner.work.EnrichmentWorker
 import com.basil.grocyscanner.domain.model.StockAuditOutcome
 import java.time.LocalDate
+import com.basil.grocyscanner.data.repository.GrocyEntity
 import java.util.Locale
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -1161,6 +1162,54 @@ class BasilViewModel(
         viewModelScope.launch { repository.updateUnknownBarcodeLookup(lookup) }
     }
 
+    fun setStockSort(sort: com.basil.grocyscanner.domain.model.StockSort) {
+        viewModelScope.launch { repository.updateStockSort(sort) }
+    }
+
+    // ---- Grocy's own lists, edited from Settings ----
+
+    /**
+     * Adds ([id] null) or changes one of Grocy's locations, product groups or meal plan
+     * sections; [name] is what the message calls it.
+     */
+    fun saveGrocyListItem(entity: GrocyEntity, id: Int?, fields: Map<String, Any?>, name: String) {
+        writeGrocyListItem(entity, id, fields, if (id == null) "Added $name" else "Saved $name")
+    }
+
+    fun deleteGrocyListItem(entity: GrocyEntity, id: Int, name: String) {
+        writeGrocyListItem(entity, id, null, "Deleted $name")
+    }
+
+    /** Puts Grocy's meal plan sections in the order of [orderedIds]. */
+    fun reorderMealSections(orderedIds: List<Int>) {
+        // Shown in the new order straight away
+        _mealPlan.update { state ->
+            val week = state.week ?: return@update state
+            val byId = week.sections.associateBy { it.id }
+            state.copy(week = week.copy(sections = orderedIds.mapNotNull(byId::get) + week.sections.filter { it.id !in orderedIds }))
+        }
+        viewModelScope.launch {
+            val failed = orderedIds.withIndex()
+                .map { (index, id) -> repository.writeGrocyObject(GrocyEntity.MEAL_PLAN_SECTIONS, id, mapOf("sort_number" to (index + 1) * 10)) }
+                .firstOrNull { it.isFailure }
+            failed?.exceptionOrNull()?.let { error ->
+                sheetState.update { it.copy(snackbarMessage = error.localizedMessage ?: "Couldn't reorder the meals") }
+            }
+            loadMealPlan()
+        }
+    }
+
+    private fun writeGrocyListItem(entity: GrocyEntity, id: Int?, fields: Map<String, Any?>?, doneMessage: String) {
+        viewModelScope.launch {
+            repository.writeGrocyObject(entity, id, fields)
+                .onSuccess { sheetState.update { it.copy(snackbarMessage = doneMessage) } }
+                .onFailure { error ->
+                    sheetState.update { it.copy(snackbarMessage = error.localizedMessage ?: "Grocy refused the change") }
+                }
+            if (entity == GrocyEntity.MEAL_PLAN_SECTIONS) loadMealPlan()
+        }
+    }
+
     // ---- Product photos ----
 
     private val pictureQueue by lazy { com.basil.grocyscanner.work.EnrichmentScheduler(appContext) }
@@ -1581,7 +1630,40 @@ class BasilViewModel(
             if (sectionId != null) put("section_id", sectionId)
         }
         val dayName = day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.getDefault()))
+        moveMealLocally(entry, day, sectionId)
         writeMeal(entry, suspend { repository.updateMealPlanEntry(entry.id, fields) }, "Moved ${entry.title} to $dayName")
+    }
+
+    // Shows a moved meal in its new place before Grocy answers (a drag lands at once)
+    private fun moveMealLocally(entry: MealPlanEntry, day: LocalDate, sectionId: Int?) {
+        _mealPlan.update { state ->
+            val week = state.week ?: return@update state
+            val from = week.days.firstOrNull { d -> d.sections.any { s -> s.entries.any { it.id == entry.id } } }
+            val oldSectionId = from?.sections?.firstOrNull { s -> s.entries.any { it.id == entry.id } }?.id
+            val newSectionId = sectionId ?: oldSectionId
+            val moved = entry.copy(day = day, sectionId = newSectionId)
+            val order = week.sections.withIndex().associate { it.value.id to it.index }
+            val days = week.days.map { d ->
+                var sections = d.sections
+                    .map { s -> s.copy(entries = s.entries.filter { it.id != entry.id }) }
+                    .filter { it.entries.isNotEmpty() }
+                if (d.date == day) {
+                    sections = if (sections.any { it.id == newSectionId }) {
+                        sections.map { s -> if (s.id == newSectionId) s.copy(entries = s.entries + moved) else s }
+                    } else {
+                        val named = week.sections.firstOrNull { it.id == newSectionId }
+                        (sections + com.basil.grocyscanner.domain.model.MealPlanSectionEntries(
+                            name = named?.name,
+                            id = newSectionId,
+                            timeInfo = named?.timeInfo,
+                            entries = listOf(moved),
+                        )).sortedBy { s -> s.id?.let(order::get) ?: Int.MAX_VALUE }
+                    }
+                }
+                d.copy(sections = sections)
+            }
+            state.copy(week = week.copy(days = days))
+        }
     }
 
     private fun writeMeal(entry: MealPlanEntry, write: suspend () -> Result<Unit>, doneMessage: String?) {

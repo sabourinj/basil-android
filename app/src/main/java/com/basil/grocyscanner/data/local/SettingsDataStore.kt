@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.basil.grocyscanner.domain.model.StockSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -34,6 +35,8 @@ data class BasilSettings(
     val expiringAlertsEnabled: Boolean = true,
     val expiringSoonDays: Int = 5,
     val unknownBarcodeLookup: UnknownBarcodeLookup = UnknownBarcodeLookup.GROCY,
+    // The Stock list's order
+    val stockSort: StockSort = StockSort.DEFAULT,
     val backendMode: DatabaseBackendMode = DatabaseBackendMode.GROCY,
     val grocyServerUrl: String = "",
     val grocyApiKey: String = "",
@@ -50,6 +53,7 @@ class SettingsDataStore(private val context: Context) {
         // The old on/off switch: read only to carry an "off" over
         val AUTO_LOOKUP_UNKNOWN = booleanPreferencesKey("auto_lookup_unknown")
         val UNKNOWN_BARCODE_LOOKUP = stringPreferencesKey("unknown_barcode_lookup")
+        val STOCK_SORT = stringPreferencesKey("stock_sort")
         val BACKEND_MODE = stringPreferencesKey("database_backend_mode")
         val GROCY_SERVER_URL = stringPreferencesKey("grocy_server_url")
         val GROCY_API_KEY = stringPreferencesKey("grocy_api_key")
@@ -66,6 +70,7 @@ class SettingsDataStore(private val context: Context) {
             unknownBarcodeLookup = prefs[Keys.UNKNOWN_BARCODE_LOOKUP]
                 ?.let { saved -> UnknownBarcodeLookup.entries.firstOrNull { it.name == saved } }
                 ?: if (prefs[Keys.AUTO_LOOKUP_UNKNOWN] == false) UnknownBarcodeLookup.OFF else UnknownBarcodeLookup.GROCY,
+            stockSort = StockSort.fromName(prefs[Keys.STOCK_SORT]),
             backendMode = DatabaseBackendMode.GROCY,
             grocyServerUrl = serverUrl,
             grocyApiKey = apiKey,
@@ -88,6 +93,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setUnknownBarcodeLookup(lookup: UnknownBarcodeLookup) {
         context.basilSettingsStore.edit { it[Keys.UNKNOWN_BARCODE_LOOKUP] = lookup.name }
+    }
+
+    suspend fun setStockSort(sort: StockSort) {
+        context.basilSettingsStore.edit { it[Keys.STOCK_SORT] = sort.name }
     }
 
     suspend fun setBackendMode(mode: DatabaseBackendMode) {

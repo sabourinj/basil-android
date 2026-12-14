@@ -240,6 +240,9 @@ class InventoryRepository(
 
     suspend fun deleteMealPlanEntry(entryId: Int) = grocyDataSource.deleteMealPlanEntry(entryId)
 
+    suspend fun writeGrocyObject(entity: GrocyEntity, id: Int?, fields: Map<String, Any?>?) =
+        grocyDataSource.writeGrocyObject(entity, id, fields)
+
     fun productDueRules(productId: Int) = grocyDataSource.productDueRules(productId)
 
     fun productDefaultLocationId(productId: Int) = grocyDataSource.productDefaultLocationId(productId)
@@ -277,6 +280,10 @@ class InventoryRepository(
 
     suspend fun updateUnknownBarcodeLookup(lookup: UnknownBarcodeLookup) {
         settingsStore.setUnknownBarcodeLookup(lookup)
+    }
+
+    suspend fun updateStockSort(sort: com.basil.grocyscanner.domain.model.StockSort) {
+        settingsStore.setStockSort(sort)
     }
 
     // The Scan screen's side of the setting: which lookup to use, and Basil's own

@@ -88,7 +88,11 @@ fun ProductPhotoPrompt(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "${prompt.productName} is new, and no source had a picture of it. Take one or choose one, and Basil adds it in Grocy.",
+                text = if (prompt.isNew) {
+                    "${prompt.productName} is new, and no source had a picture of it. Take one or choose one, and Basil adds it in Grocy."
+                } else {
+                    "${prompt.productName} has no picture in Grocy yet. Take one or choose one, and Basil adds it."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -144,6 +148,9 @@ fun rememberProductPhotoCapture(
     productId: Int,
     productName: String,
     onPhotoTaken: (String) -> Unit,
+    // Says the photo is on its way; off where the new picture already shows (the Edit sheet),
+    // since the message would land over that sheet's buttons
+    announce: Boolean = true,
 ): () -> Unit {
     val context = LocalContext.current
     val showMessage = rememberBasilMessage()
@@ -159,7 +166,7 @@ fun rememberProductPhotoCapture(
         val file = File(path)
         if (saved && file.length() > 0) {
             currentOnTaken(path)
-            showMessage("Adding the photo to $currentName", false)
+            if (announce) showMessage("Adding the photo to $currentName", false)
         } else {
             file.delete()
         }
@@ -192,6 +199,9 @@ fun rememberProductPhotoPick(
     productId: Int,
     productName: String,
     onPhotoTaken: (String) -> Unit,
+    // Says the photo is on its way; off where the new picture already shows (the Edit sheet),
+    // since the message would land over that sheet's buttons
+    announce: Boolean = true,
 ): () -> Unit {
     val context = LocalContext.current
     val showMessage = rememberBasilMessage()
@@ -217,7 +227,7 @@ fun rememberProductPhotoPick(
             }
             if (path != null) {
                 currentOnTaken(path)
-                showMessage("Adding the photo to $currentName", false)
+                if (announce) showMessage("Adding the photo to $currentName", false)
             } else {
                 showMessage("Couldn't read that picture", true)
             }
