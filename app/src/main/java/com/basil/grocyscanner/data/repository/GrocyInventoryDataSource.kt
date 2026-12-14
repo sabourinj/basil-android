@@ -405,6 +405,58 @@ class GrocyInventoryDataSource(
         return if (saved.isSuccess) BasilLookupProduct(imageUrl = draft.imageUrl) else null
     }
 
+    /**
+     * Produce picked on the Scan screen, the first time it's used: [plu] (the sticker's
+     * code, 9 in front for organic) becomes the barcode of a product called [name]. A
+     * product by that name already in Grocy just gets the code; otherwise one is made in
+     * the Fresh Produce group, which is made too if Grocy has none.
+     */
+    suspend fun createProduceProduct(plu: String, name: String): Result<Unit> {
+        return try {
+            val settings = settingsStore.getCurrentSettings()
+            val api = createConfiguredClient(settings)
+            val sameName = withContext(Dispatchers.IO) { api.getProducts() }
+                .firstOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) }
+            if (sameName != null) {
+                withContext(Dispatchers.IO) {
+                    api.createProductBarcode(GrocyCreateBarcodeRequest(productId = sameName.id, barcode = plu, amount = 1.0))
+                }
+                syncMutex.withLock { fetchAndStoreSnapshotLocked(api, settings) }
+                return Result.success(Unit)
+            }
+            val groupId = withContext(Dispatchers.IO) { produceGroupId(api) }
+            saveItem(
+                barcode = plu,
+                name = name,
+                category = ItemCategory.PRODUCE,
+                quantity = 0,
+                unit = "",
+                // No minimum: produce only warns about low stock once someone sets one
+                lowStockThreshold = 0,
+                notes = "PLU $plu",
+                productGroupId = groupId?.toString(),
+            ).map { }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    // Grocy's Fresh Produce group (or one just called Produce); made if there's neither
+    private suspend fun produceGroupId(api: GrocyApi): Int? {
+        fun find(groups: List<com.basil.grocyscanner.data.remote.GrocyProductGroupDto>) =
+            groups.firstOrNull { it.name.trim().equals(PRODUCE_GROUP, ignoreCase = true) }
+                ?: groups.firstOrNull { it.name.trim().equals("Produce", ignoreCase = true) }
+        find(api.getProductGroups())?.let { return it.id }
+        val made = readWriteOutcome(api.createObject("product_groups", jsonFields(mapOf("name" to PRODUCE_GROUP), keepNulls = false)), captureBody = true)
+        if (!made.isSuccessful) return null
+        return made.responseBodyText
+            ?.let { runCatching { GrocyJson.decodeFromString<GrocyCreatedObjectResponse>(it) }.getOrNull() }
+            ?.createdObjectId
+            ?: find(api.getProductGroups())?.id
+    }
+
     suspend fun saveItem(
         id: String = "",
         barcode: String?,
@@ -2211,6 +2263,7 @@ class GrocyInventoryDataSource(
 
     companion object {
         private const val TAG = "GrocyDataSource"
+        private const val PRODUCE_GROUP = "Fresh Produce"
     }
 }
 

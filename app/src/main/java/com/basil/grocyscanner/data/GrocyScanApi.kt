@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.data
 
 import com.basil.grocyscanner.data.remote.GrocyApi
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import com.basil.grocyscanner.data.remote.GrocyClientFactory
@@ -35,6 +36,19 @@ class GrocyScanApi(private val api: GrocyApi) {
     constructor(serverUrl: String, apiKey: String) : this(GrocyClientFactory.create(serverUrl, apiKey))
 
     // --- products ---
+
+    /**
+     * Every barcode Grocy knows, with how much of its product is in stock (0 for none).
+     * A parent counts what its children hold.
+     */
+    suspend fun barcodeAmounts(): Map<String, Double> = kotlinx.coroutines.coroutineScope {
+        val stock = async { api.getCurrentStock() }
+        val barcodes = async { api.getProductBarcodes() }
+        val amounts = stock.await()
+            .associate { it.productId to ((it.amountAggregated ?: it.amount) ?: 0.0) }
+            .filterValues { it > 0.0 }
+        barcodes.await().associate { row -> row.barcode.trim() to (amounts[row.productId] ?: 0.0) }
+    }
 
     suspend fun getProductByBarcode(barcode: String): ProductResponse =
         api.getProductByBarcode(barcode).orThrow().decode<GrocyStockProductDetailsDto>().toScanModel()

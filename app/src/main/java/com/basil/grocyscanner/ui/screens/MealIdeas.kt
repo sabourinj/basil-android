@@ -39,7 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.outlined.SoupKitchen
+import androidx.compose.material.icons.outlined.TakeoutDining
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.ExpandLess
@@ -151,7 +151,7 @@ fun LeftoversCard(
     ) {
         Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Outlined.SoupKitchen, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                 Text("Leftovers to eat", style = MaterialTheme.typography.titleMedium)
             }
             leftovers.forEach { item ->

@@ -22,7 +22,7 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.MoveDown
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.outlined.Style
-import androidx.compose.material.icons.outlined.SoupKitchen
+import androidx.compose.material.icons.outlined.TakeoutDining
 import com.basil.grocyscanner.ui.components.LeftoverSheet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -338,7 +338,7 @@ fun BasilShell(
                         }
                         val leftoverAction: @Composable RowScope.() -> Unit = {
                             IconButton(onClick = { showLeftover = true }, modifier = Modifier.testTag("header_leftover")) {
-                                Icon(Icons.Outlined.SoupKitchen, contentDescription = "Add leftovers")
+                                Icon(Icons.Outlined.TakeoutDining, contentDescription = "Add leftovers")
                             }
                         }
                         val auditAction: @Composable RowScope.() -> Unit = {

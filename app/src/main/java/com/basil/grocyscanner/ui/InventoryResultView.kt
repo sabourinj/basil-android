@@ -31,7 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.TakeoutDining
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material.icons.filled.QrCode
@@ -160,7 +160,7 @@ fun ColumnScope.InventoryResultContent(
     val openButton: @Composable () -> Unit = {
         ActionPill(
             label = "Open",
-            icon = Icons.Filled.TakeoutDining,
+            icon = Icons.Filled.Unarchive,
             onClick = {
                 // Only ask when the sealed batches have different due dates
                 if (openChoices.size > 1) showOpenPicker = true

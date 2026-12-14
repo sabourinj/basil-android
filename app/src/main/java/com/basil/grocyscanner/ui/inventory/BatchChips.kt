@@ -27,7 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.basil.grocyscanner.data.GrocyLocation
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.TakeoutDining
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -202,7 +202,7 @@ private fun BatchChipCard(chip: BatchChip, today: LocalDate, location: String?, 
             Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (chip.isOpen) {
-                    Icon(Icons.Filled.TakeoutDining, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White.copy(alpha = 0.8f))
+                    Icon(Icons.Filled.Unarchive, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White.copy(alpha = 0.8f))
                     Spacer(modifier = Modifier.size(4.dp))
                 }
                 Text(chip.amountLabel, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))

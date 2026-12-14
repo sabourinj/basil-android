@@ -292,4 +292,7 @@ class InventoryRepository(
 
     override suspend fun createProductFromBasilLookup(barcode: String): BasilLookupProduct? =
         grocyDataSource.createProductFromBasilLookup(barcode)
+
+    override suspend fun createProduceProduct(plu: String, name: String): Result<Unit> =
+        grocyDataSource.createProduceProduct(plu, name)
 }
