@@ -130,6 +130,7 @@ import com.basil.grocyscanner.data.GeminiModelOption
 import com.basil.grocyscanner.data.GrocyLocation
 import com.basil.grocyscanner.ui.DeviceLocationPicker
 import com.basil.grocyscanner.ui.GeminiModelPicker
+import com.basil.grocyscanner.ui.AttributionsDialog
 import com.basil.grocyscanner.ui.OpenSourceLicensesDialog
 import com.basil.grocyscanner.ui.modelLabel
 
@@ -256,6 +257,7 @@ fun SettingsSheet(
     var showDeviceLocationPicker by remember { mutableStateOf(false) }
     var showScreenTimeoutPicker by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
+    var showAttributions by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     var confirmForgetGemini by remember { mutableStateOf(false) }
     // A location, product group or meal being added or changed, and one about to be deleted
@@ -572,6 +574,15 @@ fun SettingsSheet(
                     onClick = null,
                 )
             },
+            SettingRow("Attributions PLU codes sounds fonts") {
+                NavRow(
+                    icon = null,
+                    title = "Attributions",
+                    subtitle = "PLU codes, sounds and fonts",
+                    onClick = { showAttributions = true },
+                    testTag = "settings_attributions",
+                )
+            },
             SettingRow("Open source licenses") {
                 NavRow(
                     icon = null,
@@ -770,6 +781,9 @@ fun SettingsSheet(
             },
             onDismiss = { showDeviceLocationPicker = false },
         )
+    }
+    if (showAttributions) {
+        AttributionsDialog(onDismiss = { showAttributions = false })
     }
     if (showLicenses) {
         OpenSourceLicensesDialog(onDismiss = { showLicenses = false })
