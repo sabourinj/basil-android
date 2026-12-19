@@ -1,0 +1,34 @@
+package com.basil.grocyscanner
+
+import com.basil.grocyscanner.ui.ATTRIBUTIONS
+import java.io.File
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AttributionsTest {
+    @Test
+    fun everyAttributionLinksToItsSource() {
+        assertTrue(ATTRIBUTIONS.isNotEmpty())
+        ATTRIBUTIONS.forEach { a ->
+            assertTrue("${a.what} needs an https link", a.url.startsWith("https://"))
+            assertTrue("${a.what} needs a source and licence", a.who.isNotBlank() && a.license.isNotBlank())
+        }
+    }
+
+    @Test
+    fun theBundledDataSoundsAndFontsAreCredited() {
+        // Unit tests run from the app module, where src/main is
+        val main = File("src/main")
+        val credited = ATTRIBUTIONS.map { it.what }
+        if (File(main, "assets/plu_codes.tsv").exists()) assertTrue("PLU codes" in credited)
+        if (File(main, "res/raw").listFiles()?.any { it.name.startsWith("scan_") } == true) assertTrue("Scan sounds" in credited)
+        File(main, "res/font").listFiles()?.forEach { font ->
+            val name = when (font.nameWithoutExtension) {
+                "plus_jakarta_sans" -> "Plus Jakarta Sans"
+                "jetbrains_mono" -> "JetBrains Mono"
+                else -> font.nameWithoutExtension
+            }
+            assertTrue("The font ${font.name} isn't credited", name in credited)
+        }
+    }
+}

@@ -1,0 +1,80 @@
+package com.basil.grocyscanner.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+
+/**
+ * Work Basil bundles that isn't a code library: data, sounds and fonts. Libraries are credited
+ * apart, in Open source licenses, which the AboutLibraries plugin builds from the dependencies.
+ * Basil Web keeps the same list (settings.js, ATTRIBUTIONS).
+ */
+data class Attribution(val what: String, val who: String, val license: String, val url: String)
+
+val ATTRIBUTIONS = listOf(
+    // assets/plu_codes.tsv
+    Attribution("PLU codes", "International Federation for Produce Standards", "IFPS", "https://www.ifpsglobal.com/"),
+    // res/raw/scan_*.ogg
+    Attribution("Scan sounds", "Kenney, Interface Sounds", "CC0", "https://kenney.nl/assets/interface-sounds"),
+    // res/font; the licence text is in assets/licenses
+    Attribution("Plus Jakarta Sans", "Tokotype", "SIL Open Font License", "https://github.com/tokotype/PlusJakartaSans"),
+    Attribution("JetBrains Mono", "JetBrains", "SIL Open Font License", "https://github.com/JetBrains/JetBrainsMono"),
+)
+
+/** Settings › About › Attributions: each one opens its source. */
+@Composable
+fun AttributionsDialog(onDismiss: () -> Unit) {
+    val uri = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Attributions") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ATTRIBUTIONS.forEach { a ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { runCatching { uri.openUri(a.url) } }
+                            .padding(vertical = 10.dp)
+                            .testTag("attribution_${a.what}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(a.what, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${a.who} · ${a.license}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = "Open",
+                            modifier = Modifier.padding(start = 12.dp).size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}
