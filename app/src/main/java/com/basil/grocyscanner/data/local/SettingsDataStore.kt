@@ -30,6 +30,9 @@ enum class UnknownBarcodeLookup(val label: String) {
     BASIL("Basil"),
 }
 
+/** The most days "due soon" can reach; Grocy itself sets no limit. */
+const val MAX_DUE_SOON_DAYS = 90
+
 data class BasilSettings(
     val notificationsEnabled: Boolean = true,
     val expiringAlertsEnabled: Boolean = true,
@@ -66,7 +69,7 @@ class SettingsDataStore(private val context: Context) {
         BasilSettings(
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             expiringAlertsEnabled = prefs[Keys.EXPIRING_ALERTS_ENABLED] ?: true,
-            expiringSoonDays = (prefs[Keys.EXPIRING_SOON_DAYS] ?: 5).coerceIn(1, 30),
+            expiringSoonDays = (prefs[Keys.EXPIRING_SOON_DAYS] ?: 5).coerceIn(1, MAX_DUE_SOON_DAYS),
             unknownBarcodeLookup = prefs[Keys.UNKNOWN_BARCODE_LOOKUP]
                 ?.let { saved -> UnknownBarcodeLookup.entries.firstOrNull { it.name == saved } }
                 ?: if (prefs[Keys.AUTO_LOOKUP_UNKNOWN] == false) UnknownBarcodeLookup.OFF else UnknownBarcodeLookup.GROCY,
@@ -88,7 +91,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setExpiringSoonDays(days: Int) {
-        context.basilSettingsStore.edit { it[Keys.EXPIRING_SOON_DAYS] = days.coerceIn(1, 30) }
+        context.basilSettingsStore.edit { it[Keys.EXPIRING_SOON_DAYS] = days.coerceIn(1, MAX_DUE_SOON_DAYS) }
     }
 
     suspend fun setUnknownBarcodeLookup(lookup: UnknownBarcodeLookup) {

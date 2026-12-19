@@ -2,6 +2,12 @@ package com.basil.grocyscanner.ui.screens
 
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AcUnit
@@ -36,6 +42,7 @@ import com.basil.grocyscanner.ui.components.ChoiceChips
 import com.basil.grocyscanner.ui.components.ChoiceChip
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -187,14 +194,33 @@ class DeviceSettings(
 /** Which tab Settings was opened from: its settings come first, the rest wait behind Show all. */
 enum class SettingsMode { SCAN, STOCK, SHOP, PLAN }
 
-private enum class SettingsSection { SCANNING, STOCK, NOTIFICATIONS, MEAL_PLANNER, INTELLIGENCE, DEVICE, GROCY, ABOUT }
+private enum class SettingsSection { SCANNING, STOCK, SHOP, NOTIFICATIONS, MEAL_PLANNER, INTELLIGENCE, DEVICE, GROCY, ABOUT }
 
 private fun SettingsMode.sections(): List<SettingsSection> = when (this) {
     SettingsMode.SCAN -> listOf(SettingsSection.SCANNING)
     SettingsMode.STOCK -> listOf(SettingsSection.STOCK)
-    SettingsMode.SHOP -> listOf(SettingsSection.NOTIFICATIONS)
+    SettingsMode.SHOP -> listOf(SettingsSection.SHOP, SettingsSection.NOTIFICATIONS)
     SettingsMode.PLAN -> listOf(SettingsSection.MEAL_PLANNER)
 }
+
+/** One row of a settings card, and the words a search finds it by besides its card's heading. */
+private class SettingRow(val words: String, val content: @Composable () -> Unit)
+
+/** A heading and the card of rows under it. */
+private class SettingBlock(
+    val section: SettingsSection,
+    val key: String,
+    val label: String,
+    val rows: List<SettingRow>,
+)
+
+/** Every word of [query] is somewhere in the card's heading or the row's words, ignoring case. */
+private fun settingMatches(query: String, label: String, words: String): Boolean {
+    val text = "$label $words".lowercase()
+    return query.lowercase().split(' ').filter { it.isNotBlank() }.all { it in text }
+}
+
+private fun daysLabel(days: Int): String = if (days == 1) "1 day" else "$days days"
 
 /** Adds, changes and deletes Grocy's locations, product groups and meal plan sections. */
 class GrocyListActions(
@@ -208,7 +234,7 @@ class GrocyListActions(
  * It opens on the settings for [mode], the tab it was opened from, with every other
  * setting one tap away.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SettingsSheet(
     mode: SettingsMode,
@@ -235,10 +261,9 @@ fun SettingsSheet(
     var editing by remember { mutableStateOf<ListEdit?>(null) }
     var deleting by remember { mutableStateOf<ListEdit?>(null) }
     var showAll by rememberSaveable { mutableStateOf(false) }
-    val sections = remember(mode, showAll) {
-        val own = mode.sections()
-        if (showAll) own + SettingsSection.entries.filter { it !in own } else own
-    }
+    var showDueSoonPicker by remember { mutableStateOf(false) }
+    // Searches every section, not just the tab's own
+    var query by rememberSaveable { mutableStateOf("") }
     // Turning Sounds or Vibration on gives a sample of it, so you know it works
     val context = LocalContext.current
     val sounds = remember { ScanSounds(context.applicationContext) }
@@ -255,6 +280,320 @@ fun SettingsSheet(
         .filter { it.id != UNGROUPED_CATEGORY_ID }
         .mapNotNull { group -> group.id.toIntOrNull()?.let { ListEdit(GrocyEntity.PRODUCT_GROUPS, it, group.name) } }
     val meals = mealSections.map { ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, it.id, it.name, timeInfo = it.timeInfo.orEmpty()) }
+    val dueSoonDays = uiState.settings.expiringSoonDays
+
+    // Every setting, as headed cards of rows, each with the words a search finds it by
+    val blocks = buildList {
+        // Scanning: how barcodes come in, and what a scan does with them
+        add(SettingBlock(SettingsSection.SCANNING, "scanning", "Scanning", buildList {
+            device.useCamera?.let { useCamera ->
+                add(SettingRow("scanner camera hardware keyboard") { ScannerChoiceRow(useCamera, device.onUseCameraChange) })
+            }
+            add(SettingRow("Scan only PDA tab bar") {
+                SwitchRow(
+                    icon = Icons.Default.Apps,
+                    title = "Scan only",
+                    subtitle = "For a dedicated PDA: just the Scan screen, with no tab bar.",
+                    checked = device.isScanOnly,
+                    onCheckedChange = device.onToggleScanOnly,
+                    testTag = "settings_scan_only_switch",
+                )
+            })
+            add(SettingRow("Produce without barcodes fruit vegetables sticker PLU") {
+                SwitchRow(
+                    icon = null,
+                    // The same pepper as the button on Scan
+                    leading = { ProduceIcon(size = 24.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    title = "Produce without barcodes",
+                    subtitle = "A button on Scan: pick fruit and vegetables by name or the code on their sticker.",
+                    checked = device.isProduceEnabled,
+                    onCheckedChange = device.onToggleProduce,
+                    testTag = "settings_produce_switch",
+                )
+            })
+            add(SettingRow("Device location purchases consumes") {
+                val deviceLocation = device.deviceLocationId?.let { id -> device.locations.find { it.id == id } }
+                val locationMissing = device.deviceLocationId != null && deviceLocation == null && device.locations.isNotEmpty()
+                ValueRow(
+                    icon = Icons.Default.Place,
+                    title = "Device location",
+                    subtitle = if (locationMissing) {
+                        "No longer in Grocy; using item defaults"
+                    } else {
+                        "Purchases go here, and consumes take from here first. Best for fixed location devices."
+                    },
+                    subtitleColor = if (locationMissing) MaterialTheme.colorScheme.error else null,
+                    value = when {
+                        device.deviceLocationId == null -> "Item defaults"
+                        deviceLocation != null -> deviceLocation.name
+                        else -> device.deviceLocationName ?: "Item defaults"
+                    },
+                    valueColor = if (locationMissing) MaterialTheme.colorScheme.error else null,
+                    onClick = { showDeviceLocationPicker = true },
+                )
+            })
+            add(SettingRow("Unknown barcodes lookup Open Food Facts UPCitemdb") {
+                UnknownLookupRow(uiState.settings.unknownBarcodeLookup, onUnknownLookupChange)
+            })
+            add(SettingRow("Scan result stays on screen seconds forever timer") {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    val forever = device.resetDurationSeconds == RESULT_FOREVER
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        RowIcon(Icons.Default.Timer)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Scan result stays on screen", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (forever) "Until you tap X or scan something else" else "You can always scan before result clears.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            if (forever) "Forever" else "${device.resetDurationSeconds}s",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    // 2 to 10 seconds, then Forever at the far end
+                    Slider(
+                        value = if (forever) FOREVER_STOP else device.resetDurationSeconds.toFloat(),
+                        onValueChange = {
+                            val seconds = it.roundToInt()
+                            device.onResetDurationChange(if (seconds >= FOREVER_STOP.toInt()) RESULT_FOREVER else seconds)
+                        },
+                        valueRange = 2f..FOREVER_STOP,
+                        steps = 8,
+                        modifier = Modifier.padding(start = 38.dp),
+                    )
+                }
+            })
+            add(SettingRow("Sounds beep audio") {
+                SwitchRow(
+                    icon = Icons.AutoMirrored.Filled.VolumeUp,
+                    title = "Sounds",
+                    checked = device.isSoundEnabled,
+                    onCheckedChange = { on ->
+                        device.onToggleSound(on)
+                        if (on) sounds.play(ScanSound.PRINTED)
+                    },
+                )
+            })
+            add(SettingRow("Vibration haptic") {
+                SwitchRow(
+                    icon = Icons.Default.Vibration,
+                    title = "Vibration",
+                    checked = device.isVibrationEnabled,
+                    onCheckedChange = { on ->
+                        device.onToggleVibration(on)
+                        if (on) vibrator?.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE))
+                    },
+                )
+            })
+            device.isVolumeScanEnabled?.let { enabled ->
+                add(SettingRow("Volume buttons scan camera") {
+                    SwitchRow(
+                        icon = Icons.Default.VolumeDown,
+                        title = "Volume buttons scan",
+                        subtitle = "Press a volume button to start the camera",
+                        checked = enabled,
+                        onCheckedChange = device.onToggleVolumeScan,
+                    )
+                })
+            }
+        }))
+
+        add(SettingBlock(SettingsSection.STOCK, "stock", "Stock", listOf(
+            SettingRow("Sort order needs attention due date name") {
+                StockSortRow(uiState.settings.stockSort, onStockSortChange)
+            },
+        )))
+        add(SettingBlock(SettingsSection.STOCK, "locations", "Locations in Grocy", grocyListRows(
+            entries = locations,
+            icon = { if (it.isFreezer) Icons.Default.AcUnit else Icons.Default.Place },
+            subtitle = { if (it.isFreezer) "Freezer" else null },
+            addLabel = "Add location",
+            onEdit = { editing = it },
+            onAdd = { editing = ListEdit(GrocyEntity.LOCATIONS, null, "") },
+            testTagPrefix = "settings_location",
+        )))
+        add(SettingBlock(SettingsSection.STOCK, "groups", "Product groups in Grocy", grocyListRows(
+            entries = groups,
+            icon = { Icons.Default.Category },
+            subtitle = { null },
+            addLabel = "Add product group",
+            onEdit = { editing = it },
+            onAdd = { editing = ListEdit(GrocyEntity.PRODUCT_GROUPS, null, "") },
+            testTagPrefix = "settings_group",
+        )))
+
+        add(SettingBlock(SettingsSection.SHOP, "shop", "Shop", listOf(
+            SettingRow("Due soon expiring days") {
+                ValueRow(
+                    icon = Icons.Default.Timer,
+                    title = "Due soon",
+                    subtitle = "What Shop, Stock and meal ideas count as due soon. Shared with Grocy.",
+                    value = daysLabel(dueSoonDays),
+                    onClick = { showDueSoonPicker = true },
+                )
+            },
+        )))
+
+        // Notifications: what Basil tells you about on its own
+        add(SettingBlock(SettingsSection.NOTIFICATIONS, "notifications", "Notifications", listOf(
+            SettingRow("Low stock minimum digest alerts") {
+                SwitchRow(
+                    icon = Icons.Default.NotificationsActive,
+                    title = "Low stock",
+                    subtitle = "When a product drops below its minimum stock, plus a 12-hour digest",
+                    checked = uiState.settings.notificationsEnabled,
+                    onCheckedChange = onToggleNotifications,
+                    testTag = "settings_notifications_switch",
+                )
+            },
+            SettingRow("Expiring soon due expired alerts photos") {
+                SwitchRow(
+                    icon = Icons.Default.Event,
+                    title = "Expiring soon",
+                    subtitle = "With product photos, for items that are expired or due within ${daysLabel(dueSoonDays)} (Due soon, under Shop)",
+                    checked = uiState.settings.expiringAlertsEnabled,
+                    onCheckedChange = onToggleExpiringAlerts,
+                    testTag = "settings_expiring_alerts_switch",
+                )
+            },
+        )))
+
+        add(SettingBlock(SettingsSection.MEAL_PLANNER, "meals", "Meal planner sections in Grocy", grocyListRows(
+            entries = meals,
+            icon = { Icons.Default.Restaurant },
+            subtitle = { it.timeInfo.ifBlank { null } },
+            addLabel = "Add meal",
+            onEdit = { editing = it },
+            onAdd = { editing = ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, null, "") },
+            onMove = { entry, by ->
+                val ids = meals.mapNotNull { it.id }.toMutableList()
+                val from = ids.indexOf(entry.id)
+                val to = from + by
+                if (from >= 0 && to in ids.indices) {
+                    ids.add(to, ids.removeAt(from))
+                    grocyLists.onReorderMealSections(ids)
+                }
+            },
+            testTagPrefix = "settings_meal",
+        )))
+
+        // Intelligence: what Basil asks Gemini
+        add(SettingBlock(SettingsSection.INTELLIGENCE, "intelligence", "Intelligence", buildList {
+            add(SettingRow("Gemini AI products expiry dates prices") {
+                SwitchRow(
+                    icon = Icons.Default.Psychology,
+                    title = "Gemini AI",
+                    subtitle = if (device.serverGemini && !device.hasGeminiKey) {
+                        "Names products, reads expiry dates and estimates prices, with Basil Server's key"
+                    } else {
+                        "Names products, reads expiry dates and estimates prices"
+                    },
+                    checked = device.isAiEnabled,
+                    onCheckedChange = device.onToggleAi,
+                )
+            })
+            if (device.isAiEnabled) {
+                add(SettingRow("Gemini model AI") {
+                    ValueRow(
+                        icon = Icons.Default.AutoAwesome,
+                        title = "Gemini model",
+                        value = modelLabel(device.geminiModel),
+                        onClick = { showModelPicker = true },
+                    )
+                })
+            }
+            if (device.hasGeminiKey) {
+                add(SettingRow("Remove Gemini key API AI forget") {
+                    NavRow(
+                        icon = Icons.Default.LinkOff,
+                        title = "Remove Gemini key",
+                        subtitle = if (device.serverGemini) "Use Basil Server's key instead" else "Forget the API key saved on this device",
+                        onClick = { confirmForgetGemini = true },
+                        showChevron = false,
+                        testTag = "settings_forget_gemini",
+                    )
+                })
+            }
+        }))
+
+        // This device: its screen, and the way out to Android
+        add(SettingBlock(SettingsSection.DEVICE, "device", "This device", buildList {
+            add(SettingRow("Screen orientation rotation portrait landscape") {
+                OrientationRow(device.screenOrientation, device.onScreenOrientationChange)
+            })
+            add(SettingRow("Screen timeout stays on") {
+                ValueRow(
+                    icon = Icons.Default.LightMode,
+                    title = "Screen timeout",
+                    subtitle = "How long the screen stays on without use while Basil is open",
+                    value = device.screenTimeout.label,
+                    onClick = { showScreenTimeoutPicker = true },
+                )
+            })
+            add(SettingRow("Android settings system") {
+                NavRow(
+                    icon = Icons.Default.Settings,
+                    title = "Android settings",
+                    onClick = device.onOpenAndroidSettings,
+                )
+            })
+            if (device.isDefaultHome) {
+                add(SettingRow("Change Home app kiosk launcher") {
+                    NavRow(
+                        icon = Icons.Default.Home,
+                        title = "Change Home app",
+                        subtitle = "Basil is this device's Home app, so it opens on startup and when Home is pressed",
+                        onClick = device.onChangeHomeApp,
+                    )
+                })
+            }
+        }))
+
+        // Grocy: where everything is stored
+        add(SettingBlock(SettingsSection.GROCY, "grocy", "Grocy", listOf(
+            SettingRow("Grocy Basil Server server API key user sync now disconnect ${uiState.settings.grocyServerUrl} ${device.apiKeyUser.orEmpty()}") {
+                GrocyServerRow(uiState, device, onRefreshBackend, onDisconnect = { confirmDisconnect = true })
+            },
+        )))
+
+        add(SettingBlock(SettingsSection.ABOUT, "about", "About", listOf(
+            SettingRow("Basil version ${BuildConfig.VERSION_NAME}") {
+                ValueRow(
+                    icon = Icons.Default.Info,
+                    title = "Basil",
+                    subtitle = "Developed with ❤️ in Massachusetts\nby Justin Sabourin",
+                    value = "v${BuildConfig.VERSION_NAME}",
+                    onClick = null,
+                )
+            },
+            SettingRow("Open source licenses") {
+                NavRow(
+                    icon = null,
+                    title = "Open source licenses",
+                    onClick = { showLicenses = true },
+                )
+            },
+        )))
+    }
+
+    val own = mode.sections()
+    val order = own + SettingsSection.entries.filter { it !in own }
+    val searching = query.isNotBlank()
+    val shown = order
+        .filter { searching || showAll || it in own }
+        .flatMap { section -> blocks.filter { it.section == section } }
+        .mapNotNull { block ->
+            val rows = if (searching) block.rows.filter { settingMatches(query, block.label, it.words) } else block.rows
+            rows.takeIf { it.isNotEmpty() }?.let { block to it }
+        }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -271,395 +610,35 @@ fun SettingsSheet(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            sections.forEach { section ->
-                when (section) {
-                    SettingsSection.SCANNING -> {
-                    // Scanning: how barcodes come in, and what a scan does with them
-                    item { SectionLabel("Scanning") }
-                    item {
-                        SettingsCard {
-                            device.useCamera?.let { useCamera ->
-                                ScannerChoiceRow(useCamera, device.onUseCameraChange)
-                                RowDivider()
-                            }
-                            SwitchRow(
-                                icon = Icons.Default.Apps,
-                                title = "Scan only",
-                                subtitle = "For a dedicated PDA: just the Scan screen, with no tab bar.",
-                                checked = device.isScanOnly,
-                                onCheckedChange = device.onToggleScanOnly,
-                                testTag = "settings_scan_only_switch",
-                            )
-                            RowDivider()
-                            SwitchRow(
-                                icon = null,
-                                // The same pepper as the button on Scan
-                                leading = { ProduceIcon(size = 24.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                title = "Produce without barcodes",
-                                subtitle = "A button on Scan: pick fruit and vegetables by name or the code on their sticker.",
-                                checked = device.isProduceEnabled,
-                                onCheckedChange = device.onToggleProduce,
-                                testTag = "settings_produce_switch",
-                            )
-                            RowDivider()
-                            val deviceLocation = device.deviceLocationId?.let { id -> device.locations.find { it.id == id } }
-                            val locationMissing = device.deviceLocationId != null && deviceLocation == null && device.locations.isNotEmpty()
-                            ValueRow(
-                                icon = Icons.Default.Place,
-                                title = "Device location",
-                                subtitle = if (locationMissing) {
-                                    "No longer in Grocy; using item defaults"
-                                } else {
-                                    "Purchases go here, and consumes take from here first. Best for fixed location devices."
-                                },
-                                subtitleColor = if (locationMissing) MaterialTheme.colorScheme.error else null,
-                                value = when {
-                                    device.deviceLocationId == null -> "Item defaults"
-                                    deviceLocation != null -> deviceLocation.name
-                                    else -> device.deviceLocationName ?: "Item defaults"
-                                },
-                                valueColor = if (locationMissing) MaterialTheme.colorScheme.error else null,
-                                onClick = { showDeviceLocationPicker = true },
-                            )
-                            RowDivider()
-                            UnknownLookupRow(uiState.settings.unknownBarcodeLookup, onUnknownLookupChange)
-                            RowDivider()
-                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                val forever = device.resetDurationSeconds == RESULT_FOREVER
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    RowIcon(Icons.Default.Timer)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Scan result stays on screen", style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            if (forever) "Until you tap X or scan something else" else "You can always scan before result clears.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Text(
-                                        if (forever) "Forever" else "${device.resetDurationSeconds}s",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                                // 2 to 10 seconds, then Forever at the far end
-                                Slider(
-                                    value = if (forever) FOREVER_STOP else device.resetDurationSeconds.toFloat(),
-                                    onValueChange = {
-                                        val seconds = it.roundToInt()
-                                        device.onResetDurationChange(if (seconds >= FOREVER_STOP.toInt()) RESULT_FOREVER else seconds)
-                                    },
-                                    valueRange = 2f..FOREVER_STOP,
-                                    steps = 8,
-                                    modifier = Modifier.padding(start = 38.dp),
-                                )
-                            }
-                            RowDivider()
-                            SwitchRow(
-                                icon = Icons.AutoMirrored.Filled.VolumeUp,
-                                title = "Sounds",
-                                checked = device.isSoundEnabled,
-                                onCheckedChange = { on ->
-                                    device.onToggleSound(on)
-                                    if (on) sounds.play(ScanSound.PRINTED)
-                                },
-                            )
-                            RowDivider()
-                            SwitchRow(
-                                icon = Icons.Default.Vibration,
-                                title = "Vibration",
-                                checked = device.isVibrationEnabled,
-                                onCheckedChange = { on ->
-                                    device.onToggleVibration(on)
-                                    if (on) vibrator?.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE))
-                                },
-                            )
-                            device.isVolumeScanEnabled?.let { enabled ->
-                                RowDivider()
-                                SwitchRow(
-                                    icon = Icons.Default.VolumeDown,
-                                    title = "Volume buttons scan",
-                                    subtitle = "Press a volume button to start the camera",
-                                    checked = enabled,
-                                    onCheckedChange = device.onToggleVolumeScan,
-                                )
-                            }
+            // The search box stays at the top while the settings scroll under it
+            stickyHeader(key = "search") {
+                SettingsSearchField(query = query, onQueryChange = { query = it })
+            }
+            shown.forEach { (block, rows) ->
+                item(key = "${block.key}_label") { SectionLabel(block.label) }
+                item(key = block.key) {
+                    SettingsCard {
+                        rows.forEachIndexed { index, row ->
+                            if (index > 0) RowDivider()
+                            row.content()
                         }
-                    }
-
-                    }
-                    SettingsSection.STOCK -> {
-                        item(key = "stock_label") { SectionLabel("Stock") }
-                        item(key = "stock_sort") {
-                            SettingsCard { StockSortRow(uiState.settings.stockSort, onStockSortChange) }
-                        }
-                        item(key = "locations_label") { SectionLabel("Locations in Grocy") }
-                        item(key = "locations") {
-                            GrocyListCard(
-                                entries = locations,
-                                icon = { if (it.isFreezer) Icons.Default.AcUnit else Icons.Default.Place },
-                                subtitle = { if (it.isFreezer) "Freezer" else null },
-                                addLabel = "Add location",
-                                onEdit = { editing = it },
-                                onAdd = { editing = ListEdit(GrocyEntity.LOCATIONS, null, "") },
-                                testTagPrefix = "settings_location",
-                            )
-                        }
-                        item(key = "groups_label") { SectionLabel("Product groups in Grocy") }
-                        item(key = "groups") {
-                            GrocyListCard(
-                                entries = groups,
-                                icon = { Icons.Default.Category },
-                                subtitle = { null },
-                                addLabel = "Add product group",
-                                onEdit = { editing = it },
-                                onAdd = { editing = ListEdit(GrocyEntity.PRODUCT_GROUPS, null, "") },
-                                testTagPrefix = "settings_group",
-                            )
-                        }
-                    }
-                    SettingsSection.MEAL_PLANNER -> {
-                        item(key = "meals_label") { SectionLabel("Meal planner sections in Grocy") }
-                        item(key = "meals") {
-                            GrocyListCard(
-                                entries = meals,
-                                icon = { Icons.Default.Restaurant },
-                                subtitle = { it.timeInfo.ifBlank { null } },
-                                addLabel = "Add meal",
-                                onEdit = { editing = it },
-                                onAdd = { editing = ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, null, "") },
-                                onMove = { entry, by ->
-                                    val ids = meals.mapNotNull { it.id }.toMutableList()
-                                    val from = ids.indexOf(entry.id)
-                                    val to = from + by
-                                    if (from >= 0 && to in ids.indices) {
-                                        ids.add(to, ids.removeAt(from))
-                                        grocyLists.onReorderMealSections(ids)
-                                    }
-                                },
-                                testTagPrefix = "settings_meal",
-                            )
-                        }
-                    }
-                    SettingsSection.INTELLIGENCE -> {
-                    // Intelligence: what Basil asks Gemini
-                    item { SectionLabel("Intelligence") }
-                    item {
-                        SettingsCard {
-                            SwitchRow(
-                                icon = Icons.Default.Psychology,
-                                title = "Gemini AI",
-                                subtitle = if (device.serverGemini && !device.hasGeminiKey) {
-                                    "Names products, reads expiry dates and estimates prices, with Basil Server's key"
-                                } else {
-                                    "Names products, reads expiry dates and estimates prices"
-                                },
-                                checked = device.isAiEnabled,
-                                onCheckedChange = device.onToggleAi,
-                            )
-                            if (device.isAiEnabled) {
-                                RowDivider()
-                                ValueRow(
-                                    icon = Icons.Default.AutoAwesome,
-                                    title = "Gemini model",
-                                    value = modelLabel(device.geminiModel),
-                                    onClick = { showModelPicker = true },
-                                )
-                            }
-                            if (device.hasGeminiKey) {
-                                RowDivider()
-                                NavRow(
-                                    icon = Icons.Default.LinkOff,
-                                    title = "Remove Gemini key",
-                                    subtitle = if (device.serverGemini) "Use Basil Server's key instead" else "Forget the API key saved on this device",
-                                    onClick = { confirmForgetGemini = true },
-                                    showChevron = false,
-                                    testTag = "settings_forget_gemini",
-                                )
-                            }
-                        }
-                    }
-
-                    }
-                    SettingsSection.DEVICE -> {
-                    // This device: its screen, and the way out to Android
-                    item { SectionLabel("This device") }
-                    item {
-                        SettingsCard {
-                            OrientationRow(device.screenOrientation, device.onScreenOrientationChange)
-                            RowDivider()
-                            ValueRow(
-                                icon = Icons.Default.LightMode,
-                                title = "Screen timeout",
-                                subtitle = "How long the screen stays on without use while Basil is open",
-                                value = device.screenTimeout.label,
-                                onClick = { showScreenTimeoutPicker = true },
-                            )
-                            RowDivider()
-                            NavRow(
-                                icon = Icons.Default.Settings,
-                                title = "Android settings",
-                                onClick = device.onOpenAndroidSettings,
-                            )
-                            if (device.isDefaultHome) {
-                                RowDivider()
-                                NavRow(
-                                    icon = Icons.Default.Home,
-                                    title = "Change Home app",
-                                    subtitle = "Basil is this device's Home app, so it opens on startup and when Home is pressed",
-                                    onClick = device.onChangeHomeApp,
-                                )
-                            }
-                        }
-                    }
-
-                    }
-                    SettingsSection.NOTIFICATIONS -> {
-                    // Notifications: what Basil tells you about on its own
-                    item { SectionLabel("Notifications") }
-                    item {
-                        SettingsCard {
-                            SwitchRow(
-                                icon = Icons.Default.NotificationsActive,
-                                title = "Low stock",
-                                subtitle = "When a product drops below its minimum stock, plus a 12-hour digest",
-                                checked = uiState.settings.notificationsEnabled,
-                                onCheckedChange = onToggleNotifications,
-                                testTag = "settings_notifications_switch",
-                            )
-                            RowDivider()
-                            SwitchRow(
-                                icon = Icons.Default.Event,
-                                title = "Expiring soon",
-                                subtitle = "With product photos, for items that are expired or due",
-                                checked = uiState.settings.expiringAlertsEnabled,
-                                onCheckedChange = onToggleExpiringAlerts,
-                                testTag = "settings_expiring_alerts_switch",
-                            )
-                            DayStepperRow(
-                                // Also what Shop, Stock and meal ideas count as expiring soon
-                                label = "Expiring soon time limit",
-                                value = uiState.settings.expiringSoonDays,
-                                maxValue = 30,
-                                onDecrease = { onChangeExpiringSoonDays(uiState.settings.expiringSoonDays - 1) },
-                                onIncrease = { onChangeExpiringSoonDays(uiState.settings.expiringSoonDays + 1) },
-                            )
-                        }
-                    }
-
-                    }
-                    SettingsSection.GROCY -> {
-                    // Grocy: where everything is stored
-                    item { SectionLabel("Grocy") }
-                    item {
-                        SettingsCard {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                // Grocy's G, tinted like the other section icons so it blends in
-                                Icon(
-                                    painter = painterResource(R.drawable.grocy_g_logo),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Server", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        text = uiState.settings.grocyServerUrl.ifBlank { "Not connected" },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    device.apiKeyEnding?.let { ending ->
-                                        Text(
-                                            text = listOfNotNull(
-                                                device.apiKeyUser?.takeIf { it.isNotBlank() }?.let { "User: $it" },
-                                                "API Key: ****$ending",
-                                            ).joinToString(" | "),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Button(
-                                    onClick = onRefreshBackend,
-                                    enabled = !uiState.isRefreshingBackend,
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("settings_grocy_sync_button"),
-                                ) {
-                                    if (uiState.isRefreshingBackend) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    FitText("Sync now")
-                                }
-                                OutlinedButton(
-                                    onClick = { confirmDisconnect = true },
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp),
-                                ) {
-                                    Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    FitText("Disconnect")
-                                }
-                            }
-                        }
-                    }
-
-                    }
-                    SettingsSection.ABOUT -> {
-                    item { SectionLabel("About") }
-                    item {
-                        SettingsCard {
-                            ValueRow(
-                                icon = Icons.Default.Info,
-                                title = "Basil",
-                                subtitle = "Developed with ❤️ in Massachusetts\nby Justin Sabourin",
-                                value = "v${BuildConfig.VERSION_NAME}",
-                                onClick = null,
-                            )
-                            RowDivider()
-                            NavRow(
-                                icon = null,
-                                title = "Open source licenses",
-                                onClick = { showLicenses = true },
-                            )
-                        }
-                    }
                     }
                 }
             }
-            if (!showAll) {
+            if (searching && shown.isEmpty()) {
+                item(key = "no_match") {
+                    Text(
+                        "No settings match “${query.trim()}”",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                    )
+                }
+            }
+            if (!showAll && !searching) {
                 item(key = "show_all") {
                     OutlinedButton(
                         onClick = { showAll = true },
@@ -676,6 +655,35 @@ fun SettingsSheet(
                 }
             }
         }
+    }
+
+    if (showDueSoonPicker) {
+        val choices = (listOf(1, 2, 3, 5, 7, 10, 14, 30) + dueSoonDays).distinct().sorted()
+        AlertDialog(
+            onDismissRequest = { showDueSoonPicker = false },
+            title = { Text("Due soon") },
+            text = {
+                Column {
+                    Text(
+                        "Products due within this many days count as due soon on Shop and Stock, and in meal ideas. Grocy's own pages use it too.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    ChoiceChips(
+                        options = choices.map { ChoiceChip(it, daysLabel(it)) },
+                        selected = dueSoonDays,
+                        onSelect = { days ->
+                            showDueSoonPicker = false
+                            if (days != dueSoonDays) onChangeExpiringSoonDays(days)
+                        },
+                        testTagPrefix = "due_soon",
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showDueSoonPicker = false }) { Text("Cancel") } },
+        )
     }
 
     editing?.let { edit ->
@@ -814,6 +822,123 @@ fun SettingsSheet(
                 TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") }
             },
         )
+    }
+}
+
+/** Searches the settings as you type; the X clears it. */
+@Composable
+private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(top = 4.dp, bottom = 4.dp),
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text("Search settings") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) {
+                { IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, contentDescription = "Clear search") } }
+            } else null,
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_search"),
+        )
+    }
+}
+
+/** The Grocy server Basil uses, with Sync now and Disconnect. */
+@Composable
+private fun GrocyServerRow(
+    uiState: BasilUiState,
+    device: DeviceSettings,
+    onRefreshBackend: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Grocy's G, tinted like the other section icons so it blends in
+            Icon(
+                painter = painterResource(R.drawable.grocy_g_logo),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Server", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = uiState.settings.grocyServerUrl.ifBlank { "Not connected" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                device.apiKeyEnding?.let { ending ->
+                    Text(
+                        text = listOfNotNull(
+                            device.apiKeyUser?.takeIf { it.isNotBlank() }?.let { "User: $it" },
+                            "API Key: ****$ending",
+                        ).joinToString(" | "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = onRefreshBackend,
+                enabled = !uiState.isRefreshingBackend,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("settings_grocy_sync_button"),
+            ) {
+                if (uiState.isRefreshingBackend) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                FitText("Sync now")
+            }
+            OutlinedButton(
+                onClick = onDisconnect,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+            ) {
+                Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                FitText("Disconnect")
+            }
+        }
     }
 }
 
@@ -1092,39 +1217,6 @@ private fun ChoiceSegments(
     }
 }
 
-@Composable
-private fun DayStepperRow(
-    label: String,
-    value: Int,
-    maxValue: Int,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 54.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onDecrease, enabled = value > 1, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.Remove, contentDescription = "Fewer days")
-        }
-        Text(
-            text = "${value}d",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-        )
-        IconButton(onClick = onIncrease, enabled = value < maxValue, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.Add, contentDescription = "More days")
-        }
-    }
-}
-
 /** A location, product group or meal plan section in Grocy, as Settings edits it; [id] null is a new one. */
 private data class ListEdit(
     val entity: GrocyEntity,
@@ -1184,8 +1276,8 @@ private fun StockSortRow(current: StockSort, onChange: (StockSort) -> Unit) {
  * One of Grocy's lists: a row each, tapped to rename or delete, and a last row to add one.
  * With [onMove], each row has arrows to move it up or down the list.
  */
-@Composable
-private fun GrocyListCard(
+/** A row per location, product group or meal, each opening its editor, then the Add row. */
+private fun grocyListRows(
     entries: List<ListEdit>,
     icon: (ListEdit) -> ImageVector,
     subtitle: (ListEdit) -> String?,
@@ -1194,48 +1286,45 @@ private fun GrocyListCard(
     onAdd: () -> Unit,
     testTagPrefix: String,
     onMove: ((ListEdit, by: Int) -> Unit)? = null,
-) {
-    SettingsCard {
-        entries.forEachIndexed { index, entry ->
-            if (index > 0) RowDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clickable(onClickLabel = "Edit ${entry.name}") { onEdit(entry) }
-                    .testTag("${testTagPrefix}_${entry.id}")
-                    .padding(start = 16.dp, end = if (onMove != null) 4.dp else 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                RowIcon(icon(entry))
-                RowText(entry.name, subtitle(entry), modifier = Modifier.weight(1f))
-                if (onMove != null) {
-                    IconButton(onClick = { onMove(entry, -1) }, enabled = index > 0) {
-                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move ${entry.name} up")
-                    }
-                    IconButton(onClick = { onMove(entry, 1) }, enabled = index < entries.lastIndex) {
-                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move ${entry.name} down")
-                    }
-                } else {
-                    Icon(
-                        Icons.Default.Edit,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
+): List<SettingRow> = entries.mapIndexed { index, entry ->
+    SettingRow("${entry.name} ${subtitle(entry).orEmpty()}") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(onClickLabel = "Edit ${entry.name}") { onEdit(entry) }
+                .testTag("${testTagPrefix}_${entry.id}")
+                .padding(start = 16.dp, end = if (onMove != null) 4.dp else 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            RowIcon(icon(entry))
+            RowText(entry.name, subtitle(entry), modifier = Modifier.weight(1f))
+            if (onMove != null) {
+                IconButton(onClick = { onMove(entry, -1) }, enabled = index > 0) {
+                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move ${entry.name} up")
                 }
+                IconButton(onClick = { onMove(entry, 1) }, enabled = index < entries.lastIndex) {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move ${entry.name} down")
+                }
+            } else {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
-        if (entries.isNotEmpty()) RowDivider()
-        NavRow(
-            icon = Icons.Default.Add,
-            title = addLabel,
-            onClick = onAdd,
-            showChevron = false,
-            testTag = "${testTagPrefix}_add",
-        )
     }
+} + SettingRow(addLabel) {
+    NavRow(
+        icon = Icons.Default.Add,
+        title = addLabel,
+        onClick = onAdd,
+        showChevron = false,
+        testTag = "${testTagPrefix}_add",
+    )
 }
 
 /** Names a new location, product group or meal, or renames one; a freezer switch or a time where Grocy has one. */
