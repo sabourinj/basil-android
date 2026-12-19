@@ -201,6 +201,14 @@ class BasilViewModel(
 
     private val filterState = MutableStateFlow(FilterState())
     private val sheetState = MutableStateFlow(SheetAndFeedbackState())
+
+    /** Recipes and Chores, the pages under More. */
+    val more = com.basil.grocyscanner.ui.more.MoreController(
+        scope = viewModelScope,
+        source = repository.household,
+        message = { text -> sheetState.update { it.copy(snackbarMessage = text) } },
+        onStockChanged = { refreshBackend(silent = true) },
+    )
     private val reloadTrigger = MutableStateFlow(0)
 
     private val itemsStream = reloadTrigger.flatMapLatest {

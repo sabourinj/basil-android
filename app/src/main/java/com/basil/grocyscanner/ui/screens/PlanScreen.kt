@@ -553,7 +553,7 @@ private fun MoveMealSheet(
 /** Where a meal goes: a day, a week at a time, and which meal of it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MealSlotSheet(
+internal fun MealSlotSheet(
     title: String,
     startDay: LocalDate,
     startSectionId: Int?,

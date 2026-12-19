@@ -1,0 +1,198 @@
+package com.basil.grocyscanner.domain.model
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+/** One of Grocy's chores: what it is, how often, when it was last done and is next due, and whose turn. */
+data class Chore(
+    val id: Int,
+    val name: String,
+    // Plain text
+    val description: String,
+    // "Every week on Mon, Thu"
+    val schedule: String,
+    val lastTracked: LocalDateTime?,
+    // Null for a chore with no schedule
+    val nextDue: LocalDateTime?,
+    // Grocy keeps only the day it's done, not the time
+    val dateOnly: Boolean,
+    val assigneeId: Int?,
+    val assigneeName: String?,
+    // The first "• item" line of the description and how many more, e.g. "Smoke alarm +2"
+    val listed: String?,
+    // A product comes out of stock each time it's done
+    val consumesProduct: Boolean = false,
+)
+
+/** Where a chore stands, as Chores groups them. */
+enum class ChoreGroup(val label: String) {
+    OVERDUE("Overdue"),
+    TODAY("Today"),
+    SOON("Due soon"),
+    LATER("Later"),
+    WHENEVER("Whenever"),
+}
+
+data class ChoreDue(val group: ChoreGroup, val label: String) {
+    val overdue: Boolean get() = group == ChoreGroup.OVERDUE
+}
+
+/** One time a chore was done or skipped. */
+data class ChoreLogEntry(
+    val id: Int,
+    val at: LocalDateTime,
+    val skipped: Boolean,
+    val doneBy: String?,
+)
+
+object ChoreSchedule {
+    // Grocy's "never" for a chore with no schedule
+    private const val NEVER_YEAR = 2999
+
+    private val DAYS = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+    /** Grocy's "yyyy-MM-dd HH:mm:ss" (or just the day); null for none or Grocy's never. */
+    fun parseTime(text: String?): LocalDateTime? {
+        val clean = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val parsed = runCatching { LocalDateTime.parse(clean.replace(' ', 'T')) }.getOrNull()
+            ?: runCatching { LocalDate.parse(clean.take(10)).atStartOfDay() }.getOrNull()
+            ?: return null
+        return parsed.takeIf { it.year < NEVER_YEAR }
+    }
+
+    /** Grocy's format for a tracked time. */
+    fun formatTime(time: LocalDateTime): String = time.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+
+    /** When [chore] is next due, as words, and which group it's in. */
+    fun dueOf(chore: Chore, now: LocalDateTime, soonDays: Int, locale: Locale = Locale.getDefault()): ChoreDue {
+        val at = chore.nextDue ?: return ChoreDue(ChoreGroup.WHENEVER, "No schedule")
+        val days = ChronoUnit.DAYS.between(now.toLocalDate(), at.toLocalDate())
+        val dateOnly = chore.dateOnly || at.toLocalTime() == LocalTime.MIDNIGHT
+        val time = timeText(at, locale)
+        return when {
+            days < 0 -> ChoreDue(ChoreGroup.OVERDUE, if (days == -1L) "Due yesterday" else "${-days} days overdue")
+            days == 0L -> when {
+                !dateOnly && at.isBefore(now) -> ChoreDue(ChoreGroup.OVERDUE, "Overdue since $time")
+                dateOnly -> ChoreDue(ChoreGroup.TODAY, "Due today")
+                else -> ChoreDue(ChoreGroup.TODAY, "Due today at $time")
+            }
+            else -> {
+                val day = when {
+                    days == 1L -> "Due tomorrow"
+                    days < 7 -> "Due " + at.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+                    else -> "Due " + at.format(DateTimeFormatter.ofPattern("MMM d", locale))
+                }
+                ChoreDue(if (days <= soonDays) ChoreGroup.SOON else ChoreGroup.LATER, if (dateOnly) day else "$day at $time")
+            }
+        }
+    }
+
+    /**
+     * The chores in their groups, in order: the soonest due first in each, then by name. With
+     * [onlyUserId], just the chores whose turn is theirs.
+     */
+    fun grouped(
+        chores: List<Chore>,
+        now: LocalDateTime,
+        soonDays: Int,
+        onlyUserId: Int? = null,
+        locale: Locale = Locale.getDefault(),
+    ): List<Pair<ChoreGroup, List<Pair<Chore, ChoreDue>>>> {
+        val shown = chores
+            .filter { onlyUserId == null || it.assigneeId == onlyUserId }
+            .map { it to dueOf(it, now, soonDays, locale) }
+            .sortedWith(
+                compareBy<Pair<Chore, ChoreDue>>(
+                    { it.second.group.ordinal },
+                    { it.first.nextDue ?: LocalDateTime.MAX },
+                    { it.first.name.lowercase() },
+                ),
+            )
+        return ChoreGroup.entries.mapNotNull { group ->
+            shown.filter { it.second.group == group }.takeIf { it.isNotEmpty() }?.let { group to it }
+        }
+    }
+
+    /** Overdue and due today: what the More tab's badge counts. */
+    fun dueNowCount(chores: List<Chore>, now: LocalDateTime, soonDays: Int): Int =
+        chores.count { dueOf(it, now, soonDays).group.let { g -> g == ChoreGroup.OVERDUE || g == ChoreGroup.TODAY } }
+
+    /** How often, in words: "Every 2 weeks on Mon, Thu", "As often as it's usually done". */
+    fun scheduleText(
+        periodType: String?,
+        interval: Int?,
+        periodConfig: String?,
+        periodDays: Int?,
+        locale: Locale = Locale.getDefault(),
+    ): String {
+        val n = interval?.takeIf { it > 0 } ?: 1
+        fun every(one: String, many: String) = if (n == 1) "Every $one" else "Every $n $many"
+        return when (periodType?.lowercase()) {
+            "hourly" -> every("hour", "hours")
+            "daily" -> every("day", "days")
+            "weekly" -> {
+                val on = periodConfig.orEmpty().split(',').map { it.trim().lowercase() }.filter { it in DAYS }
+                    .map { DayOfWeek.of(DAYS.indexOf(it) + 1).getDisplayName(TextStyle.SHORT, locale) }
+                every("week", "weeks") + if (on.isNotEmpty()) " on " + on.joinToString(", ") else ""
+            }
+            "monthly" -> every("month", "months") + (periodDays?.takeIf { it > 0 }?.let { " on the ${ordinal(it)}" } ?: "")
+            "yearly" -> every("year", "years")
+            "adaptive" -> "As often as it's usually done"
+            else -> "No schedule"
+        }
+    }
+
+    fun ordinal(n: Int): String {
+        val v = n % 100
+        val suffix = if (v in 11..13) "th" else when (n % 10) {
+            1 -> "st"
+            2 -> "nd"
+            3 -> "rd"
+            else -> "th"
+        }
+        return "$n$suffix"
+    }
+
+    /** When it was last done: "Done today", "Done 3 days ago", "Never done". */
+    fun agoText(last: LocalDateTime?, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+        if (last == null) return "Never done"
+        val days = ChronoUnit.DAYS.between(last.toLocalDate(), today)
+        return when {
+            days <= 0 -> "Done today"
+            days == 1L -> "Done yesterday"
+            days < 30 -> "Done $days days ago"
+            else -> "Done " + last.format(DateTimeFormatter.ofPattern("MMM d, yyyy", locale))
+        }
+    }
+
+    /**
+     * The first "• item" line of a chore's description and how many more, e.g. "Smoke alarm +2"
+     * (an automation can keep such a list up to date, like which batteries to replace).
+     */
+    fun listedText(description: String): String? {
+        val items = description.lines().map { it.trim() }.filter { it.startsWith("•") }
+            .map { it.removePrefix("•").trim() }.filter { it.isNotEmpty() }
+        if (items.isEmpty()) return null
+        return items.first() + if (items.size > 1) " +${items.size - 1}" else ""
+    }
+
+    /**
+     * The time to record for a chore done on [day]: now when it's today, else the start of
+     * that day when Grocy keeps only the day, else noon.
+     */
+    fun trackedTimeFor(day: LocalDate, now: LocalDateTime, dateOnly: Boolean): LocalDateTime = when {
+        day == now.toLocalDate() -> now.withNano(0)
+        dateOnly -> day.atStartOfDay()
+        else -> day.atTime(12, 0)
+    }
+
+    fun timeText(at: LocalDateTime, locale: Locale = Locale.getDefault()): String =
+        at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+}
