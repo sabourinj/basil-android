@@ -274,9 +274,7 @@ class InventoryRepository(
         settingsStore.setExpiringAlertsEnabled(enabled)
     }
 
-    suspend fun updateExpiringSoonDays(days: Int) {
-        settingsStore.setExpiringSoonDays(days)
-    }
+    suspend fun updateExpiringSoonDays(days: Int): Result<Unit> = grocyDataSource.setDueSoonDays(days)
 
     suspend fun updateUnknownBarcodeLookup(lookup: UnknownBarcodeLookup) {
         settingsStore.setUnknownBarcodeLookup(lookup)

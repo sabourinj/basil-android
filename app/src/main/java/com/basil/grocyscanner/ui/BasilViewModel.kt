@@ -1212,8 +1212,13 @@ class BasilViewModel(
         }
     }
 
+    /** Grocy's "due soon", shared with Grocy and Basil's other apps; unchanged if Grocy refuses it. */
     fun setExpiringSoonDays(days: Int) {
-        viewModelScope.launch { repository.updateExpiringSoonDays(days) }
+        viewModelScope.launch {
+            repository.updateExpiringSoonDays(days).onFailure {
+                sheetState.update { it.copy(snackbarMessage = "Couldn't save it in Grocy") }
+            }
+        }
     }
 
     fun setUnknownBarcodeLookup(lookup: UnknownBarcodeLookup) {

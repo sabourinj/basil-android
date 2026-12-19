@@ -1550,6 +1550,10 @@ class GrocyInventoryDataSource(
                 val shoppingListsDeferred = async {
                     runCatching { api.getShoppingLists() }.getOrElse { emptyList() }
                 }
+                // Grocy's own "due soon": what Stock, Shop and meal ideas count as due soon
+                val dueSoonDeferred = async {
+                    runCatching { api.getUserSetting(DUE_SOON_SETTING)?.trim()?.toDoubleOrNull()?.toInt() }.getOrNull()
+                }
 
                 val stock = stockDeferred.await()
                 val products = productsDeferred.await()
@@ -1559,6 +1563,9 @@ class GrocyInventoryDataSource(
                 val barcodes = barcodesDeferred.await()
                 val shoppingListEntries = shoppingListDeferred.await()
                 val shoppingLists = shoppingListsDeferred.await()
+                dueSoonDeferred.await()?.takeIf { it > 0 && it != settings.expiringSoonDays }?.let {
+                    settingsStore.setExpiringSoonDays(it)
+                }
 
                 val locationStockEntries = locations
                     .filter { it.id > 0 }
@@ -2200,6 +2207,24 @@ class GrocyInventoryDataSource(
             ?: 1
     }
 
+    /**
+     * Saves "due soon" in Grocy, where it's shared with Grocy's own pages and Basil's other apps,
+     * then on this device. Nothing changes here if Grocy refuses it.
+     */
+    suspend fun setDueSoonDays(days: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val api = createConfiguredClient(settingsStore.getCurrentSettings())
+            api.setUserSetting(DUE_SOON_SETTING, days.toString()).orThrow()
+            settingsStore.setExpiringSoonDays(days)
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Saving due soon failed: ${e.message}")
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
     private fun createConfiguredClient(settings: BasilSettings): GrocyApi {
         if (!settings.isGrocyConfigured) {
             throw IllegalStateException("Grocy server URL and API key are not configured.")
@@ -2265,6 +2290,7 @@ class GrocyInventoryDataSource(
     companion object {
         private const val TAG = "GrocyDataSource"
         private const val PRODUCE_GROUP = "Fresh Produce"
+        private const val DUE_SOON_SETTING = "stock_due_soon_days"
     }
 }
 

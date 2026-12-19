@@ -17,6 +17,7 @@ import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class GrocySystemInfoDto(
@@ -410,6 +411,14 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         send(HttpMethod.Post, "objects/product_groups", json(body)).orThrow().decode()
 
     suspend fun getQuantityUnits(): List<GrocyQuantityUnitDto> = get("objects/quantity_units")
+
+    // One of Grocy's per-user settings, like stock_due_soon_days, which Grocy's own pages follow
+    // too. Grocy answers {"value": ...}, a string or a number depending on how it was saved.
+    suspend fun getUserSetting(key: String): String? =
+        get<JsonObject>("user/settings/$key")["value"]?.let { it as? JsonPrimitive }?.content
+
+    suspend fun setUserSetting(key: String, value: String): GrocyReply =
+        send(HttpMethod.Put, "user/settings/$key", json(JsonObject(mapOf("value" to JsonPrimitive(value)))))
 
     // Any of Grocy's objects by its entity name (locations, product_groups, meal_plan_sections):
     // what Settings adds, renames and deletes in Grocy
