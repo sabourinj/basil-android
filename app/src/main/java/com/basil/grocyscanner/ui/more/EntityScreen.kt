@@ -109,6 +109,8 @@ fun EntityScreen(
     onQueryChange: (String) -> Unit,
     onOpen: (itemId: Int?) -> Unit,
     modifier: Modifier = Modifier,
+    // False for a user with View on this entity (Basil Server): no Add
+    canEdit: Boolean = true,
 ) {
     val focusManager = LocalFocusManager.current
     val items = state.items[entity.id]
@@ -155,7 +157,7 @@ fun EntityScreen(
                     modifier = Modifier.fillMaxWidth().testTag("entity_search"),
                 )
             }
-            item {
+            if (canEdit) item {
                 Button(onClick = { onOpen(null) }, modifier = Modifier.testTag("entity_add")) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Add to ${entity.label}", modifier = Modifier.padding(start = 6.dp))
@@ -251,6 +253,8 @@ fun EntityItemSheet(
     onSave: (values: Map<String, String>, pictures: Map<String, ByteArray>) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    // False for a user with View on this entity (Basil Server): the item is shown, not changed
+    canEdit: Boolean = true,
 ) {
     val values = remember(edit) { mutableStateMapOf<String, String>().apply { putAll(edit.values) } }
     // New pictures by field, waiting to be uploaded with the item
@@ -277,7 +281,7 @@ fun EntityItemSheet(
                     Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(entity.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (edit.itemId != null) {
+                if (edit.itemId != null && canEdit) {
                     IconButton(onClick = { confirmDelete = true }, enabled = !isSaving, modifier = Modifier.testTag("entity_item_delete")) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
                     }
@@ -301,8 +305,8 @@ fun EntityItemSheet(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
-                Button(
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text(if (canEdit) "Cancel" else "Close") }
+                if (canEdit) Button(
                     onClick = { onSave(values.toMap(), pictures.toMap()) },
                     enabled = !isSaving,
                     modifier = Modifier.weight(1f).height(52.dp).testTag("entity_item_save"),

@@ -38,6 +38,9 @@ data class GrocySystemInfoDto(
     /** Leftover and Do Not Buy are product columns (Basil Server), not userfields as on grocy. */
     val productFlags: Boolean get() = server?.features.orEmpty().contains("product_flags")
 
+    /** Each user has a level per module (Basil Server's /basil/me/modules). */
+    val moduleAccess: Boolean get() = server?.features.orEmpty().contains("module_access")
+
     /**
      * How a barcode the server doesn't know is looked up: Basil Server asks the public catalogs
      * when its admin has that on, and otherwise it's added by hand; grocy has its own lookup.
@@ -591,6 +594,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     private val base = baseUrl.trimEnd('/') + "/api/"
 
     suspend fun getSystemInfo(): GrocySystemInfoDto = get("system/info")
+
+    /** This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil Server). */
+    suspend fun getMyModules(): Map<String, String> = get("basil/me/modules")
 
     suspend fun getCurrentStock(): List<GrocyStockEntryDto> = get("stock")
 

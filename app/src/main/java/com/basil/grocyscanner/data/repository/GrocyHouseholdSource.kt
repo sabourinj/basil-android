@@ -64,7 +64,12 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
     private var users: List<GrocyUserDto>? = null
     private var myUserId: Int? = null
 
-    suspend fun features(): Result<GrocyFeatures> = call { api -> GrocyFeatures.from(api.getSystemConfig()) }
+    suspend fun features(): Result<GrocyFeatures> = call { api ->
+        val flags = GrocyFeatures.from(api.getSystemConfig())
+        // Basil Server: this user's level for each module (grocy has none, and allows everything)
+        val modules = if (runCatchingIo { api.getSystemInfo() }?.moduleAccess == true) runCatchingIo { api.getMyModules() } else null
+        flags.withModules(modules)
+    }
 
     suspend fun recipes(): Result<List<Recipe>> = call { api ->
         coroutineScope {
