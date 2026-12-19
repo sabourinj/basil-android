@@ -14,11 +14,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.BorderStroke
@@ -34,7 +29,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,7 +40,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -138,11 +131,8 @@ fun InventoryScreen(
         // Pinned, not part of the list: it stays put while the list scrolls, in the same
         // spot as the barcode field on Scan (12dp under the header, 16dp in from each side)
         StockSearchField(
-            uiState = uiState,
+            query = uiState.searchQuery,
             onSearchQueryChange = onSearchQueryChange,
-            onSelectLocation = onSelectLocation,
-            onSelectCategory = onSelectCategory,
-            onOpenProduct = onOpenProduct,
             onScanSearch = onScanSearch,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
         )
@@ -326,211 +316,62 @@ fun InventoryScreen(
     }
 }
 
-/**
- * The Stock search. The list below narrows as you type; matching products also drop down
- * under the field, and picking one opens its stock sheet.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The Stock search: the list below narrows as you type. */
 @Composable
 private fun StockSearchField(
-    uiState: BasilUiState,
+    query: String,
     onSearchQueryChange: (String) -> Unit,
-    // A location or product group picked from the list: Stock shows just that one
-    onSelectLocation: (String?) -> Unit,
-    onSelectCategory: (String?) -> Unit,
-    onOpenProduct: (StockGroup) -> Unit,
     onScanSearch: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val query = uiState.searchQuery
     val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
-    // The text a product was picked at: no list again until the text changes
-    var pickedAt by remember { mutableStateOf<String?>(null) }
-    // Plenty to scroll through; the list itself stays a handful of rows tall
-    val suggestions = remember(query, uiState.allItems) { StockGroup.suggest(uiState.allItems, query, limit = 50) }
-    // Places and groups first: picking one narrows Stock to it, a wider step than one product
-    val locationMatches = remember(query, uiState.locations) { StockGroup.matching(uiState.locations, query) { it.name } }
-    val groupMatches = remember(query, uiState.categories) { StockGroup.matching(uiState.categories, query) { it.name } }
-    // Typing a product's whole name needs no list to pick it from
-    val onlyExact = locationMatches.isEmpty() && groupMatches.isEmpty() &&
-        suggestions.size == 1 && suggestions[0].primary.name.equals(query.trim(), ignoreCase = true)
-    val anyMatches = locationMatches.isNotEmpty() || groupMatches.isNotEmpty() || suggestions.isNotEmpty()
-    val expanded = focused && query != pickedAt && anyMatches && !onlyExact
-    // Each kind under its own heading, once there's more than one kind to tell apart
-    val showHeadings = listOf(locationMatches, groupMatches, suggestions).count { it.isNotEmpty() } > 1
-    fun narrowTo(select: () -> Unit) {
-        select()
-        onSearchQueryChange("")
-        focusManager.clearFocus()
-    }
-
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = {}, modifier = modifier) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onSearchQueryChange,
-            placeholder = {
-                Text(
-                    when {
-                        focused -> "A product's name, or every barcode digit"
-                        onScanSearch != null -> "Search or scan a barcode"
-                        else -> "Search, or scan to look up"
-                    },
-                    maxLines = 1,
-                )
-            },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                // One at a time: the scanner while the field is empty, then the X to clear it
-                Row {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search")
-                        }
-                    } else if (onScanSearch != null) {
-                        IconButton(onClick = onScanSearch) {
-                            Icon(
-                                Icons.Default.QrCodeScanner,
-                                contentDescription = "Scan a barcode to look it up",
-                                tint = MaterialTheme.colorScheme.secondary,
-                            )
-                        }
+    OutlinedTextField(
+        value = query,
+        onValueChange = onSearchQueryChange,
+        placeholder = {
+            Text(
+                when {
+                    focused -> "A product's name, or every barcode digit"
+                    onScanSearch != null -> "Search or scan a barcode"
+                    else -> "Search, or scan to look up"
+                },
+                maxLines = 1,
+            )
+        },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = {
+            // One at a time: the scanner while the field is empty, then the X to clear it
+            Row {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear search")
                     }
-                }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryEditable)
-                .onFocusChanged { focused = it.isFocused }
-                .clearFocusOnKeyboardClose()
-                .testTag("inventory_search_input"),
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { focusManager.clearFocus() },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.heightIn(max = 340.dp).testTag("inventory_search_suggestions"),
-        ) {
-            if (locationMatches.isNotEmpty()) {
-                if (showHeadings) SuggestionHeading("Locations", first = true)
-                locationMatches.forEach { location ->
-                    FilterSuggestion(
-                        icon = if (location.isFreezer) Icons.Default.AcUnit else Icons.Default.LocationOn,
-                        name = highlightMatch(location.name, query.trim()),
-                        detail = countLine(location.itemCount),
-                        onClick = { narrowTo { onSelectLocation(location.id) } },
-                        modifier = Modifier.testTag("inventory_search_location_${location.id}"),
-                    )
-                }
-            }
-            if (groupMatches.isNotEmpty()) {
-                if (showHeadings) SuggestionHeading("Product groups", first = locationMatches.isEmpty())
-                groupMatches.forEach { category ->
-                    FilterSuggestion(
-                        icon = GroupIcons.forName(category.name),
-                        name = highlightMatch(category.name, query.trim()),
-                        detail = countLine(category.itemCount),
-                        onClick = { narrowTo { onSelectCategory(category.id) } },
-                        modifier = Modifier.testTag("inventory_search_group_${category.id}"),
-                    )
-                }
-            }
-            if (showHeadings && suggestions.isNotEmpty()) SuggestionHeading("Products", first = false)
-            suggestions.forEach { group ->
-                val detail = if (group.isOutOfStock) {
-                    "Out of stock"
-                } else {
-                    listOfNotNull("${group.quantity} ${group.unit}".trim(), group.locationSummary).joinToString(" · ")
-                }
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(
-                                highlightMatch(group.primary.name, query.trim()),
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (group.isOutOfStock) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    },
-                    onClick = {
-                        pickedAt = query
-                        focusManager.clearFocus()
-                        onOpenProduct(group)
-                    },
-                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                    modifier = Modifier.testTag("inventory_search_suggestion_${group.productKey}"),
-                )
-            }
-        }
-    }
-}
-
-/** A heading in the search list, a rule above it to set it off from the kind before. */
-@Composable
-private fun SuggestionHeading(text: String, first: Boolean) {
-    Column {
-        if (!first) HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-        Text(
-            text.uppercase(),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
-        )
-    }
-}
-
-/** A location or product group in the search list: picking it narrows Stock to it. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FilterSuggestion(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    name: AnnotatedString,
-    detail: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    DropdownMenuItem(
-        text = {
-            Column {
-                Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                detail?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                } else if (onScanSearch != null) {
+                    IconButton(onClick = onScanSearch) {
+                        Icon(
+                            Icons.Default.QrCodeScanner,
+                            contentDescription = "Scan a barcode to look it up",
+                            tint = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
                 }
             }
         },
-        leadingIcon = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        onClick = onClick,
-        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-        modifier = modifier,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clearFocusOnKeyboardClose()
+            .testTag("inventory_search_input"),
     )
-}
-
-private fun countLine(count: Int): String? = when {
-    count <= 0 -> null
-    count == 1 -> "1 product"
-    else -> "$count products"
 }
 
 /** [name] with the typed part in bold, so it's clear why each product came up. */
