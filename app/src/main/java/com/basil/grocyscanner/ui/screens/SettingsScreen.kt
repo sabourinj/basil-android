@@ -137,6 +137,8 @@ class DeviceSettings(
     val onGeminiModelChange: (String) -> Unit,
     // A Gemini key is saved on this device, whether or not AI is switched on
     val hasGeminiKey: Boolean,
+    // Basil Server offers its own Gemini key, used when this device has none
+    val serverGemini: Boolean = false,
     val onForgetGeminiKey: () -> Unit,
     val loadGeminiModels: suspend () -> List<GeminiModelOption>,
     val resetDurationSeconds: Int,
@@ -451,7 +453,11 @@ fun SettingsSheet(
                             SwitchRow(
                                 icon = Icons.Default.Psychology,
                                 title = "Gemini AI",
-                                subtitle = "Names products, reads expiry dates and estimates prices",
+                                subtitle = if (device.serverGemini && !device.hasGeminiKey) {
+                                    "Names products, reads expiry dates and estimates prices, with Basil Server's key"
+                                } else {
+                                    "Names products, reads expiry dates and estimates prices"
+                                },
                                 checked = device.isAiEnabled,
                                 onCheckedChange = device.onToggleAi,
                             )
@@ -469,7 +475,7 @@ fun SettingsSheet(
                                 NavRow(
                                     icon = Icons.Default.LinkOff,
                                     title = "Remove Gemini key",
-                                    subtitle = "Forget the API key saved on this device",
+                                    subtitle = if (device.serverGemini) "Use Basil Server's key instead" else "Forget the API key saved on this device",
                                     onClick = { confirmForgetGemini = true },
                                     showChevron = false,
                                     testTag = "settings_forget_gemini",
@@ -768,7 +774,10 @@ fun SettingsSheet(
             icon = { Icon(Icons.Default.LinkOff, contentDescription = null) },
             title = { Text("Disconnect Gemini") },
             text = {
-                Text("Basil forgets your Gemini API key and turns Gemini AI off. To use it again, you'll enter or scan a key again.")
+                Text(
+                    if (device.serverGemini) "Basil forgets your Gemini API key and uses Basil Server's key from now on."
+                    else "Basil forgets your Gemini API key and turns Gemini AI off. To use it again, you'll enter or scan a key again."
+                )
             },
             confirmButton = {
                 TextButton(

@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.work
 
+import com.basil.grocyscanner.data.GeminiAccess
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -41,8 +42,7 @@ class MealIdeasWorker(context: Context, params: WorkerParameters) : CoroutineWor
         }
 
         val prefs = SecurePrefs.get(applicationContext)
-        val key = prefs.getString("GEMINI_KEY", null)
-            ?.takeIf { prefs.getBoolean("AI_ENABLED", false) && it.isNotBlank() }
+        val key = GeminiAccess.resolve(prefs)
             ?: return fail("Turn on Gemini AI in Settings to get meal ideas.")
         val prompt = promptFile(applicationContext).takeIf { it.exists() }?.readText()
             ?: return fail("Couldn't get meal ideas: the request went missing. Try again.")
@@ -66,7 +66,7 @@ class MealIdeasWorker(context: Context, params: WorkerParameters) : CoroutineWor
         }
     }
 
-    private suspend fun drawPictures(context: Context, key: String, suggestions: List<MealSuggestion>) = coroutineScope {
+    private suspend fun drawPictures(context: Context, key: GeminiAccess, suggestions: List<MealSuggestion>) = coroutineScope {
         suggestions.mapIndexed { index, suggestion ->
             async {
                 try {

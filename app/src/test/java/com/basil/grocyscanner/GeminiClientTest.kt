@@ -1,5 +1,6 @@
 package com.basil.grocyscanner
 
+import com.basil.grocyscanner.data.GeminiAccess
 import com.basil.grocyscanner.data.GeminiClient
 import com.basil.grocyscanner.data.GeminiException
 import com.basil.grocyscanner.data.GeminiImages
@@ -42,7 +43,7 @@ class GeminiClientTest {
             {"text":"thinking about soda","thought":true},
             {"text":"{\"name\": \"Soda\", "},{"text":"\"default_best_before_days\": 270}"}
         ]},"finishReason":"STOP"}]}"""
-        val json = gemini(reply).generateJson("key123", "gemini-flash-latest", "Product: Ginger Ale")
+        val json = gemini(reply).generateJson(GeminiAccess.OwnKey("key123"), "gemini-flash-latest", "Product: Ginger Ale")
 
         assertEquals("Soda", json.optString("name"))
         assertEquals(270, json.optInt("default_best_before_days", 0))
@@ -62,7 +63,7 @@ class GeminiClientTest {
     fun `error status carries Gemini's message`() = runBlocking {
         try {
             gemini("""{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT"}}""", HttpStatusCode.BadRequest)
-                .generateJson("bad", "gemini-flash-latest", "x")
+                .generateJson(GeminiAccess.OwnKey("bad"), "gemini-flash-latest", "x")
             fail("expected GeminiException")
         } catch (e: GeminiException) {
             assertEquals(400, e.code)
@@ -98,7 +99,7 @@ class GeminiClientTest {
             {"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]},
             {"name":"models/gemini-2.0-flash","supportedGenerationMethods":["generateContent"]}
         ]}"""
-        val models = GeminiModels.flashModels(gemini(body).listModels("k"))
+        val models = GeminiModels.flashModels(gemini(body).listModels(GeminiAccess.OwnKey("k")))
         assertEquals(listOf("gemini-3-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"), models.map { it.id })
         assertEquals("gemini-2.0-flash", models.last().label) // no display name: the id
         assertEquals("1000", requests.single().url.parameters["pageSize"])
@@ -110,7 +111,7 @@ class GeminiClientTest {
     @Test
     fun `meal ideas text keeps its temperature`() = runBlocking {
         val reply = """{"candidates":[{"content":{"parts":[{"text":"[{\"title\":\"Soup\"}]"}]}}]}"""
-        val text = gemini(reply).generateText("k", "gemini-flash-latest", "ideas", temperature = 0.7f)
+        val text = gemini(reply).generateText(GeminiAccess.OwnKey("k"), "gemini-flash-latest", "ideas", temperature = 0.7f)
         assertEquals("""[{"title":"Soup"}]""", text)
         val config = sentConfig()
         assertEquals(0.7, config["temperature"]!!.jsonPrimitive.content.toDouble(), 0.0001)
@@ -122,20 +123,20 @@ class GeminiClientTest {
         val bytes = byteArrayOf(1, 2, 3, 4, 5)
         val b64 = java.util.Base64.getEncoder().encodeToString(bytes)
         val reply = """{"candidates":[{"content":{"parts":[{"text":"Here you go"},{"inlineData":{"mimeType":"image/png","data":"$b64"}}]}}]}"""
-        assertArrayEquals(bytes, gemini(reply).generateImage("k", "gemini-3.1-flash-image", "soup"))
+        assertArrayEquals(bytes, gemini(reply).generateImage(GeminiAccess.OwnKey("k"), "gemini-3.1-flash-image", "soup"))
         assertEquals("/v1beta/models/gemini-3.1-flash-image:generateContent", requests.last().url.encodedPath)
         val modalities = sentConfig()["responseModalities"]!!.jsonArray.map { it.jsonPrimitive.content }
         assertEquals(listOf("TEXT", "IMAGE"), modalities)
         assertFalse(sentConfig().containsKey("responseMimeType"))
 
         val snake = """{"candidates":[{"content":{"parts":[{"inline_data":{"data":"$b64"}}]}}]}"""
-        assertArrayEquals(bytes, gemini(snake).generateImage("k", "m", "soup"))
+        assertArrayEquals(bytes, gemini(snake).generateImage(GeminiAccess.OwnKey("k"), "m", "soup"))
     }
 
     @Test
     fun `no picture in the reply throws`() = runBlocking {
         try {
-            gemini("""{"candidates":[{"content":{"parts":[{"text":"I can't draw that"}]}}]}""").generateImage("k", "m", "x")
+            gemini("""{"candidates":[{"content":{"parts":[{"text":"I can't draw that"}]}}]}""").generateImage(GeminiAccess.OwnKey("k"), "m", "x")
             fail("expected GeminiException")
         } catch (e: GeminiException) {
             assertEquals("Gemini sent no picture", e.message)
@@ -157,5 +158,19 @@ class GeminiClientTest {
         assertEquals("gemini-3.1-flash-image", GeminiImages.pickImageModel(models))
         assertEquals("gemini-3.1-flash-image-preview", GeminiImages.pickImageModel(models.filter { "preview" in it.toString() }))
         assertNull(GeminiImages.pickImageModel(emptyList()))
+    }
+
+    @Test
+    fun `through Basil Server, the server's address and the Grocy key are used`() = runBlocking {
+        val reply = """{"candidates":[{"content":{"parts":[{"text":"{\"name\": \"Soda\"}"}]}}]}"""
+        val server = GeminiAccess.Server("https://basil.example.org/", "grocy-key")
+        assertEquals("Soda", gemini(reply).generateJson(server, "gemini-flash-latest", "x").optString("name"))
+        gemini("""{"models":[]}""").listModels(GeminiAccess.Server("http://10.0.0.5:9283/api", "grocy-key"))
+
+        val (generate, list) = requests
+        assertEquals("https://basil.example.org/api/basil/gemini/v1beta/models/gemini-flash-latest:generateContent", generate.url.toString())
+        assertEquals("grocy-key", generate.headers["GROCY-API-KEY"])
+        assertNull("no Gemini key goes from the device", generate.headers["x-goog-api-key"])
+        assertEquals("http://10.0.0.5:9283/api/basil/gemini/v1beta/models", list.url.toString().substringBefore('?'))
     }
 }

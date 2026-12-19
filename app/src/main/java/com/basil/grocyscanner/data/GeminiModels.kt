@@ -20,8 +20,8 @@ object GeminiModels {
 
     val latestOption = GeminiModelOption(GeminiConfig.LATEST_FLASH_ALIAS, "Latest Flash (auto)")
 
-    suspend fun fetchFlashModels(apiKey: String): List<GeminiModelOption> =
-        flashModels(GeminiClient.shared.listModels(apiKey))
+    suspend fun fetchFlashModels(access: GeminiAccess): List<GeminiModelOption> =
+        flashModels(GeminiClient.shared.listModels(access))
 
     // Picks and orders the Flash models from Gemini's model list
     fun flashModels(models: List<JsonObject>): List<GeminiModelOption> = models

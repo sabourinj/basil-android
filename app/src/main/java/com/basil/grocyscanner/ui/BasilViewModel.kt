@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui
 
+import com.basil.grocyscanner.data.GeminiAccess
 import com.basil.grocyscanner.domain.model.ProductDueRules
 import com.basil.grocyscanner.domain.model.ShoppingListNote
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
@@ -1345,7 +1346,7 @@ class BasilViewModel(
             mealIdeasSlot = slotForMeal(request.meal)
         }
         val prefs = SecurePrefs.get(appContext)
-        val key = prefs.getString("GEMINI_KEY", null)?.takeIf { prefs.getBoolean("AI_ENABLED", false) && it.isNotBlank() }
+        val key = GeminiAccess.resolve(prefs)
         if (key == null) {
             _mealIdeas.value = MealIdeasUiState(slot = mealIdeasSlot, request = request, error = "Turn on Gemini AI in Settings to get meal ideas.")
             return
@@ -1443,7 +1444,7 @@ class BasilViewModel(
         }
         viewModelScope.launch {
             val prefs = SecurePrefs.get(appContext)
-            val key = prefs.getString("GEMINI_KEY", null)?.takeIf { prefs.getBoolean("AI_ENABLED", false) && it.isNotBlank() }
+            val key = GeminiAccess.resolve(prefs)
             val ready = drawn?.let { file -> withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() } }
             // A picture is a nicety: the meal is planned without one if Gemini can't draw it
             val picture = ready ?: key?.let {

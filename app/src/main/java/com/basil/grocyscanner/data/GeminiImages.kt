@@ -31,14 +31,14 @@ object GeminiImages {
     private var cachedModel: String? = null
 
     /** A photo of [dish] ([summary] says what's in it), as a JPEG. Throws when Gemini can't draw it. */
-    suspend fun drawDish(apiKey: String, dish: String, summary: String): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun drawDish(access: GeminiAccess, dish: String, summary: String): ByteArray = withContext(Dispatchers.IO) {
         val prompt = buildString {
             append("A realistic, appetizing photograph of a home-cooked dish: ").append(dish).append(". ")
             if (summary.isNotBlank()) append(summary.trim()).append(' ')
             append("Plated on a simple plate on a kitchen table, soft natural light, seen from slightly above. ")
             append("Square framing. No text, labels, logos, hands or people.")
         }
-        val picture = GeminiClient.shared.generateImage(apiKey, imageModel(apiKey), prompt)
+        val picture = GeminiClient.shared.generateImage(access, imageModel(access), prompt)
         shrinkToJpeg(picture)
     }
 
@@ -60,9 +60,9 @@ object GeminiImages {
      * The newest Flash image model this key can use, stable before preview, read once from
      * Gemini's model list.
      */
-    private suspend fun imageModel(apiKey: String): String = modelLock.withLock {
+    private suspend fun imageModel(access: GeminiAccess): String = modelLock.withLock {
         cachedModel?.let { return it }
-        val picked = runCatching { pickImageModel(GeminiClient.shared.listModels(apiKey)) }.getOrNull()
+        val picked = runCatching { pickImageModel(GeminiClient.shared.listModels(access)) }.getOrNull()
         (picked ?: FALLBACK_MODEL).also { if (picked != null) cachedModel = it }
     }
 
