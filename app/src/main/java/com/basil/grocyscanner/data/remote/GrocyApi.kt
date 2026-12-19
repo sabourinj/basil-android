@@ -18,6 +18,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
 
 @Serializable
 data class GrocySystemInfoDto(
@@ -27,7 +28,30 @@ data class GrocySystemInfoDto(
 ) {
     /** The server holds a Gemini key that this API key's user may use. */
     val serverGemini: Boolean get() = server?.features.orEmpty().contains("gemini")
+
+    /**
+     * How a barcode the server doesn't know is looked up: Basil Server asks the public catalogs
+     * when its admin has that on, and otherwise it's added by hand; grocy has its own lookup.
+     */
+    val unknownBarcodeLookup: UnknownBarcodeLookup
+        get() = when {
+            server == null -> UnknownBarcodeLookup.GROCY
+            "barcode_lookup" in server.features -> UnknownBarcodeLookup.BASIL
+            else -> UnknownBarcodeLookup.OFF
+        }
 }
+
+/** What Basil Server found about a barcode in Open Food Facts, Open Products Facts or UPCitemdb. */
+@Serializable
+data class CatalogHitDto(
+    val source: String = "",
+    val name: String = "",
+    val brand: String = "",
+    val categories: String = "",
+    // "Package: 1 l" or "Size: 48 ct"
+    val notes: String = "",
+    @SerialName("image_url") val imageUrl: String = "",
+)
 
 @Serializable
 data class BasilServerInfoDto(
@@ -411,6 +435,10 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         send(HttpMethod.Post, "objects/product_groups", json(body)).orThrow().decode()
 
     suspend fun getQuantityUnits(): List<GrocyQuantityUnitDto> = get("objects/quantity_units")
+
+    // Basil Server only: the public catalogs, asked by the server
+    suspend fun lookUpInCatalogs(barcode: String): CatalogHitDto =
+        get("basil/barcode-lookup/${barcode.encodeURLPathPart()}")
 
     // One of Grocy's per-user settings, like stock_due_soon_days, which Grocy's own pages follow
     // too. Grocy answers {"value": ...}, a string or a number depending on how it was saved.

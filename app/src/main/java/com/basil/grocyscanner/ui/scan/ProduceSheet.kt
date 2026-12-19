@@ -254,7 +254,7 @@ private fun PickStep(
     items: List<PluItem>?,
     // Codes in stock with how much (Consume): only those are offered. Null offers everything
     inStock: Map<String, Double>?,
-    // Codes Grocy already has, with how much is in stock: listed first, under "In Grocy"
+    // Codes the server already has, with how much is in stock: listed first, under "Already a product"
     inGrocy: Map<String, Double>?,
     recentCodes: List<String>,
     accent: Color,
@@ -403,7 +403,7 @@ private fun PickStep(
                 val haveCount = results.count { it.inGrocy }
                 val rowKey = { choice: ProduceChoice -> "${choice.item.barcode(choice.organic)}-${choice.item.variety}-${choice.item.size}" }
                 if (haveCount > 0) {
-                    item(key = "label-have") { ListLabel("In Grocy") }
+                    item(key = "label-have") { ListLabel("Already a product") }
                     items(results.take(haveCount), key = rowKey) { choice ->
                         ProduceRow(choice, accent) { choose(choice.item, choice.organic) }
                     }
@@ -665,7 +665,7 @@ private fun AmountStep(
             if (mode == AppMode.PURCHASE && inGrocy == false) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "New Grocy product will be added.",
+                    "A new product will be added.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

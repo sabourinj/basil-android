@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun DoNotBuyWarningDialog(
     productName: String,
-    message: String = "$productName is marked Do Not Buy in Grocy. Purchase it anyway?",
+    message: String = "$productName is marked Do Not Buy. Purchase it anyway?",
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {

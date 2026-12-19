@@ -514,7 +514,6 @@ fun BasilShell(
             onToggleNotifications = viewModel::setNotificationsEnabled,
             onToggleExpiringAlerts = viewModel::setExpiringAlertsEnabled,
             onChangeExpiringSoonDays = viewModel::setExpiringSoonDays,
-            onUnknownLookupChange = viewModel::setUnknownBarcodeLookup,
             onStockSortChange = viewModel::setStockSort,
             mealSections = mealPlan.week?.sections.orEmpty(),
             grocyLists = remember(viewModel) {

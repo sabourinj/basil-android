@@ -123,7 +123,7 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
             Spacer(modifier = Modifier.height(16.dp))
             Text("Basil", style = basilWordmark(MaterialTheme.typography.displaySmall))
             Text(
-                "Your pantry, in Grocy",
+                "Your pantry, on your own server",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.secondary,
                 textAlign = TextAlign.Center,
@@ -131,7 +131,7 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
             Spacer(modifier = Modifier.height(32.dp))
             Feature(Icons.Filled.QrCodeScanner, "Scan as you go", "As you buy or unpack, scan to purchase each item. Scan to consume as you use to keep stock current!")
             Feature(Icons.Filled.Inventory2, "See what you have", "Every location, with expiry dates and how long each item has left")
-            Feature(Icons.Filled.ShoppingCart, "Shop with it", "Your Grocy shopping list, checked off as you scan")
+            Feature(Icons.Filled.ShoppingCart, "Shop with it", "Your shopping list, checked off as you scan")
             Feature(Icons.Filled.NotificationsActive, "Hear about it", "Alerts for low stock or expiring food")
             Spacer(modifier = Modifier.height(32.dp))
             Button(
@@ -142,11 +142,11 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
             ) {
                 Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(10.dp))
-                Text("Connect to Grocy", style = MaterialTheme.typography.titleMedium)
+                Text("Connect to your server", style = MaterialTheme.typography.titleMedium)
             }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                "Basil needs a Grocy server. Your data stays on it.",
+                "Basil keeps everything on Basil Server, or on a Grocy server. Your data stays there.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -174,7 +174,7 @@ private fun Feature(icon: ImageVector, title: String, body: String) {
     }
 }
 
-// ------------------------------------------------------------------ Grocy sheet
+// ------------------------------------------------------------------ Server sheet
 
 /**
  * Connecting a Grocy server: its API key QR code, read by the camera or by a hardware
@@ -210,7 +210,7 @@ fun GrocyConnectSheet(
                     tested = it
                     then?.invoke(it)
                 }
-                .onFailure { error = it.localizedMessage ?: "Couldn't reach Grocy." }
+                .onFailure { error = it.localizedMessage ?: "Couldn't reach the server." }
             testing = false
         }
     }
@@ -230,7 +230,7 @@ fun GrocyConnectSheet(
     LaunchedEffect(incomingScans) { incomingScans.collect { takeQr(it) } }
 
     BasilSheet(onDismiss = onDismiss, enabled = !testing) {
-        SheetTitle("Connect to Grocy", "In Grocy, open Manage API keys from settings. Create a key and show the QR code.")
+        SheetTitle("Connect to your server", "Open Basil Server's admin page (or Manage API keys in Grocy), create an API key and show its QR code.")
 
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -281,8 +281,8 @@ fun GrocyConnectSheet(
                 OutlinedTextField(
                     value = serverUrl,
                     onValueChange = { serverUrl = it; tested = null; error = null },
-                    label = { Text("Grocy server URL") },
-                    placeholder = { Text("https://grocy.example.com") },
+                    label = { Text("Server URL") },
+                    placeholder = { Text("https://basil.example.com") },
                     leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -315,7 +315,7 @@ fun GrocyConnectSheet(
         tested?.let {
             Notice(
                 Icons.Filled.CheckCircle,
-                "Found Grocy ${it.grocyVersion}\n${it.productCount} products · ${it.locations.size} locations",
+                "Found ${it.serverLabel}\n${it.productCount} products · ${it.locations.size} locations",
                 SuccessGreen,
             )
         }

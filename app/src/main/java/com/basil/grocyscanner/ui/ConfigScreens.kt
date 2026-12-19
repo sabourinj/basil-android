@@ -198,10 +198,10 @@ fun AiSetupScreen(onEnableAi: () -> Unit, onSkip: () -> Unit, onCameraScan: ((St
 @Composable
 fun UnconfiguredScreen(onCameraScan: ((String) -> Unit)? = null, onBack: (() -> Unit)? = null) {
     SetupScaffold(onBack = onBack) {
-        Image(painter = painterResource(id = R.drawable.grocy_logo), contentDescription = "Grocy Logo", modifier = Modifier.size(180.dp))
+        Image(painter = painterResource(id = R.drawable.basil_logo), contentDescription = null, modifier = Modifier.size(180.dp))
         Text("API Key Required", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(16.dp))
-        Text("1. Generate an API Key in Grocy.\n2. Click the Show QR Code button.\n3. Scan the QR code displayed.", textAlign = TextAlign.Left, color = Color.LightGray)
+        Text("1. Create an API key on your server.\n2. Show its QR code.\n3. Scan the QR code.", textAlign = TextAlign.Left, color = Color.LightGray)
         onCameraScan?.let { SetupScanButton(it) }
     }
 }
