@@ -1,0 +1,219 @@
+package com.basil.grocyscanner.domain.model
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Base64
+import java.util.Locale
+
+/** One of Grocy's custom entities: a list of your own, like a library, and the fields its items have. */
+data class UserEntity(
+    val id: Int,
+    val name: String,
+    val caption: String?,
+    val description: String?,
+    // In Grocy's order
+    val fields: List<UserField>,
+) {
+    val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
+
+    /** The userfield entity its items' values belong to. */
+    val fieldEntity: String get() = "userentity-$name"
+}
+
+/** One field of a custom entity, a Grocy userfield. */
+data class UserField(
+    val name: String,
+    val caption: String?,
+    // Grocy's type: text-single-line, number-decimal, date, checkbox, preset-list, image...
+    val type: String,
+    val required: Boolean = false,
+    val defaultValue: String? = null,
+    // A preset list's options
+    val options: List<String> = emptyList(),
+) {
+    val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
+
+    companion object {
+        const val TEXT = "text-single-line"
+        const val LONG_TEXT = "text-multi-line"
+        const val WHOLE_NUMBER = "number-integral"
+        const val NUMBER = "number-decimal"
+        const val MONEY = "number-currency"
+        const val DATE = "date"
+        const val DATETIME = "datetime"
+        const val CHECKBOX = "checkbox"
+        const val PRESET = "preset-list"
+        const val CHECKLIST = "preset-checklist"
+        const val LINK = "link"
+        const val LINK_WITH_TITLE = "link-with-title"
+        const val IMAGE = "image"
+        const val FILE = "file"
+
+        /** A preset list's options from Grocy's config: one per line. */
+        fun optionsOf(config: String?): List<String> =
+            config.orEmpty().split(Regex("\\r\\n|\\r|\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+    }
+}
+
+/** One item of a custom entity (a Grocy userobject) and its values by field name, as text. */
+data class EntityItem(val id: Int, val values: Map<String, String>)
+
+/** A link-with-title value: Grocy keeps it as {"title": ..., "link": ...}. */
+data class TitledLink(val title: String, val link: String)
+
+object EntityValues {
+
+    /** How a value reads on a card: a checkbox reads as its field's name when ticked; pictures don't read. */
+    fun shown(field: UserField, value: String?, locale: Locale = Locale.getDefault()): String {
+        val v = value?.trim().orEmpty()
+        if (v.isEmpty()) return ""
+        return when (field.type) {
+            UserField.CHECKBOX -> if (truthy(v)) field.label else ""
+            // Whole numbers are often years or counts: 1964, not 1,964
+            UserField.WHOLE_NUMBER -> v.toDoubleOrNull()?.toLong()?.toString() ?: v
+            UserField.NUMBER -> v.toDoubleOrNull()?.let { NumberFormat.getNumberInstance(locale).format(it) } ?: v
+            UserField.MONEY -> v.toDoubleOrNull()?.let { NumberFormat.getCurrencyInstance(locale).format(it) } ?: v
+            UserField.DATE -> parseDate(v)?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)) ?: v
+            UserField.DATETIME -> parseDateTime(v)?.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)) ?: v
+            UserField.CHECKLIST -> v.split(',').filter { it.isNotBlank() }.joinToString(", ")
+            UserField.LINK_WITH_TITLE -> parseLink(v).let { it.title.ifEmpty { it.link } }
+            UserField.FILE -> fileName(v)
+            UserField.IMAGE -> ""
+            else -> stripHtml(v)
+        }
+    }
+
+    /** An item's name: its first text (or preset) field with something in it, else any field that reads. */
+    fun titleOf(entity: UserEntity, item: EntityItem, locale: Locale = Locale.getDefault()): String {
+        val fields = entity.fields
+        val text = fields.firstOrNull { (it.type == UserField.TEXT || it.type == UserField.PRESET) && !item.values[it.name].isNullOrBlank() }
+        val any = text ?: fields.firstOrNull { it.type != UserField.IMAGE && it.type != UserField.CHECKBOX && shown(it, item.values[it.name], locale).isNotEmpty() }
+        return any?.let { shown(it, item.values[it.name], locale) } ?: "${entity.label} #${item.id}"
+    }
+
+    /** What a card shows under the title: up to [limit] other values that read as words. */
+    fun metaOf(entity: UserEntity, item: EntityItem, title: String, limit: Int = 3, locale: Locale = Locale.getDefault()): List<String> =
+        entity.fields
+            .filter { it.type !in setOf(UserField.IMAGE, UserField.CHECKBOX, UserField.LONG_TEXT) }
+            .map { shown(it, item.values[it.name], locale) }
+            .filter { it.isNotEmpty() && it != title }
+            .take(limit)
+
+    /** The checkboxes ticked on an item, by their names. */
+    fun ticksOf(entity: UserEntity, item: EntityItem): List<String> =
+        entity.fields.filter { it.type == UserField.CHECKBOX && truthy(item.values[it.name]) }.map { it.label }
+
+    /** The first picture an item has: the field and its value. */
+    fun pictureOf(entity: UserEntity, item: EntityItem): String? =
+        entity.fields.firstOrNull { it.type == UserField.IMAGE && !item.values[it.name].isNullOrBlank() }?.let { item.values[it.name] }
+
+    /**
+     * The items to show, by title (numbers in order), keeping those with every word of [query]
+     * somewhere in their title or values.
+     */
+    fun search(entity: UserEntity, items: List<EntityItem>, query: String, locale: Locale = Locale.getDefault()): List<EntityItem> {
+        val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        return items
+            .map { it to titleOf(entity, it, locale) }
+            .filter { (item, title) ->
+                if (words.isEmpty()) return@filter true
+                val hay = (listOf(title) + entity.fields.map { shown(it, item.values[it.name], locale) }).joinToString(" ").lowercase()
+                words.all { it in hay }
+            }
+            .sortedWith { a, b -> naturalCompare(a.second, b.second) }
+            .map { it.first }
+    }
+
+    /** A new item's values: each field's default, with "now" as today for dates. */
+    fun defaults(entity: UserEntity, now: LocalDateTime): Map<String, String> = entity.fields.associate { field ->
+        val d = field.defaultValue?.trim().orEmpty()
+        field.name to when {
+            field.type == UserField.DATE && d.equals("now", ignoreCase = true) -> now.toLocalDate().toString()
+            field.type == UserField.DATETIME && d.equals("now", ignoreCase = true) -> formatDateTime(now)
+            else -> d
+        }
+    }
+
+    /** The first required field left empty; a checkbox is never empty. */
+    fun missingRequired(entity: UserEntity, values: Map<String, String>): UserField? =
+        entity.fields.firstOrNull { it.required && it.type != UserField.CHECKBOX && values[it.name].isNullOrBlank() }
+
+    fun truthy(value: String?): Boolean = when (value?.trim()?.lowercase()) {
+        null, "", "0", "false", "no", "off" -> false
+        else -> true
+    }
+
+    /** One option of a checklist value ticked or not; the options keep the order they're ticked in. */
+    fun toggleChecklist(value: String, option: String): String {
+        val on = value.split(',').filter { it.isNotBlank() }
+        return (if (option in on) on - option else on + option).joinToString(",")
+    }
+
+    fun checklistOf(value: String?): Set<String> = value.orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+
+    fun parseLink(value: String?): TitledLink {
+        val v = value?.trim().orEmpty()
+        if (v.isEmpty()) return TitledLink("", "")
+        val obj = runCatching { Json.parseToJsonElement(v) as? JsonObject }.getOrNull() ?: return TitledLink("", v)
+        fun field(name: String) = (obj[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        return TitledLink(field("title"), field("link"))
+    }
+
+    /** A link-with-title value, or nothing when both are empty. */
+    fun linkValue(title: String, link: String): String {
+        val t = title.trim()
+        val l = link.trim()
+        if (t.isEmpty() && l.isEmpty()) return ""
+        return JsonObject(mapOf("title" to JsonPrimitive(t), "link" to JsonPrimitive(l))).toString()
+    }
+
+    /** A file field's original name: Grocy keeps "<base64 stored name>_<base64 original name>". */
+    fun fileName(value: String): String {
+        val parts = value.split('_')
+        return runCatching { String(Base64.getDecoder().decode(parts.getOrElse(1) { parts[0] }), Charsets.UTF_8) }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: "File"
+    }
+
+    fun parseDate(value: String?): LocalDate? = value?.trim()?.takeIf { it.length >= 10 }?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+
+    fun parseDateTime(value: String?): LocalDateTime? {
+        val v = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching { LocalDateTime.parse(v.replace(' ', 'T')) }.getOrNull()
+            ?: parseDate(v)?.atStartOfDay()
+    }
+
+    /** Grocy's datetime format. */
+    fun formatDateTime(at: LocalDateTime): String = at.withNano(0).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+
+    /** A JSON value as an item's text: numbers without a needless ".0", booleans as 1 or 0. */
+    fun textOf(value: Any?): String = when (value) {
+        null -> ""
+        is Boolean -> if (value) "1" else "0"
+        is Double -> if (value % 1.0 == 0.0 && kotlin.math.abs(value) < 1e15) value.toLong().toString() else value.toString()
+        is Float -> textOf(value.toDouble())
+        else -> value.toString()
+    }
+
+    private fun stripHtml(v: String): String = ShoppingListNote.htmlToPlainText(v).replace('\n', ' ').trim()
+
+    // "Book 2" before "Book 10", ignoring case
+    internal fun naturalCompare(a: String, b: String): Int {
+        val chunk = Regex("\\d+|\\D+")
+        val pa = chunk.findAll(a.lowercase()).map { it.value }.toList()
+        val pb = chunk.findAll(b.lowercase()).map { it.value }.toList()
+        for (i in 0 until minOf(pa.size, pb.size)) {
+            val nx = pa[i].toBigIntegerOrNull()
+            val ny = pb[i].toBigIntegerOrNull()
+            val c = if (nx != null && ny != null) nx.compareTo(ny) else pa[i].compareTo(pb[i])
+            if (c != 0) return c
+        }
+        return pa.size.compareTo(pb.size)
+    }
+}

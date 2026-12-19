@@ -1,0 +1,452 @@
+package com.basil.grocyscanner.ui.more
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
+import com.basil.grocyscanner.domain.model.MealPlanSection
+import com.basil.grocyscanner.domain.model.Recipe
+import com.basil.grocyscanner.domain.model.RecipeFilter
+import com.basil.grocyscanner.domain.model.RecipeIngredient
+import com.basil.grocyscanner.domain.model.RecipeList
+import com.basil.grocyscanner.domain.model.RecipeReadiness
+import com.basil.grocyscanner.ui.components.ChoiceChip
+import com.basil.grocyscanner.ui.components.ChoiceChips
+import com.basil.grocyscanner.ui.components.ZoomablePhoto
+import com.basil.grocyscanner.ui.components.largerPicture
+import com.basil.grocyscanner.ui.screens.MealSlotSheet
+import com.basil.grocyscanner.ui.sheetBelowHeader
+import com.basil.grocyscanner.ui.theme.SheetPurple
+import com.basil.grocyscanner.ui.theme.SheetScrim
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
+
+/** Grocy's recipes: search, ready or missing, and each one's ingredients, cooking and shopping. */
+@Composable
+fun RecipesScreen(
+    state: RecipesUiState,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onFilterChange: (RecipeFilter) -> Unit,
+    onOpen: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusManager = LocalFocusManager.current
+    LazyColumn(
+        modifier = modifier.fillMaxSize().testTag("recipes_list"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { BackToMore(onBack) }
+        item {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = onQueryChange,
+                placeholder = { Text("Search recipes or ingredients", maxLines = 1) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, contentDescription = "Clear search") }
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                ),
+                modifier = Modifier.fillMaxWidth().testTag("recipes_search"),
+            )
+        }
+        item {
+            ChoiceChips(
+                options = RecipeFilter.entries.map { ChoiceChip(it, "${it.label} (${RecipeList.count(state.recipes, it)})") },
+                selected = state.filter,
+                onSelect = onFilterChange,
+                testTagPrefix = "recipes_filter",
+            )
+        }
+        state.error?.let { error -> item { MoreErrorCard(error, onRetry) } }
+        val shown = state.shown
+        when {
+            shown.isNotEmpty() -> items(shown, key = { it.id }) { recipe -> RecipeCard(recipe, onClick = { onOpen(recipe.id) }) }
+            !state.loaded && state.isLoading -> item {
+                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            state.recipes.isNotEmpty() -> item { MoreEmpty(Icons.Default.Search, "No recipes match", "Try other words, or All.") }
+            state.loaded -> item {
+                MoreEmpty(
+                    Icons.AutoMirrored.Filled.MenuBook,
+                    "No recipes yet",
+                    "Add recipes with their ingredients in Basil Web or Grocy, and Basil shows when you have everything to cook them.",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecipeCard(recipe: Recipe, onClick: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("recipe_${recipe.id}"),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RecipePicture(recipe, 52.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(recipe.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        RecipeList.servingsText(recipe.servings),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ReadinessTag(recipe)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadinessTag(recipe: Recipe) {
+    when (recipe.readiness) {
+        RecipeReadiness.READY -> Tag("READY TO COOK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+        RecipeReadiness.ON_LIST -> Tag("MISSING ONES ON THE LIST", AmberContainer, AmberContent)
+        RecipeReadiness.MISSING -> Tag(
+            recipe.missingCount?.takeIf { it > 0 }?.let { "MISSING $it" } ?: "MISSING SOME",
+            RedContainer,
+            RedContent,
+        )
+        RecipeReadiness.UNKNOWN -> Unit
+    }
+}
+
+@Composable
+private fun RecipePicture(recipe: Recipe, size: Dp, zoom: Boolean = true) {
+    val fallback: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.Restaurant, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(size / 2))
+        }
+    }
+    val url = recipe.pictureUrl ?: return fallback()
+    val box = Modifier
+        .size(size)
+        .clip(RoundedCornerShape(12.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant)
+    // In a sheet the large photo would open behind it, so there it's just the picture
+    if (!zoom) {
+        SubcomposeAsyncImage(
+            model = url,
+            contentDescription = recipe.name,
+            contentScale = ContentScale.Crop,
+            loading = { fallback() },
+            error = { fallback() },
+            modifier = box,
+        )
+        return
+    }
+    ZoomablePhoto(
+        key = "recipe_photo_${recipe.id}_$size",
+        model = url,
+        fullModel = largerPicture(url),
+        description = recipe.name,
+        modifier = box,
+    ) { imageModifier ->
+        SubcomposeAsyncImage(
+            model = url,
+            contentDescription = recipe.name,
+            contentScale = ContentScale.Crop,
+            loading = { fallback() },
+            error = { fallback() },
+            modifier = imageModifier,
+        )
+    }
+}
+
+/**
+ * One recipe: its ingredients against stock at the servings it's cooked for, cooking it,
+ * missing ones to the shopping list, putting it on the plan, and its instructions.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RecipeSheet(
+    state: RecipesUiState,
+    // Grocy's meal plan sections, for Plan it; null when the meal plan is off
+    mealSections: List<MealPlanSection>?,
+    onServings: (Int) -> Unit,
+    onCook: () -> Unit,
+    onShopMissing: () -> Unit,
+    onPlan: (LocalDate, Int?, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val recipe = state.open ?: return
+    var confirmCook by remember { mutableStateOf(false) }
+    var planning by remember { mutableStateOf(false) }
+    val ingredients = state.ingredients
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.sheetBelowHeader(),
+        containerColor = SheetPurple,
+        scrimColor = SheetScrim,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                .testTag("recipe_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                RecipePicture(recipe, 72.dp, zoom = false)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(recipe.name, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    ReadinessTag(recipe)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { confirmCook = true },
+                    enabled = !state.isBusy && ingredients != null && ingredients.all.isNotEmpty(),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("recipe_cook"),
+                ) {
+                    Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Cook it", modifier = Modifier.padding(start = 6.dp))
+                }
+                OutlinedButton(
+                    onClick = onShopMissing,
+                    enabled = !state.isBusy && (ingredients?.shortCount ?: 0) > 0,
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("recipe_shop"),
+                ) {
+                    Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Missing to list", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                }
+            }
+            if (mealSections != null) {
+                OutlinedButton(
+                    onClick = { planning = true },
+                    enabled = !state.isBusy,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_plan"),
+                ) {
+                    Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Plan it", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+            ServingsStepper(recipe, enabled = !state.isBusy, onServings = onServings)
+            Text("Ingredients", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            when {
+                state.ingredientsError != null -> Text(state.ingredientsError, color = MaterialTheme.colorScheme.error)
+                ingredients == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                ingredients.all.isEmpty() -> Text(
+                    "No ingredients yet. Add them in Basil Web or Grocy, and Basil checks them against your stock.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> ingredients.groups.forEach { (group, rows) ->
+                    group?.let { Text(it, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp)) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { rows.forEach { IngredientRow(it) } }
+                }
+            }
+            recipe.costs?.let { costs ->
+                Text(
+                    "About ${NumberFormat.getCurrencyInstance().format(costs)} at last prices",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (recipe.instructions.isNotBlank()) {
+                Text("Instructions", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(recipe.instructions, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+
+    if (confirmCook) {
+        AlertDialog(
+            onDismissRequest = { confirmCook = false },
+            icon = { Icon(Icons.Default.Restaurant, contentDescription = null) },
+            title = { Text("Cook ${recipe.name}?") },
+            text = { Text("This takes the ingredients for ${RecipeList.servingsText(recipe.servings)} out of stock.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmCook = false
+                        onCook()
+                    },
+                    modifier = Modifier.testTag("recipe_cook_confirm"),
+                ) { Text("Cook it") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCook = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (planning && mealSections != null) {
+        val today = LocalDate.now()
+        MealSlotSheet(
+            title = "Plan ${recipe.name}",
+            startDay = today,
+            startSectionId = null,
+            sections = mealSections,
+            today = today,
+            actionLabel = "Plan it",
+            onPick = { day, sectionId ->
+                planning = false
+                val dayText = when (day) {
+                    today -> "today"
+                    today.plusDays(1) -> "tomorrow"
+                    else -> day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+                }
+                val section = mealSections.firstOrNull { it.id == sectionId }?.name?.lowercase()
+                onPlan(day, sectionId, listOfNotNull(dayText, section).joinToString(" "))
+            },
+            onDismiss = { planning = false },
+        )
+    }
+}
+
+@Composable
+private fun ServingsStepper(recipe: Recipe, enabled: Boolean, onServings: (Int) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
+            .padding(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(RecipeList.servingsText(recipe.servings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (recipe.baseServings != recipe.servings) {
+                    "The recipe is for ${RecipeList.servingsText(recipe.baseServings).substringBefore(' ')}; amounts are scaled"
+                } else {
+                    "Amounts below are for this many"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        FilledTonalIconButton(
+            onClick = { onServings(-1) },
+            enabled = enabled && recipe.servings > 1,
+            modifier = Modifier.testTag("recipe_servings_less"),
+        ) { Icon(Icons.Default.Remove, contentDescription = "Fewer servings") }
+        Spacer(Modifier.size(6.dp))
+        FilledTonalIconButton(
+            onClick = { onServings(1) },
+            enabled = enabled,
+            modifier = Modifier.testTag("recipe_servings_more"),
+        ) { Icon(Icons.Default.Add, contentDescription = "More servings") }
+    }
+}
+
+@Composable
+private fun IngredientRow(ingredient: RecipeIngredient) {
+    val (icon, tint) = when {
+        ingredient.inStock -> Icons.Default.Check to MaterialTheme.colorScheme.secondary
+        ingredient.onList -> Icons.Default.ShoppingCart to AmberContent
+        else -> Icons.Default.ErrorOutline to RedContent
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(
+            modifier = Modifier.size(28.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp)) }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(ingredient.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            ingredient.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(
+                ingredient.status,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (ingredient.inStock) MaterialTheme.colorScheme.onSurfaceVariant else tint,
+            )
+        }
+        Text(ingredient.amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}

@@ -192,7 +192,7 @@ class DeviceSettings(
 
 
 /** Which tab Settings was opened from: its settings come first, the rest wait behind Show all. */
-enum class SettingsMode { SCAN, STOCK, SHOP, PLAN }
+enum class SettingsMode { SCAN, STOCK, SHOP, PLAN, MORE }
 
 private enum class SettingsSection { SCANNING, STOCK, SHOP, NOTIFICATIONS, MEAL_PLANNER, INTELLIGENCE, DEVICE, GROCY, ABOUT }
 
@@ -201,6 +201,8 @@ private fun SettingsMode.sections(): List<SettingsSection> = when (this) {
     SettingsMode.STOCK -> listOf(SettingsSection.STOCK)
     SettingsMode.SHOP -> listOf(SettingsSection.SHOP, SettingsSection.NOTIFICATIONS)
     SettingsMode.PLAN -> listOf(SettingsSection.MEAL_PLANNER)
+    // More's Settings card: this device and the server
+    SettingsMode.MORE -> listOf(SettingsSection.DEVICE, SettingsSection.GROCY)
 }
 
 /** One row of a settings card, and the words a search finds it by besides its card's heading. */

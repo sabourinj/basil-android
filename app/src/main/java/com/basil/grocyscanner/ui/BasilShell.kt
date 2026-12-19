@@ -21,6 +21,17 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.MoveDown
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material3.SnackbarResult
+import com.basil.grocyscanner.ui.more.ChoreSheet
+import com.basil.grocyscanner.ui.more.ChoresScreen
+import com.basil.grocyscanner.ui.more.EntityItemSheet
+import com.basil.grocyscanner.ui.more.EntityScreen
+import com.basil.grocyscanner.ui.more.MoreHub
+import com.basil.grocyscanner.ui.more.MorePage
+import com.basil.grocyscanner.ui.more.RecipeSheet
+import com.basil.grocyscanner.ui.more.RecipesScreen
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TakeoutDining
 import com.basil.grocyscanner.ui.components.LeftoverSheet
@@ -111,6 +122,8 @@ enum class BasilTab(
     INVENTORY(R.string.nav_inventory, StockIcons.Filled, StockIcons.Outlined),
     PLAN(R.string.nav_plan, Icons.Filled.Restaurant, Icons.Outlined.Restaurant),
     RESTOCK(R.string.nav_restock, Icons.Filled.ShoppingCart, Icons.Outlined.ShoppingCart),
+    // Recipes, Chores and Settings, as Basil Web's More
+    MORE(R.string.nav_more, Icons.Filled.GridView, Icons.Outlined.GridView),
     SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, inBar = false),
     // Opened from the Stock tab's header
     AUDIT(R.string.nav_audit, Icons.Filled.Style, Icons.Outlined.Style, inBar = false),
@@ -194,6 +207,34 @@ fun BasilShell(
     val mealPlan by viewModel.mealPlan.collectAsStateWithLifecycle()
     val planNews by viewModel.planNews.collectAsStateWithLifecycle()
 
+    // More: Grocy's feature flags decide which of its pages show
+    val features by viewModel.more.features.collectAsStateWithLifecycle()
+    val recipes by viewModel.more.recipes.collectAsStateWithLifecycle()
+    val chores by viewModel.more.chores.collectAsStateWithLifecycle()
+    val choreUndo by viewModel.more.choreUndo.collectAsStateWithLifecycle()
+    val entities by viewModel.more.entities.collectAsStateWithLifecycle()
+    var morePage by rememberSaveable { mutableStateOf(MorePage.HUB) }
+    // The custom entity open under More
+    var entityId by rememberSaveable { mutableStateOf<Int?>(null) }
+    // The flags, and what's due for More's badge, once Basil opens
+    LaunchedEffect(Unit) { viewModel.more.load() }
+    LaunchedEffect(selectedTab, morePage) {
+        if (selectedTab != BasilTab.MORE) return@LaunchedEffect
+        when (morePage) {
+            MorePage.HUB -> viewModel.more.load()
+            MorePage.RECIPES -> viewModel.more.loadRecipes()
+            MorePage.CHORES -> viewModel.more.loadChores()
+            MorePage.ENTITY -> entityId?.let { viewModel.more.loadItems(it) }
+        }
+    }
+    // A page Grocy has turned off goes back to More's list
+    LaunchedEffect(features, morePage) {
+        if ((morePage == MorePage.RECIPES && !features.recipes) || (morePage == MorePage.CHORES && !features.chores)) morePage = MorePage.HUB
+    }
+    // Each entity has a search of its own
+    LaunchedEffect(entityId) { viewModel.more.setEntityQuery("") }
+    BackHandler(enabled = selectedTab == BasilTab.MORE && morePage != MorePage.HUB) { morePage = MorePage.HUB }
+
     // Basil on screen or not: meal ideas notify only while it isn't
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activity = LocalContext.current as? android.app.Activity
@@ -224,10 +265,16 @@ fun BasilShell(
 
     // What is still to buy: items on the shopping list not yet ticked off
     val restockBadge = uiState.shoppingListItems.count { !it.isDone }
+    // Chores overdue or due today
+    val moreBadge = if (features.chores) chores.dueNow() else 0
 
     @Composable
     fun TabIcon(tab: BasilTab, selected: Boolean) {
-        val badge = if (tab == BasilTab.RESTOCK) restockBadge else 0
+        val badge = when (tab) {
+            BasilTab.RESTOCK -> restockBadge
+            BasilTab.MORE -> moreBadge
+            else -> 0
+        }
         // Meal ideas (or a planned meal) ready while Plan isn't showing: the icon turns green
         // and the AI sparkle twinkles around it until Plan is opened
         val news = tab == BasilTab.PLAN && planNews && !selected
@@ -255,6 +302,13 @@ fun BasilShell(
     val snackbarScope = rememberCoroutineScope()
     val showMessage: (String, Boolean) -> Unit = remember(snackbarHostState) {
         { message, isError -> snackbarScope.launch { snackbarHostState.showSnackbar(BasilSnackbarVisuals(message, isError)) } }
+    }
+    // A chore just done: its message offers Undo
+    LaunchedEffect(choreUndo) {
+        val undo = choreUndo ?: return@LaunchedEffect
+        viewModel.more.consumeChoreUndo()
+        val result = snackbarHostState.showSnackbar(BasilSnackbarVisuals(undo.message, isError = false, actionLabel = "Undo"))
+        if (result == SnackbarResult.ActionPerformed) viewModel.more.undoChore(undo.logId, undo.choreId)
     }
     CompositionLocalProvider(LocalBasilMessage provides showMessage) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -352,7 +406,12 @@ fun BasilShell(
                                 Icon(Icons.Outlined.Style, contentDescription = "Stock audit")
                             }
                         }
-                        val title = stringResource(tab = selectedTab)
+                        val title = when {
+                            selectedTab == BasilTab.MORE && morePage == MorePage.RECIPES -> "Recipes"
+                            selectedTab == BasilTab.MORE && morePage == MorePage.CHORES -> "Chores"
+                            selectedTab == BasilTab.MORE && morePage == MorePage.ENTITY -> entities.entity(entityId)?.label ?: "More"
+                            else -> stringResource(tab = selectedTab)
+                        }
                         BasilHeader(
                             screenTitle = title,
                             actions = {
@@ -364,7 +423,7 @@ fun BasilShell(
                                         leftoverAction()
                                         transferAction()
                                     }
-                                    BasilTab.RESTOCK, BasilTab.PLAN, BasilTab.SETTINGS, BasilTab.AUDIT -> Unit
+                                    BasilTab.RESTOCK, BasilTab.PLAN, BasilTab.MORE, BasilTab.SETTINGS, BasilTab.AUDIT -> Unit
                                 }
                                 settingsAction()
                             },
@@ -438,6 +497,59 @@ fun BasilShell(
                                 onRefreshBackend = { viewModel.refreshBackend() },
                             ) }
 
+                            BasilTab.MORE -> when (morePage) {
+                                MorePage.HUB -> MoreHub(
+                                    features = features,
+                                    recipes = recipes,
+                                    chores = chores,
+                                    entities = entities.entities,
+                                    onOpen = { morePage = it },
+                                    onOpenEntity = {
+                                        entityId = it
+                                        morePage = MorePage.ENTITY
+                                    },
+                                    onOpenSettings = { settingsOpen = true },
+                                )
+                                MorePage.RECIPES -> PullToRefresh(recipes.isLoading, { viewModel.more.loadRecipes(announce = true) }) {
+                                    RecipesScreen(
+                                        state = recipes,
+                                        onBack = { morePage = MorePage.HUB },
+                                        onRetry = { viewModel.more.loadRecipes() },
+                                        onQueryChange = viewModel.more::setRecipeQuery,
+                                        onFilterChange = viewModel.more::setRecipeFilter,
+                                        onOpen = viewModel.more::openRecipe,
+                                    )
+                                }
+                                MorePage.CHORES -> PullToRefresh(chores.isLoading, { viewModel.more.loadChores(announce = true) }) {
+                                    ChoresScreen(
+                                        state = chores,
+                                        onBack = { morePage = MorePage.HUB },
+                                        onRetry = { viewModel.more.loadChores() },
+                                        onOnlyMine = viewModel.more::setOnlyMine,
+                                        onDone = { viewModel.more.trackChore(it) },
+                                        onOpen = viewModel.more::openChore,
+                                    )
+                                }
+                                MorePage.ENTITY -> {
+                                    val entity = entities.entity(entityId)
+                                    if (entity == null) {
+                                        // Not read yet after the app came back, or gone from Grocy
+                                        LaunchedEffect(entities.entities) { if (entities.entities.isNotEmpty()) morePage = MorePage.HUB }
+                                    } else {
+                                        PullToRefresh(entity.id in entities.loadingItems, { viewModel.more.loadItems(entity.id, announce = true) }) {
+                                            EntityScreen(
+                                                entity = entity,
+                                                state = entities,
+                                                onBack = { morePage = MorePage.HUB },
+                                                onRetry = { viewModel.more.loadItems(entity.id) },
+                                                onQueryChange = viewModel.more::setEntityQuery,
+                                                onOpen = { itemId -> viewModel.more.openItem(entity.id, itemId) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             // Settings opens as a sheet; this is never the tab on screen
                             BasilTab.SETTINGS -> Unit
 
@@ -506,6 +618,7 @@ fun BasilShell(
                 BasilTab.INVENTORY, BasilTab.AUDIT -> SettingsMode.STOCK
                 BasilTab.RESTOCK -> SettingsMode.SHOP
                 BasilTab.PLAN -> SettingsMode.PLAN
+                BasilTab.MORE -> SettingsMode.MORE
                 BasilTab.SCAN, BasilTab.SETTINGS -> SettingsMode.SCAN
             },
             uiState = uiState,
@@ -524,6 +637,51 @@ fun BasilShell(
                 )
             },
             onDismiss = { settingsOpen = false },
+        )
+    }
+
+    if (selectedTab == BasilTab.MORE && recipes.open != null) {
+        // Plan it needs the meal plan's sections, which load with the Plan tab
+        LaunchedEffect(Unit) { if (features.mealPlan && mealPlan.week == null) viewModel.loadMealPlan() }
+        RecipeSheet(
+            state = recipes,
+            mealSections = if (features.mealPlan) mealPlan.week?.sections.orEmpty() else null,
+            onServings = { by -> recipes.openId?.let { viewModel.more.changeServings(it, by) } },
+            onCook = { recipes.openId?.let(viewModel.more::cook) },
+            onShopMissing = { recipes.openId?.let(viewModel.more::addMissingToShoppingList) },
+            onPlan = { day, sectionId, whenText ->
+                recipes.openId?.let { id ->
+                    viewModel.more.planRecipe(id, day, sectionId, whenText) {
+                        if (mealPlan.week != null) viewModel.loadMealPlan()
+                    }
+                }
+            },
+            onDismiss = viewModel.more::closeRecipe,
+        )
+    }
+
+    entities.editing?.let { edit ->
+        val entity = entities.entity(edit.entityId)
+        if (selectedTab == BasilTab.MORE && entity != null) {
+            EntityItemSheet(
+                entity = entity,
+                edit = edit,
+                isSaving = entities.isSaving,
+                serverUrl = entities.serverUrl,
+                onSave = viewModel.more::saveItem,
+                onDelete = viewModel.more::deleteItem,
+                onDismiss = viewModel.more::closeItem,
+            )
+        }
+    }
+
+    if (selectedTab == BasilTab.MORE && chores.open != null) {
+        ChoreSheet(
+            state = chores,
+            onDone = { day -> chores.openId?.let { viewModel.more.trackChore(it, day = day) } },
+            onSkip = { chores.openId?.let { viewModel.more.trackChore(it, skipped = true) } },
+            onUndo = { logId -> chores.openId?.let { viewModel.more.undoChore(logId, it) } },
+            onDismiss = viewModel.more::closeChore,
         )
     }
 

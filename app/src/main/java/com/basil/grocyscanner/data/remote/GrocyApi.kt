@@ -16,6 +16,7 @@ import io.ktor.http.content.TextContent
 import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -336,6 +337,28 @@ data class GrocyUserfieldDto(
     val id: GrocyInt = 0,
     val name: String = "",
     val entity: String = "",
+    val caption: String? = null,
+    // text-single-line, number-decimal, date, checkbox, preset-list, image...
+    val type: String? = null,
+    @SerialName("sort_number") val sortNumber: GrocyIntOrNull = null,
+    @SerialName("input_required") val inputRequired: GrocyIntOrNull = null,
+    @SerialName("default_value") val defaultValue: String? = null,
+    // A preset list's options, one per line
+    val config: String? = null,
+)
+
+/** One of Grocy's custom entities: a list of your own, like a library, with userfields as its fields. */
+@Serializable
+data class GrocyUserEntityDto(
+    val id: GrocyInt = 0,
+    val name: String = "",
+    val caption: String? = null,
+    val description: String? = null,
+)
+
+@Serializable
+data class GrocyUserObjectCreateRequest(
+    @SerialName("userentity_id") val userentityId: GrocyInt,
 )
 
 @Serializable
@@ -354,6 +377,11 @@ data class GrocyRecipeDto(
     val name: String? = null,
     @SerialName("picture_file_name") val pictureFileName: String? = null,
     @SerialName("base_servings") val baseServings: GrocyDoubleOrNull = null,
+    // What the ingredients, cooking and missing ones are scaled to
+    @SerialName("desired_servings") val desiredServings: GrocyDoubleOrNull = null,
+    // The instructions, as HTML
+    val description: String? = null,
+    // "normal" for a recipe; Grocy keeps meal plan days and weeks as recipes too
     val type: String? = null,
 )
 
@@ -361,8 +389,125 @@ data class GrocyRecipeDto(
 data class GrocyRecipeFulfillmentDto(
     @SerialName("recipe_id") val recipeId: GrocyInt = 0,
     @SerialName("need_fulfilled") val needFulfilled: GrocyIntOrNull = null,
+    // Everything is in stock or on the shopping list
+    @SerialName("need_fulfilled_with_shopping_list") val needFulfilledWithShoppingList: GrocyIntOrNull = null,
     @SerialName("missing_products_count") val missingProductsCount: GrocyIntOrNull = null,
+    // At last prices, for the desired servings
+    val costs: GrocyDoubleOrNull = null,
+    // Higher when ingredients are due soon
+    @SerialName("due_score") val dueScore: GrocyDoubleOrNull = null,
 )
+
+/** One ingredient of a recipe with what stock has of it (Grocy's recipes_pos_resolved). */
+@Serializable
+data class GrocyRecipeIngredientDto(
+    val id: GrocyInt = 0,
+    @SerialName("recipe_id") val recipeId: GrocyInt = 0,
+    @SerialName("product_id") val productId: GrocyIntOrNull = null,
+    // In the product's stock unit, scaled to the recipe's desired servings
+    @SerialName("recipe_amount") val recipeAmount: GrocyDoubleOrNull = null,
+    // The unit the recipe gives it in
+    @SerialName("qu_id") val quId: GrocyIntOrNull = null,
+    // Free text instead of an amount, e.g. "a pinch"
+    @SerialName("recipe_variable_amount") val variableAmount: String? = null,
+    @SerialName("stock_amount") val stockAmount: GrocyDoubleOrNull = null,
+    @SerialName("need_fulfilled") val needFulfilled: GrocyIntOrNull = null,
+    @SerialName("need_fulfilled_with_shopping_list") val needFulfilledWithShoppingList: GrocyIntOrNull = null,
+    @SerialName("missing_amount") val missingAmount: GrocyDoubleOrNull = null,
+    @SerialName("amount_on_shopping_list") val amountOnShoppingList: GrocyDoubleOrNull = null,
+    val note: String? = null,
+    @SerialName("ingredient_group") val ingredientGroup: String? = null,
+    @SerialName("product_name") val productName: String? = null,
+)
+
+/** How many of one unit make one of another, for a product (Grocy's quantity_unit_conversions_resolved). */
+@Serializable
+data class GrocyUnitConversionDto(
+    @SerialName("product_id") val productId: GrocyIntOrNull = null,
+    @SerialName("from_qu_id") val fromQuId: GrocyInt = 0,
+    @SerialName("to_qu_id") val toQuId: GrocyInt = 0,
+    val factor: GrocyDoubleOrNull = null,
+)
+
+@Serializable
+data class GrocyRecipeShoppingListRequest(
+    val excludedProductIds: List<Int> = emptyList(),
+)
+
+@Serializable
+data class GrocyMealPlanRecipeRequest(
+    val day: String,
+    @SerialName("recipe_id") val recipeId: GrocyInt,
+    @SerialName("recipe_servings") val recipeServings: GrocyDouble,
+    val type: String = "recipe",
+    @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
+)
+
+/** A chore as Grocy's /chores lists it: when it was last done and is next due, and whose turn. */
+@Serializable
+data class GrocyChoreCurrentDto(
+    @SerialName("chore_id") val choreId: GrocyInt = 0,
+    @SerialName("chore_name") val choreName: String? = null,
+    @SerialName("last_tracked_time") val lastTrackedTime: String? = null,
+    // "2999-12-31 23:59:59" for a chore with no schedule
+    @SerialName("next_estimated_execution_time") val nextEstimatedExecutionTime: String? = null,
+    @SerialName("track_date_only") val trackDateOnly: GrocyIntOrNull = null,
+    @SerialName("next_execution_assigned_to_user_id") val nextExecutionAssignedToUserId: GrocyIntOrNull = null,
+    @SerialName("next_execution_assigned_user") val nextExecutionAssignedUser: GrocyUserDto? = null,
+)
+
+/** A chore's own definition: its schedule and description. */
+@Serializable
+data class GrocyChoreDto(
+    val id: GrocyInt = 0,
+    val name: String? = null,
+    val description: String? = null,
+    @SerialName("period_type") val periodType: String? = null,
+    @SerialName("period_interval") val periodInterval: GrocyIntOrNull = null,
+    // Weekly: the days, e.g. "monday,thursday"
+    @SerialName("period_config") val periodConfig: String? = null,
+    // Monthly: the day of the month
+    @SerialName("period_days") val periodDays: GrocyIntOrNull = null,
+    @SerialName("track_date_only") val trackDateOnly: GrocyIntOrNull = null,
+    val active: GrocyIntOrNull = null,
+    @SerialName("assignment_type") val assignmentType: String? = null,
+    @SerialName("consume_product_on_execution") val consumeProductOnExecution: GrocyIntOrNull = null,
+    @SerialName("product_id") val productId: GrocyIntOrNull = null,
+    @SerialName("product_amount") val productAmount: GrocyDoubleOrNull = null,
+)
+
+/** One time a chore was done or skipped. */
+@Serializable
+data class GrocyChoreLogDto(
+    val id: GrocyInt = 0,
+    @SerialName("chore_id") val choreId: GrocyInt = 0,
+    @SerialName("tracked_time") val trackedTime: String? = null,
+    @SerialName("done_by_user_id") val doneByUserId: GrocyIntOrNull = null,
+    val undone: GrocyIntOrNull = null,
+    val skipped: GrocyIntOrNull = null,
+)
+
+@Serializable
+data class GrocyChoreExecuteRequest(
+    // "yyyy-MM-dd HH:mm:ss"; now when left out
+    @SerialName("tracked_time") val trackedTime: String? = null,
+    val skipped: Boolean = false,
+)
+
+@Serializable
+data class GrocyUserDto(
+    val id: GrocyInt = 0,
+    val username: String? = null,
+    @SerialName("first_name") val firstName: String? = null,
+    @SerialName("last_name") val lastName: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+) {
+    /** The name Grocy shows for them: the display name, else first and last, else the username. */
+    val shownName: String
+        get() = displayName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: listOfNotNull(firstName?.trim(), lastName?.trim()).filter { it.isNotEmpty() }.joinToString(" ").takeIf { it.isNotEmpty() }
+            ?: username.orEmpty()
+}
 
 @Serializable
 data class GrocyShoppingListDto(
@@ -611,6 +756,55 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun getRecipes(): List<GrocyRecipeDto> = get("objects/recipes")
 
     suspend fun getRecipesFulfillment(): List<GrocyRecipeFulfillmentDto> = get("recipes/fulfillment")
+
+    // Grocy's feature flags (FEATURE_FLAG_RECIPES, FEATURE_FLAG_CHORES...) and other settings
+    suspend fun getSystemConfig(): JsonObject = get("system/config")
+
+    suspend fun getRecipeIngredients(recipeId: Int): List<GrocyRecipeIngredientDto> =
+        get("objects/recipes_pos_resolved", listOf("recipe_id=$recipeId"))
+
+    suspend fun getUnitConversions(): List<GrocyUnitConversionDto> = get("objects/quantity_unit_conversions_resolved")
+
+    // Takes the ingredients for the recipe's desired servings out of stock
+    suspend fun consumeRecipe(recipeId: Int): GrocyReply = send(HttpMethod.Post, "recipes/$recipeId/consume")
+
+    suspend fun addRecipeMissingToShoppingList(recipeId: Int): GrocyReply =
+        send(
+            HttpMethod.Post,
+            "recipes/$recipeId/add-not-fulfilled-products-to-shoppinglist",
+            json(GrocyRecipeShoppingListRequest()),
+        )
+
+    suspend fun createMealPlanRecipe(body: GrocyMealPlanRecipeRequest): GrocyReply =
+        send(HttpMethod.Post, "objects/meal_plan", json(body))
+
+    // What's due, with whose turn it is
+    suspend fun getChores(): List<GrocyChoreCurrentDto> = get("chores")
+
+    suspend fun getChoreDefinitions(): List<GrocyChoreDto> = get("objects/chores")
+
+    suspend fun getChoreLog(choreId: Int): List<GrocyChoreLogDto> =
+        get("objects/chores_log", listOf("chore_id=$choreId", "undone=0"))
+
+    // Done (or skipped) now or at tracked_time; the answer is the log row, whose id undoes it
+    suspend fun executeChore(choreId: Int, body: GrocyChoreExecuteRequest): GrocyReply =
+        send(HttpMethod.Post, "chores/$choreId/execute", json(body))
+
+    suspend fun undoChoreExecution(logId: Int): GrocyReply = send(HttpMethod.Post, "chores/executions/$logId/undo")
+
+    // Custom entities and their items ("userobjects"); an item's values are the userfields of
+    // "userentity-<name>". Basil Server sends them with the list, Grocy needs one request each.
+    suspend fun getUserEntities(): List<GrocyUserEntityDto> = get("objects/userentities")
+
+    suspend fun getUserObjects(entityId: Int): JsonArray = get("objects/userobjects", listOf("userentity_id=$entityId"))
+
+    suspend fun createUserObject(body: GrocyUserObjectCreateRequest): GrocyCreatedObjectResponse =
+        send(HttpMethod.Post, "objects/userobjects", json(body)).orThrow().decode()
+
+    suspend fun deleteUserObject(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/userobjects/$id")
+
+    // Needs Grocy's user admin permission; without it, chores still carry their assignee's name
+    suspend fun getUsers(): List<GrocyUserDto> = get("users")
 
     suspend fun getShoppingList(): List<GrocyShoppingListItemDto> = get("objects/shopping_list")
 

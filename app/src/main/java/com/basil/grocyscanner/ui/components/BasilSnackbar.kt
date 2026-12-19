@@ -35,8 +35,9 @@ class BasilSnackbarVisuals(
     override val message: String,
     val isError: Boolean,
     override val duration: SnackbarDuration = if (isError) SnackbarDuration.Long else SnackbarDuration.Short,
+    // A button on the message, e.g. Undo
+    override val actionLabel: String? = null,
 ) : SnackbarVisuals {
-    override val actionLabel: String? = null
     override val withDismissAction: Boolean = false
 }
 

@@ -43,6 +43,9 @@ class InventoryRepository(
 
     val settingsFlow: Flow<BasilSettings> = settingsStore.settingsFlow
 
+    /** Grocy's recipes and chores, for the pages under More. */
+    val household = GrocyHouseholdSource(settingsStore)
+
     fun observeItems(userId: String): Flow<List<InventoryItem>> {
         return settingsStore.settingsFlow
             .map { it.grocyServerUrl }
@@ -115,6 +118,7 @@ class InventoryRepository(
             apiKey = apiKey,
             switchToGrocy = true,
         )
+        household.reset()
         return grocyDataSource.refresh()
     }
 
@@ -129,6 +133,7 @@ class InventoryRepository(
 
     suspend fun clearGrocyConfig() {
         settingsStore.clearGrocyConfig()
+        household.reset()
     }
 
     suspend fun handleBarcodeScanned(

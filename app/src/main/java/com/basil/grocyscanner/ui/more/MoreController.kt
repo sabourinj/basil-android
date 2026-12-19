@@ -1,0 +1,415 @@
+package com.basil.grocyscanner.ui.more
+
+import com.basil.grocyscanner.data.remote.GrocyFeatures
+import com.basil.grocyscanner.data.repository.GrocyHouseholdSource
+import com.basil.grocyscanner.domain.model.Chore
+import com.basil.grocyscanner.domain.model.ChoreLogEntry
+import com.basil.grocyscanner.domain.model.EntityItem
+import com.basil.grocyscanner.domain.model.EntityValues
+import com.basil.grocyscanner.domain.model.UserEntity
+import com.basil.grocyscanner.domain.model.ChoreSchedule
+import com.basil.grocyscanner.domain.model.Recipe
+import com.basil.grocyscanner.domain.model.RecipeFilter
+import com.basil.grocyscanner.domain.model.RecipeIngredients
+import com.basil.grocyscanner.domain.model.RecipeList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+data class RecipesUiState(
+    val recipes: List<Recipe> = emptyList(),
+    val loaded: Boolean = false,
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val query: String = "",
+    val filter: RecipeFilter = RecipeFilter.ALL,
+    // Ingredient names of the recipes opened so far, which search looks in too
+    val ingredientNames: Map<Int, List<String>> = emptyMap(),
+    // The recipe open in its sheet
+    val openId: Int? = null,
+    val ingredients: RecipeIngredients? = null,
+    val ingredientsError: String? = null,
+    // Cooking, adding to the list or planning: its buttons wait
+    val isBusy: Boolean = false,
+) {
+    val shown: List<Recipe> get() = RecipeList.filter(recipes, filter, query, ingredientNames)
+    val open: Recipe? get() = openId?.let { id -> recipes.firstOrNull { it.id == id } }
+}
+
+data class ChoresUiState(
+    val chores: List<Chore> = emptyList(),
+    val loaded: Boolean = false,
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val soonDays: Int = 5,
+    val myUserId: Int? = null,
+    // Just the chores whose turn is yours
+    val onlyMine: Boolean = false,
+    // The chore open in its sheet, and its latest times done
+    val openId: Int? = null,
+    val log: List<ChoreLogEntry>? = null,
+    val isBusy: Boolean = false,
+) {
+    val open: Chore? get() = openId?.let { id -> chores.firstOrNull { it.id == id } }
+
+    // Someone's turn is tracked for some chore: the My turn filter makes sense
+    val hasAssignments: Boolean get() = chores.any { it.assigneeId != null }
+
+    fun dueNow(now: LocalDateTime = LocalDateTime.now()): Int = ChoreSchedule.dueNowCount(chores, now, soonDays)
+}
+
+data class EntitiesUiState(
+    // Grocy's custom entities, each a page under More
+    val entities: List<UserEntity> = emptyList(),
+    // Items by entity id, once read
+    val items: Map<Int, List<EntityItem>> = emptyMap(),
+    val loadingItems: Set<Int> = emptySet(),
+    val error: String? = null,
+    val query: String = "",
+    // The item being added (id null) or changed, in its sheet
+    val editing: EntityEdit? = null,
+    val isSaving: Boolean = false,
+    // For the items' pictures
+    val serverUrl: String = "",
+) {
+    fun entity(id: Int?): UserEntity? = id?.let { entities.firstOrNull { e -> e.id == it } }
+}
+
+/** An item of [entityId] open in its sheet: [itemId] null for a new one, and its values as first read. */
+data class EntityEdit(val entityId: Int, val itemId: Int?, val values: Map<String, String>)
+
+/** A chore just done or skipped, which the snackbar offers to undo. */
+data class ChoreUndo(val logId: Int, val choreId: Int, val message: String)
+
+/**
+ * Recipes and Chores, the pages under More: their state and what they do in Grocy. Messages go
+ * to the app's snackbar through [message]; [onStockChanged] re-reads stock and the shopping list
+ * after something changes them.
+ */
+class MoreController(
+    private val scope: CoroutineScope,
+    private val source: GrocyHouseholdSource,
+    private val message: (String) -> Unit,
+    private val onStockChanged: () -> Unit,
+) {
+    private val _features = MutableStateFlow(GrocyFeatures())
+    val features: StateFlow<GrocyFeatures> = _features.asStateFlow()
+
+    private val _recipes = MutableStateFlow(RecipesUiState())
+    val recipes: StateFlow<RecipesUiState> = _recipes.asStateFlow()
+
+    private val _chores = MutableStateFlow(ChoresUiState())
+    val chores: StateFlow<ChoresUiState> = _chores.asStateFlow()
+
+    private val _choreUndo = MutableStateFlow<ChoreUndo?>(null)
+    val choreUndo: StateFlow<ChoreUndo?> = _choreUndo.asStateFlow()
+
+    private val _entities = MutableStateFlow(EntitiesUiState())
+    val entities: StateFlow<EntitiesUiState> = _entities.asStateFlow()
+
+    private var recipesJob: Job? = null
+    private var choresJob: Job? = null
+
+    /** Grocy's feature flags, and what's due among the chores for the More tab's badge. */
+    fun load() {
+        scope.launch {
+            source.features().onSuccess { _features.value = it }
+            if (_features.value.chores) loadChores() else _chores.value = ChoresUiState()
+            loadEntities()
+        }
+    }
+
+    // ------------------------------------------------------------------ recipes
+
+    fun loadRecipes(announce: Boolean = false) {
+        recipesJob?.cancel()
+        _recipes.update { it.copy(isLoading = true, error = null) }
+        recipesJob = scope.launch {
+            source.recipes()
+                .onSuccess { list ->
+                    _recipes.update { it.copy(recipes = list, loaded = true, isLoading = false) }
+                    if (announce) message("Recipes synced")
+                }
+                .onFailure { e -> _recipes.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the recipes.") } }
+        }
+    }
+
+    fun setRecipeQuery(query: String) = _recipes.update { it.copy(query = query) }
+
+    fun setRecipeFilter(filter: RecipeFilter) = _recipes.update { it.copy(filter = filter) }
+
+    fun openRecipe(id: Int) {
+        _recipes.update { it.copy(openId = id, ingredients = null, ingredientsError = null) }
+        loadIngredients(id)
+    }
+
+    fun closeRecipe() = _recipes.update { it.copy(openId = null, ingredients = null, ingredientsError = null) }
+
+    private fun loadIngredients(id: Int) {
+        scope.launch {
+            source.ingredients(id)
+                .onSuccess { ingredients ->
+                    _recipes.update { state ->
+                        val names = state.ingredientNames + (id to ingredients.all.map { it.name })
+                        if (state.openId == id) state.copy(ingredients = ingredients, ingredientNames = names) else state.copy(ingredientNames = names)
+                    }
+                }
+                .onFailure { e -> _recipes.update { if (it.openId == id) it.copy(ingredientsError = e.message) else it } }
+        }
+    }
+
+    /** Fewer or more servings: Grocy scales the ingredients, cooking and missing ones to them. */
+    fun changeServings(id: Int, by: Int) {
+        val recipe = _recipes.value.recipes.firstOrNull { it.id == id } ?: return
+        val next = (recipe.servings + by).coerceAtLeast(1.0)
+        if (next == recipe.servings) return
+        _recipes.update { state -> state.copy(recipes = state.recipes.map { if (it.id == id) it.copy(servings = next) else it }) }
+        scope.launch {
+            source.setServings(id, next).onFailure { e -> message("Couldn't change the servings: ${e.message}") }
+            refreshAfterChange(id)
+        }
+    }
+
+    fun cook(id: Int) {
+        val recipe = _recipes.value.recipes.firstOrNull { it.id == id } ?: return
+        busyRecipe {
+            source.cook(id)
+                .onSuccess {
+                    message("Cooked ${recipe.name}: its ingredients came out of stock")
+                    onStockChanged()
+                }
+                .onFailure { e ->
+                    val reason = e.message.orEmpty()
+                    message(
+                        if (Regex("not enough|amount", RegexOption.IGNORE_CASE).containsMatchIn(reason)) {
+                            "Couldn't cook ${recipe.name}: not enough in stock. $reason"
+                        } else {
+                            "Couldn't cook ${recipe.name}: $reason"
+                        },
+                    )
+                }
+            refreshAfterChange(id)
+        }
+    }
+
+    fun addMissingToShoppingList(id: Int) {
+        val recipe = _recipes.value.recipes.firstOrNull { it.id == id } ?: return
+        busyRecipe {
+            source.addMissingToShoppingList(id)
+                .onSuccess {
+                    message("Added what ${recipe.name} is missing to the shopping list")
+                    onStockChanged()
+                }
+                .onFailure { e -> message("Couldn't add to the shopping list: ${e.message}") }
+            refreshAfterChange(id)
+        }
+    }
+
+    fun planRecipe(id: Int, day: LocalDate, sectionId: Int?, whenText: String, onPlanned: () -> Unit) {
+        val recipe = _recipes.value.recipes.firstOrNull { it.id == id } ?: return
+        busyRecipe {
+            source.planRecipe(id, day, sectionId, recipe.servings)
+                .onSuccess {
+                    message("Planned ${recipe.name} for $whenText")
+                    onPlanned()
+                }
+                .onFailure { e -> message("Couldn't plan ${recipe.name}: ${e.message}") }
+        }
+    }
+
+    private fun busyRecipe(block: suspend () -> Unit) {
+        if (_recipes.value.isBusy) return
+        _recipes.update { it.copy(isBusy = true) }
+        scope.launch {
+            try {
+                block()
+            } finally {
+                _recipes.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    // Readiness and ingredients follow stock, the list and servings
+    private suspend fun refreshAfterChange(id: Int) {
+        source.recipes().onSuccess { list -> _recipes.update { it.copy(recipes = list) } }
+        if (_recipes.value.openId == id) loadIngredients(id)
+    }
+
+    // ------------------------------------------------------------------ chores
+
+    fun loadChores(announce: Boolean = false) {
+        choresJob?.cancel()
+        _chores.update { it.copy(isLoading = true, error = null) }
+        choresJob = scope.launch {
+            source.chores()
+                .onSuccess { snap ->
+                    _chores.update {
+                        it.copy(chores = snap.chores, soonDays = snap.soonDays, myUserId = snap.myUserId, loaded = true, isLoading = false)
+                    }
+                    if (announce) message("Chores synced")
+                }
+                .onFailure { e -> _chores.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the chores.") } }
+        }
+    }
+
+    fun setOnlyMine(on: Boolean) = _chores.update { it.copy(onlyMine = on) }
+
+    fun openChore(id: Int) {
+        _chores.update { it.copy(openId = id, log = null) }
+        loadLog(id)
+    }
+
+    fun closeChore() = _chores.update { it.copy(openId = null, log = null) }
+
+    private fun loadLog(id: Int) {
+        scope.launch {
+            source.choreLog(id).onSuccess { log -> _chores.update { if (it.openId == id) it.copy(log = log) else it } }
+        }
+    }
+
+    /** Done now, on [day], or skipped; the snackbar offers to undo it. */
+    fun trackChore(id: Int, day: LocalDate? = null, skipped: Boolean = false) {
+        val chore = _chores.value.chores.firstOrNull { it.id == id } ?: return
+        if (_chores.value.isBusy) return
+        val now = LocalDateTime.now()
+        if (day != null && day.isAfter(now.toLocalDate())) {
+            message("That day hasn't come yet.")
+            return
+        }
+        val at = day?.let { ChoreSchedule.trackedTimeFor(it, now, chore.dateOnly) }
+        _chores.update { it.copy(isBusy = true) }
+        scope.launch {
+            source.executeChore(id, at, skipped)
+                .onSuccess { logId ->
+                    reloadChores(id)
+                    if (chore.consumesProduct && !skipped) onStockChanged()
+                    val next = _chores.value.chores.firstOrNull { it.id == id }
+                    val nextText = next?.takeIf { it.nextDue != null }
+                        ?.let { ChoreSchedule.dueOf(it, LocalDateTime.now(), _chores.value.soonDays).label }
+                        ?.let { " · " + it.replaceFirst("Due", "next due").let { t -> if (t.first().isDigit()) "next $t" else t } }
+                        .orEmpty()
+                    val text = "${if (skipped) "Skipped" else "Done"}: ${chore.name}$nextText"
+                    if (logId != null) _choreUndo.value = ChoreUndo(logId, id, text) else message(text)
+                }
+                .onFailure { e ->
+                    val reason = e.message.orEmpty()
+                    message(
+                        if (reason.contains("not enough", ignoreCase = true)) {
+                            "Couldn't mark ${chore.name} done: there isn't enough of its product in stock."
+                        } else {
+                            "Couldn't mark ${chore.name} done: $reason"
+                        },
+                    )
+                }
+            _chores.update { it.copy(isBusy = false) }
+        }
+    }
+
+    fun consumeChoreUndo() {
+        _choreUndo.value = null
+    }
+
+    fun undoChore(logId: Int, choreId: Int) {
+        scope.launch {
+            source.undoChore(logId)
+                .onSuccess { message("Undone") }
+                .onFailure { e -> message("Couldn't undo it: ${e.message}") }
+            reloadChores(choreId)
+        }
+    }
+
+    // ------------------------------------------------------------------ custom entities
+
+    /** The custom entities and their fields; a Grocy without them (or refusing) shows none. */
+    suspend fun loadEntities() {
+        source.entities()
+            .onSuccess { list -> _entities.update { it.copy(entities = list, error = null, serverUrl = source.serverUrl()) } }
+            .onFailure { e -> _entities.update { it.copy(error = e.message) } }
+    }
+
+    /** [entityId]'s items; what was read before stays on screen while they're read again. */
+    fun loadItems(entityId: Int, announce: Boolean = false) {
+        scope.launch {
+            if (_entities.value.entities.none { it.id == entityId }) loadEntities()
+            val entity = _entities.value.entity(entityId) ?: return@launch
+            _entities.update { it.copy(loadingItems = it.loadingItems + entityId, error = null) }
+            source.entityItems(entity)
+                .onSuccess { items ->
+                    _entities.update { it.copy(items = it.items + (entityId to items), loadingItems = it.loadingItems - entityId) }
+                    if (announce) message("${entity.label} synced")
+                }
+                .onFailure { e -> _entities.update { it.copy(loadingItems = it.loadingItems - entityId, error = e.message ?: "Couldn't load ${entity.label}.") } }
+        }
+    }
+
+    fun setEntityQuery(query: String) = _entities.update { it.copy(query = query) }
+
+    /** Opens an item to change, or a new one ([itemId] null) with its fields' defaults. */
+    fun openItem(entityId: Int, itemId: Int?) {
+        val state = _entities.value
+        val entity = state.entity(entityId) ?: return
+        val values = if (itemId == null) {
+            EntityValues.defaults(entity, LocalDateTime.now())
+        } else {
+            state.items[entityId]?.firstOrNull { it.id == itemId }?.values ?: return
+        }
+        _entities.update { it.copy(editing = EntityEdit(entityId, itemId, values)) }
+    }
+
+    fun closeItem() = _entities.update { it.copy(editing = null) }
+
+    /** Saves the open item with [values] and any new [pictures] (JPEG bytes by field). */
+    fun saveItem(values: Map<String, String>, pictures: Map<String, ByteArray>) {
+        val edit = _entities.value.editing ?: return
+        val entity = _entities.value.entity(edit.entityId) ?: return
+        EntityValues.missingRequired(entity, values + pictures.mapValues { "picture" })?.let {
+            message("Fill in ${it.label}.")
+            return
+        }
+        if (_entities.value.isSaving) return
+        _entities.update { it.copy(isSaving = true) }
+        scope.launch {
+            source.saveEntityItem(entity, edit.itemId, values, pictures)
+                .onSuccess {
+                    message(if (edit.itemId == null) "Added to ${entity.label}" else "Saved")
+                    _entities.update { it.copy(editing = null) }
+                    loadItems(entity.id)
+                }
+                .onFailure { e -> message("Couldn't save it: ${e.message}") }
+            _entities.update { it.copy(isSaving = false) }
+        }
+    }
+
+    fun deleteItem() {
+        val edit = _entities.value.editing ?: return
+        val itemId = edit.itemId ?: return
+        _entities.update { it.copy(isSaving = true) }
+        scope.launch {
+            source.deleteEntityItem(itemId)
+                .onSuccess {
+                    message("Deleted")
+                    _entities.update { state ->
+                        state.copy(
+                            editing = null,
+                            items = state.items + (edit.entityId to state.items[edit.entityId].orEmpty().filter { it.id != itemId }),
+                        )
+                    }
+                }
+                .onFailure { e -> message("Couldn't delete it: ${e.message}") }
+            _entities.update { it.copy(isSaving = false) }
+        }
+    }
+
+    private suspend fun reloadChores(id: Int) {
+        source.chores().onSuccess { snap ->
+            _chores.update { it.copy(chores = snap.chores, soonDays = snap.soonDays, myUserId = snap.myUserId, loaded = true) }
+        }
+        if (_chores.value.openId == id) loadLog(id)
+    }
+}
