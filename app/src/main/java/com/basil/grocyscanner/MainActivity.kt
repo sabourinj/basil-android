@@ -83,6 +83,10 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     private var grocyKeyUser by mutableStateOf<String?>(null)
     // Basil Server holds a Gemini key this device may use: checked each time Basil connects
     private var serverGemini by mutableStateOf(false)
+    // Set for this user by an admin on Basil Server (/api/basil/me): Scan only, which the device
+    // can't turn off, and whether AI is allowed at all. Kept, so they hold offline too.
+    private var userScanOnly by mutableStateOf(false)
+    private var aiAllowed by mutableStateOf(true)
 
     // Set when a low-stock or expiring notification is tapped: open the Shop tab
     private var openRestockRequest by mutableStateOf(false)
@@ -251,6 +255,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         val savedUrl = sharedPrefs.getString("API_URL", null)
         val savedToken = sharedPrefs.getString("API_TOKEN", null)
         serverGemini = sharedPrefs.getBoolean(GeminiAccess.PREF_SERVER, false)
+        userScanOnly = sharedPrefs.getBoolean(USER_SCAN_ONLY, false)
+        aiAllowed = sharedPrefs.getBoolean(GeminiAccess.PREF_ALLOWED, true)
 
         // Turning the device doesn't restart Basil (see configChanges in the manifest),
         // so scans, results and open prompts survive it
@@ -272,7 +278,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 // The tab Settings returns to: the last one from the tab bar
                 var lastBarTab by rememberSaveable { mutableStateOf(BasilTab.SCAN) }
                 // Scan only, for a dedicated scanner: no tab bar, so nothing but Scan and Settings
-                var scanOnly by remember { mutableStateOf(sharedPrefs.getBoolean(SCAN_ONLY, false)) }
+                var deviceScanOnly by remember { mutableStateOf(sharedPrefs.getBoolean(SCAN_ONLY, false)) }
+                // This device's Scan only, or the user's on Basil Server, which the device can't turn off
+                val scanOnly = deviceScanOnly || userScanOnly
                 if (openRestockRequest) {
                     // A notification opens Shop, except where there are no tabs to leave it by
                     if (!scanOnly) shellTab = BasilTab.RESTOCK
@@ -351,7 +359,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     }
                     if (scanOnlyChoice != null) {
                         sharedPrefs.edit { putBoolean(SCAN_ONLY, scanOnlyChoice) }
-                        scanOnly = scanOnlyChoice
+                        deviceScanOnly = scanOnlyChoice
                         if (scanOnlyChoice) lastBarTab = BasilTab.SCAN
                     }
                     saveGemini(geminiKey, useServer = geminiKey == null && useServerGemini)
@@ -525,7 +533,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                             }
                             val vmLocations by it.locations.collectAsState()
                             val deviceSettings = DeviceSettings(
-                                isAiEnabled = aiEnabledState,
+                                isAiEnabled = aiEnabledState && aiAllowed,
                                 onToggleAi = { enabled ->
                                     aiEnabledState = enabled
                                     sharedPrefs.edit { putBoolean("AI_ENABLED", enabled) }
@@ -615,8 +623,10 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     sharedPrefs.edit { putBoolean(PRODUCE_ENABLED, enabled) }
                                 },
                                 isScanOnly = scanOnly,
+                                scanOnlyLocked = userScanOnly,
+                                aiAllowed = aiAllowed,
                                 onToggleScanOnly = { enabled ->
-                                    scanOnly = enabled
+                                    deviceScanOnly = enabled
                                     sharedPrefs.edit { putBoolean(SCAN_ONLY, enabled) }
                                     // Scan is the one screen left
                                     if (enabled) {
@@ -662,8 +672,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                         // scanner, aren't about the account; keep them
                                         putString(ScreenOrientation.PREF_KEY, screenOrientation.prefValue)
                                         putString(ScreenTimeout.PREF_KEY, screenTimeoutState.prefValue)
-                                        putBoolean(SCAN_ONLY, scanOnly)
+                                        putBoolean(SCAN_ONLY, deviceScanOnly)
                                     }
+                                    // The admin's settings were for that account
+                                    userScanOnly = false
+                                    aiAllowed = true
                                     // Queued lookups read the server at run time, so one left
                                     // waiting could write into the next Grocy connected
                                     WorkManager.getInstance(applicationContext).cancelAllWork()
@@ -756,6 +769,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         const val PURCHASE_LOCATION_ID = "PURCHASE_LOCATION_ID"
         const val PURCHASE_LOCATION_NAME = "PURCHASE_LOCATION_NAME"
         const val SCAN_ONLY = "SCAN_ONLY"
+        // Scan only set for this user on Basil Server (/api/basil/me)
+        const val USER_SCAN_ONLY = "USER_SCAN_ONLY"
         // The produce button on Scan; on unless turned off in Settings
         const val PRODUCE_ENABLED = "PRODUCE_ENABLED"
     }
@@ -778,6 +793,16 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
                     (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
+                    // What an admin set for this user; a server without it allows everything
+                    val me = if (info.userOptions) runCatching { GrocyClientFactory.create(url, token).getMe() }.getOrNull() else null
+                    if (me != null || !info.userOptions) {
+                        userScanOnly = me?.scanOnly ?: false
+                        aiAllowed = me?.aiAllowed ?: true
+                        prefs.edit {
+                            putBoolean(USER_SCAN_ONLY, userScanOnly)
+                            putBoolean(GeminiAccess.PREF_ALLOWED, aiAllowed)
+                        }
+                    }
                 }
                 .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
             try {

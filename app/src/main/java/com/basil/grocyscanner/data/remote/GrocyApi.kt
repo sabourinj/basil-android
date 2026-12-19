@@ -38,6 +38,9 @@ data class GrocySystemInfoDto(
     /** Leftover and Do Not Buy are product columns (Basil Server), not userfields as on grocy. */
     val productFlags: Boolean get() = server?.features.orEmpty().contains("product_flags")
 
+    /** Basil Server says what an admin set for this user (/basil/me): scan-only, AI allowed. */
+    val userOptions: Boolean get() = server?.features.orEmpty().contains("user_options")
+
     /** Each user has a level per module (Basil Server's /basil/me/modules). */
     val moduleAccess: Boolean get() = server?.features.orEmpty().contains("module_access")
 
@@ -63,6 +66,13 @@ data class CatalogHitDto(
     // "Package: 1 l" or "Size: 48 ct"
     val notes: String = "",
     @SerialName("image_url") val imageUrl: String = "",
+)
+
+/** Basil Server's /api/basil/me: Scan only for this user, and whether AI is allowed at all. */
+@Serializable
+data class BasilMeDto(
+    @SerialName("scan_only") val scanOnly: Boolean = false,
+    @SerialName("ai_allowed") val aiAllowed: Boolean = true,
 )
 
 @Serializable
@@ -594,6 +604,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     private val base = baseUrl.trimEnd('/') + "/api/"
 
     suspend fun getSystemInfo(): GrocySystemInfoDto = get("system/info")
+
+    /** What an admin set for this user that the app follows (Basil Server). */
+    suspend fun getMe(): BasilMeDto = get("basil/me")
 
     /** This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil Server). */
     suspend fun getMyModules(): Map<String, String> = get("basil/me/modules")
