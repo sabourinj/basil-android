@@ -35,6 +35,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,9 +94,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -151,7 +152,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import com.basil.grocyscanner.ui.components.ActionPill
 import com.basil.grocyscanner.ui.components.LeafFlutter
-import com.basil.grocyscanner.ui.components.trimVertically
 
 private val ConsumeAmber = Color(0xFFFFB74D)
 private val InventoryBlue = Color(0xFF81D4FA)
@@ -517,21 +517,43 @@ internal fun ModeSelector(current: AppMode, withStock: Boolean, onSelect: (AppMo
         Triple(AppMode.CONSUME, "Consume", Icons.Filled.LocalDining),
         Triple(AppMode.INVENTORY, "Stock", StockIcons.Filled).takeIf { withStock },
     )
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().trimVertically(4.dp)) {
-        modes.forEachIndexed { index, (mode, label, icon) ->
-            val accent = mode.accent()
-            SegmentedButton(
-                selected = mode == current,
-                onClick = { onSelect(mode) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = accent.copy(alpha = 0.22f),
-                    activeContentColor = accent,
-                    activeBorderColor = accent.copy(alpha = 0.7f),
-                ),
-                icon = { SegmentedButtonDefaults.Icon(active = mode == current) { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) } },
+    // As in Basil Web: a sunken track with tall, rounded buttons; the chosen one is raised, its icon
+    // in the mode's colour
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectableGroup()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        modes.forEach { (mode, label, icon) ->
+            val selected = mode == current
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(mode) })
+                    .testTag("mode_${mode.name.lowercase()}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
             ) {
-                Text(label, maxLines = 1, fontWeight = if (mode == current) FontWeight.Bold else FontWeight.Normal)
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = if (selected) mode.accent() else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    label,
+                    maxLines = 1,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
