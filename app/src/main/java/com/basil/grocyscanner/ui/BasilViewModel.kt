@@ -1216,7 +1216,7 @@ class BasilViewModel(
     fun setExpiringSoonDays(days: Int) {
         viewModelScope.launch {
             repository.updateExpiringSoonDays(days).onFailure {
-                sheetState.update { it.copy(snackbarMessage = "Couldn't save it in Grocy") }
+                sheetState.update { it.copy(snackbarMessage = "Couldn't save it on the server") }
             }
         }
     }

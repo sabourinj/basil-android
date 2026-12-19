@@ -77,10 +77,10 @@ class ScannerViewModel(
     sealed class AppState {
         object Idle : AppState()
         data class Loading(
-            val message: String = "Communicating with Grocy...",
+            val message: String = "Talking to the server...",
             val showGemini: Boolean = false,
             val showOff: Boolean = false,
-            val showGrocy: Boolean = false
+            val showBasil: Boolean = false
         ) : AppState()
         data class NeedsDate(
             val product: ProductDetails,
@@ -348,7 +348,7 @@ class ScannerViewModel(
                 processBatchMove(plu)
                 return@launch
             }
-            _state.value = AppState.Loading("Finding $productName...", showGrocy = true)
+            _state.value = AppState.Loading("Finding $productName...", showBasil = true)
             var isNew = false
             val known = try {
                 api.getProductByBarcode(plu)
@@ -365,23 +365,23 @@ class ScannerViewModel(
             }
             val response = known ?: run {
                 if (_currentMode.value != AppMode.PURCHASE) {
-                    showError("$productName isn't in Grocy yet.\nBuy it first, in Purchase.")
+                    showError("$productName isn't on the server yet.\nBuy it first, in Purchase.")
                     return@launch
                 }
                 val lookup = unknownProducts ?: run {
-                    showError("Couldn't add $productName to Grocy.")
+                    showError("Couldn't add $productName.")
                     return@launch
                 }
-                _state.value = AppState.Loading("Adding $productName to Grocy...", showGrocy = true)
+                _state.value = AppState.Loading("Adding $productName...", showBasil = true)
                 lookup.createProduceProduct(plu, productName).onFailure { e ->
-                    showError(e.message ?: "Couldn't add $productName to Grocy.", e)
+                    showError(e.message ?: "Couldn't add $productName.", e)
                     return@launch
                 }
                 isNew = true
                 try {
                     api.getProductByBarcode(plu)
                 } catch (e: Exception) {
-                    showError("Couldn't find $productName in Grocy after adding it.", e)
+                    showError("Couldn't find $productName after adding it.", e)
                     return@launch
                 }
             }
@@ -407,7 +407,7 @@ class ScannerViewModel(
         val locationName = batchMoveLocationName ?: ""
         var currentProduct: ProductDetails? = null
         
-        _state.value = AppState.Loading("Transferring to $locationName...", showGrocy = true)
+        _state.value = AppState.Loading("Transferring to $locationName...", showBasil = true)
         try {
             val response = api.getProductByBarcode(barcode)
             val product = response.product
@@ -466,7 +466,7 @@ class ScannerViewModel(
             Log.e("BasilDebug", "Transfer HTTP Error ${e.code}: $errorBody")
 
             if (e.code == 400) {
-                showError("Product not found in Grocy.")
+                showError("Product not found.")
             } else if (e.code == 405) {
                 val detail = if (currentProduct?.is_parent == 1) " (Parent Product)" else ""
                 showError("Transfer not allowed$detail. Check settings.")
@@ -480,7 +480,7 @@ class ScannerViewModel(
     }
 
     private suspend fun identifyAndProcessBarcode(barcode: String, isRetry: Boolean = false) {
-        _state.value = AppState.Loading("Identifying product...", showGrocy = true)
+        _state.value = AppState.Loading("Identifying product...", showBasil = true)
         if (!isRetry) delay(150)
 
         var isNewlyAdded = false
@@ -500,16 +500,16 @@ class ScannerViewModel(
             barcodeId = response.barcode?.id ?: bDetails?.id
         } catch (e: GrocyHttpException) {
             if (_currentMode.value == AppMode.INVENTORY || _currentMode.value == AppMode.CONSUME) {
-                showError("Product not found in Grocy.")
+                showError("Product not found.")
                 return
             }
 
             val lookup = unknownProducts?.unknownBarcodeLookup() ?: UnknownBarcodeLookup.GROCY
             if (lookup == UnknownBarcodeLookup.OFF) {
-                showError("Barcode not in Grocy.\n(Looking up unknown barcodes is off in Settings.)")
+                showError("No product has this barcode.\n(Looking up unknown barcodes is off on the server.)")
                 return
             }
-            _state.value = AppState.Loading("Looking up externally...", showOff = true)
+            _state.value = AppState.Loading("Looking up the barcode...", showOff = true)
             var externalLookupError: String? = null
             try {
                 lookUpUnknownBarcode(barcode, lookup)
@@ -747,7 +747,7 @@ class ScannerViewModel(
      */
     private suspend fun loadInventoryResult(product: ProductDetails, quiet: Boolean = false) {
         try {
-            if (!quiet) _state.value = AppState.Loading("Checking inventory...", showGrocy = true)
+            if (!quiet) _state.value = AppState.Loading("Checking inventory...", showBasil = true)
             val rawEntries = api.getStockEntries(product.id)
             val canOpen = rawEntries.any { it.open == 0 }
             val canPrint = rawEntries.isNotEmpty()
@@ -823,11 +823,11 @@ class ScannerViewModel(
     /** The Inventory tab's product sheet, for a product picked from the list. */
     fun showProductStock(productId: Int) {
         viewModelScope.launch {
-            _state.value = AppState.Loading("Checking inventory...", showGrocy = true)
+            _state.value = AppState.Loading("Checking inventory...", showBasil = true)
             try {
                 loadInventoryResult(api.getProductById(productId).product)
             } catch (e: Exception) {
-                showError("Couldn't load this product from Grocy.", e)
+                showError("Couldn't load this product from the server.", e)
             }
         }
     }
@@ -835,12 +835,12 @@ class ScannerViewModel(
     /** The Inventory tab's scan-to-search: the product with this barcode, any of its barcodes. */
     fun showProductStockByBarcode(barcode: String) {
         viewModelScope.launch {
-            _state.value = AppState.Loading("Looking up $barcode...", showGrocy = true)
+            _state.value = AppState.Loading("Looking up $barcode...", showBasil = true)
             try {
                 loadInventoryResult(api.getProductByBarcode(barcode).product)
             } catch (e: Exception) {
                 val notFound = (e as? GrocyHttpException)?.code in listOf(400, 404)
-                showError(if (notFound) "Nothing in Grocy has barcode $barcode." else "Couldn't look up $barcode in Grocy.", e)
+                showError(if (notFound) "No product has barcode $barcode." else "Couldn't look up $barcode on the server.", e)
             }
         }
     }
@@ -914,7 +914,7 @@ class ScannerViewModel(
         isProcessingAction = true
 
         viewModelScope.launch {
-            _state.value = AppState.Loading(if (_currentMode.value == AppMode.PURCHASE) "Adding stock..." else "Consuming stock...", showGrocy = true)
+            _state.value = AppState.Loading(if (_currentMode.value == AppMode.PURCHASE) "Adding stock..." else "Consuming stock...", showBasil = true)
             var lastStockUuid: String? = null
             var consumeTransactionId: String? = null
             var consumedFrom: String? = null
@@ -1015,7 +1015,7 @@ class ScannerViewModel(
         isProcessingAction = true
 
         viewModelScope.launch {
-            _state.value = AppState.Loading("Updating quantity...", showGrocy = true)
+            _state.value = AppState.Loading("Updating quantity...", showBasil = true)
             try {
                 val entry = api.getStockEntries(product.id).find { it.stock_id == stockId }
                 if (entry == null) {
@@ -1070,7 +1070,7 @@ class ScannerViewModel(
         isProcessingAction = true
 
         viewModelScope.launch {
-            _state.value = AppState.Loading("Undoing...", showGrocy = true)
+            _state.value = AppState.Loading("Undoing...", showBasil = true)
             try {
                 api.undoTransaction(transactionId)
 

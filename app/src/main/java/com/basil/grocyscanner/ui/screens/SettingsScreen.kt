@@ -244,7 +244,6 @@ fun SettingsSheet(
     onToggleNotifications: (Boolean) -> Unit,
     onToggleExpiringAlerts: (Boolean) -> Unit,
     onChangeExpiringSoonDays: (Int) -> Unit,
-    onUnknownLookupChange: (UnknownBarcodeLookup) -> Unit,
     onStockSortChange: (StockSort) -> Unit,
     // Grocy's meal plan sections, in its order
     mealSections: List<MealPlanSection>,
@@ -318,7 +317,7 @@ fun SettingsSheet(
                     icon = Icons.Default.Place,
                     title = "Device location",
                     subtitle = if (locationMissing) {
-                        "No longer in Grocy; using item defaults"
+                        "No longer on the server; using item defaults"
                     } else {
                         "Purchases go here, and consumes take from here first. Best for fixed location devices."
                     },
@@ -331,9 +330,6 @@ fun SettingsSheet(
                     valueColor = if (locationMissing) MaterialTheme.colorScheme.error else null,
                     onClick = { showDeviceLocationPicker = true },
                 )
-            })
-            add(SettingRow("Unknown barcodes lookup Open Food Facts UPCitemdb") {
-                UnknownLookupRow(uiState.settings.unknownBarcodeLookup, onUnknownLookupChange)
             })
             add(SettingRow("Scan result stays on screen seconds forever timer") {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -411,7 +407,7 @@ fun SettingsSheet(
                 StockSortRow(uiState.settings.stockSort, onStockSortChange)
             },
         )))
-        add(SettingBlock(SettingsSection.STOCK, "locations", "Locations in Grocy", grocyListRows(
+        add(SettingBlock(SettingsSection.STOCK, "locations", "Locations", grocyListRows(
             entries = locations,
             icon = { if (it.isFreezer) Icons.Default.AcUnit else Icons.Default.Place },
             subtitle = { if (it.isFreezer) "Freezer" else null },
@@ -420,7 +416,7 @@ fun SettingsSheet(
             onAdd = { editing = ListEdit(GrocyEntity.LOCATIONS, null, "") },
             testTagPrefix = "settings_location",
         )))
-        add(SettingBlock(SettingsSection.STOCK, "groups", "Product groups in Grocy", grocyListRows(
+        add(SettingBlock(SettingsSection.STOCK, "groups", "Product groups", grocyListRows(
             entries = groups,
             icon = { Icons.Default.Category },
             subtitle = { null },
@@ -435,7 +431,7 @@ fun SettingsSheet(
                 ValueRow(
                     icon = Icons.Default.Timer,
                     title = "Due soon",
-                    subtitle = "What Shop, Stock and meal ideas count as due soon. Shared with Grocy.",
+                    subtitle = "What Shop, Stock and meal ideas count as due soon. Kept on the server, for every Basil app.",
                     value = daysLabel(dueSoonDays),
                     onClick = { showDueSoonPicker = true },
                 )
@@ -466,7 +462,7 @@ fun SettingsSheet(
             },
         )))
 
-        add(SettingBlock(SettingsSection.MEAL_PLANNER, "meals", "Meal planner sections in Grocy", grocyListRows(
+        add(SettingBlock(SettingsSection.MEAL_PLANNER, "meals", "Meal planner sections", grocyListRows(
             entries = meals,
             icon = { Icons.Default.Restaurant },
             subtitle = { it.timeInfo.ifBlank { null } },
@@ -557,9 +553,9 @@ fun SettingsSheet(
             }
         }))
 
-        // Grocy: where everything is stored
-        add(SettingBlock(SettingsSection.GROCY, "grocy", "Grocy", listOf(
-            SettingRow("Grocy Basil Server server API key user sync now disconnect ${uiState.settings.grocyServerUrl} ${device.apiKeyUser.orEmpty()}") {
+        // The server: where everything is stored
+        add(SettingBlock(SettingsSection.GROCY, "server", "Server", listOf(
+            SettingRow("Basil Server Grocy address API key user sync now disconnect ${uiState.settings.grocyServerUrl} ${device.apiKeyUser.orEmpty()}") {
                 GrocyServerRow(uiState, device, onRefreshBackend, onDisconnect = { confirmDisconnect = true })
             },
         )))
@@ -665,7 +661,7 @@ fun SettingsSheet(
             text = {
                 Column {
                     Text(
-                        "Products due within this many days count as due soon on Shop and Stock, and in meal ideas. Grocy's own pages use it too.",
+                        "Products due within this many days count as due soon on Shop and Stock, and in meal ideas. It's kept on the server, so Basil's other apps use it too.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp),
@@ -805,9 +801,9 @@ fun SettingsSheet(
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
             icon = { Icon(Icons.Default.LinkOff, contentDescription = null) },
-            title = { Text("Disconnect from Grocy?") },
+            title = { Text("Disconnect from the server?") },
             text = {
-                Text("Basil forgets this server, its API key and this device's settings. Your Grocy data isn't touched.")
+                Text("Basil forgets this server, its API key and this device's settings. Nothing on the server is touched.")
             },
             confirmButton = {
                 TextButton(
@@ -854,7 +850,7 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) 
     }
 }
 
-/** The Grocy server Basil uses, with Sync now and Disconnect. */
+/** The server Basil uses (Basil Server or grocy), with Sync now and Disconnect. */
 @Composable
 private fun GrocyServerRow(
     uiState: BasilUiState,
@@ -868,13 +864,7 @@ private fun GrocyServerRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Grocy's G, tinted like the other section icons so it blends in
-            Icon(
-                painter = painterResource(R.drawable.grocy_g_logo),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp),
-            )
+            RowIcon(Icons.Default.Dns)
             Column(modifier = Modifier.weight(1f)) {
                 Text("Server", style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -1126,39 +1116,6 @@ private fun OrientationRow(current: ScreenOrientation, onChange: (ScreenOrientat
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun UnknownLookupRow(current: UnknownBarcodeLookup, onChange: (UnknownBarcodeLookup) -> Unit) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            RowIcon(Icons.Default.TravelExplore)
-            Column {
-                Text("Look up unknown barcodes", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    when (current) {
-                        UnknownBarcodeLookup.OFF -> "No: a barcode Grocy doesn't know is added by hand"
-                        UnknownBarcodeLookup.GROCY -> "Use Grocy's internal lookup logic (Open Food Facts only)"
-                        UnknownBarcodeLookup.BASIL -> "Use Open Food Facts, Open Products Facts and UPCitemdb"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        val options = UnknownBarcodeLookup.entries
-        ChoiceSegments(
-            labels = options.map { it.label },
-            selectedIndex = options.indexOf(current),
-            onSelect = { onChange(options[it]) },
-            modifier = Modifier.testTag("settings_lookup_choice"),
-        )
-    }
-}
-
 // The slider stop past 10 seconds that means Forever
 private const val FOREVER_STOP = 11f
 
@@ -1244,9 +1201,9 @@ private data class ListEdit(
     }
 
     fun deleteNote(): String = when (entity) {
-        GrocyEntity.LOCATIONS -> "It comes out of Grocy. Grocy won't delete a location that still holds stock or is a product's default."
-        GrocyEntity.PRODUCT_GROUPS -> "It comes out of Grocy, and its products are left without a group."
-        GrocyEntity.MEAL_PLAN_SECTIONS -> "It comes out of Grocy's meal planner. Meals planned in it lose their section."
+        GrocyEntity.LOCATIONS -> "It comes off the server, which won't delete a location that still holds stock or is a product's default."
+        GrocyEntity.PRODUCT_GROUPS -> "It comes off the server, and its products are left without a group."
+        GrocyEntity.MEAL_PLAN_SECTIONS -> "It comes out of the meal planner. Meals planned in it lose their section."
     }
 }
 

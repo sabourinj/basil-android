@@ -188,7 +188,10 @@ class GrocyInventoryDataSource(
                     Result.success(
                         GrocyConnectionTestResult(
                             normalizedUrl = valid.normalizedBaseUrl,
-                            grocyVersion = info.grocyVersion?.version?.takeIf { it.isNotBlank() } ?: "Connected",
+                            serverLabel = info.server
+                                ?.let { listOfNotNull("Basil Server", it.version?.takeIf { v -> v.isNotBlank() }).joinToString(" ") }
+                                ?: info.grocyVersion?.version?.takeIf { it.isNotBlank() }?.let { "Grocy $it" }
+                                ?: "a server",
                             productCount = products.size,
                             locations = locations,
                             isCleartextHttp = valid.isCleartextHttp,
@@ -304,10 +307,10 @@ class GrocyInventoryDataSource(
             }
 
             val draft = when (settings.unknownBarcodeLookup) {
-                UnknownBarcodeLookup.BASIL -> lookupRepository.lookupBarcode(barcode = cleanCode)
+                UnknownBarcodeLookup.BASIL -> lookupRepository.lookupBarcode(api, cleanCode)
                 UnknownBarcodeLookup.GROCY -> grocyLookupDraft(api, cleanCode) ?: manualDraft(
                     cleanCode,
-                    warning = "Grocy's barcode lookup didn't know it. Enter the details once and Basil will remember it.",
+                    warning = "The server's barcode lookup didn't know it. Enter the details once and Basil will remember it.",
                 )
                 UnknownBarcodeLookup.OFF -> manualDraft(cleanCode)
             }
@@ -334,6 +337,16 @@ class GrocyInventoryDataSource(
             Log.w(TAG, "Grocy scan error: ${e.message}")
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
         }
+    }
+
+    /**
+     * A new product for [barcode] from Basil Server's catalog lookup, or blank to fill in when the
+     * server doesn't look barcodes up.
+     */
+    suspend fun lookupForDraft(barcode: String): NewItemDraft {
+        val settings = settingsStore.getCurrentSettings()
+        if (settings.unknownBarcodeLookup != UnknownBarcodeLookup.BASIL) return manualDraft(barcode)
+        return lookupRepository.lookupBarcode(createConfiguredClient(settings), barcode)
     }
 
     /** A blank new product for [barcode], for the user to fill in. */
@@ -391,7 +404,8 @@ class GrocyInventoryDataSource(
      */
     suspend fun createProductFromBasilLookup(barcode: String): BasilLookupProduct? {
         val cleanCode = barcode.trim().take(64)
-        val draft = lookupRepository.lookupBarcode(barcode = cleanCode)
+        val api = createConfiguredClient(settingsStore.getCurrentSettings())
+        val draft = lookupRepository.lookupBarcode(api, cleanCode)
         if (draft.source == LookupSource.ManualEntry || draft.name.isBlank()) return null
         val saved = saveItem(
             barcode = cleanCode,

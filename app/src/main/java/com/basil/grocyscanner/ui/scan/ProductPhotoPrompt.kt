@@ -89,9 +89,9 @@ fun ProductPhotoPrompt(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = if (prompt.isNew) {
-                    "${prompt.productName} is new, and no source had a picture of it. Take one or choose one, and Basil adds it in Grocy."
+                    "${prompt.productName} is new, and no source had a picture of it. Take one or choose one, and Basil adds it."
                 } else {
-                    "${prompt.productName} has no picture in Grocy yet. Take one or choose one, and Basil adds it."
+                    "${prompt.productName} has no picture yet. Take one or choose one, and Basil adds it."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

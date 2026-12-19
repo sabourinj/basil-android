@@ -5,83 +5,39 @@ import com.basil.grocyscanner.domain.model.LookupSource
 import com.basil.grocyscanner.domain.model.NewItemDraft
 import kotlinx.coroutines.CancellationException
 
-class BarcodeLookupRepository(private val catalogs: BarcodeCatalogs = BarcodeCatalogs()) {
+/**
+ * A barcode the server doesn't know, looked up by Basil Server in the public catalogs (Open Food
+ * Facts, Open Products Facts and UPCitemdb), and turned into a new product to fill in. The app no
+ * longer asks the catalogs itself: the server does, when its admin has lookup on.
+ */
+class BarcodeLookupRepository {
 
-    suspend fun lookupBarcode(barcode: String): NewItemDraft {
+    suspend fun lookupBarcode(api: GrocyApi, barcode: String): NewItemDraft {
         val cleanCode = barcode.trim()
-        var encounteredNetworkError = false
-
-        // 1. Open Food Facts (groceries, pantry, beverages, snacks)
-        try {
-            val response = catalogs.openFoodFacts(cleanCode)
-            val product = response.product
-            val resolvedName = listOfNotNull(
-                product?.productName?.takeIf { it.isNotBlank() },
-                product?.productNameEn?.takeIf { it.isNotBlank() },
-                product?.genericName?.takeIf { it.isNotBlank() },
-            ).firstOrNull()
-
-            if (response.status == 1 && resolvedName != null) {
+        val warning = try {
+            val hit = api.lookUpInCatalogs(cleanCode)
+            if (hit.name.isNotBlank()) {
                 return buildDraft(
                     barcode = cleanCode,
-                    name = resolvedName.trim(),
-                    rawCategories = product?.categories.orEmpty(),
-                    notes = product?.quantity?.let { "Package: $it" }.orEmpty(),
-                    imageUrl = product?.imageFrontSmallUrl ?: product?.imageUrl,
-                    source = LookupSource.OpenFoodFacts,
+                    name = hit.name.trim(),
+                    rawCategories = hit.categories,
+                    notes = hit.notes,
+                    imageUrl = hit.imageUrl.takeIf { it.startsWith("http") },
+                    source = when (hit.source) {
+                        "openfoodfacts" -> LookupSource.OpenFoodFacts
+                        "openproductsfacts" -> LookupSource.OpenProductsFacts
+                        else -> LookupSource.UpcItemDb
+                    },
                 )
             }
+            NOT_FOUND
         } catch (ce: CancellationException) {
             throw ce
+        } catch (e: GrocyHttpException) {
+            // 502: the server couldn't reach any catalog; 404 or 400: none knows it
+            if (e.code >= 500) UNREACHABLE else NOT_FOUND
         } catch (_: Exception) {
-            encounteredNetworkError = true
-        }
-
-        // 2. Open Products Facts (household goods)
-        try {
-            val response = catalogs.openProductsFacts(cleanCode)
-            val product = response.product
-            val resolvedName = listOfNotNull(
-                product?.productName?.takeIf { it.isNotBlank() },
-                product?.productNameEn?.takeIf { it.isNotBlank() },
-                product?.genericName?.takeIf { it.isNotBlank() },
-            ).firstOrNull()
-
-            if (response.status == 1 && resolvedName != null) {
-                return buildDraft(
-                    barcode = cleanCode,
-                    name = resolvedName.trim(),
-                    rawCategories = product?.categories.orEmpty(),
-                    notes = product?.quantity?.let { "Package: $it" }.orEmpty(),
-                    imageUrl = product?.imageFrontSmallUrl ?: product?.imageUrl,
-                    source = LookupSource.OpenProductsFacts,
-                )
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-            encounteredNetworkError = true
-        }
-
-        // 3. UPCitemdb (general retail UPCs)
-        try {
-            val response = catalogs.upcItemDb(cleanCode)
-            val item = response.items?.firstOrNull()
-            val title = item?.title?.takeIf { it.isNotBlank() }
-            if (title != null) {
-                return buildDraft(
-                    barcode = cleanCode,
-                    name = title.trim(),
-                    rawCategories = listOfNotNull(item.category, item.description).joinToString(" "),
-                    notes = item.size?.takeIf { it.isNotBlank() }?.let { "Size: $it" }.orEmpty(),
-                    imageUrl = item.images?.firstOrNull()?.takeIf { it.startsWith("http") },
-                    source = LookupSource.UpcItemDb,
-                )
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-            encounteredNetworkError = true
+            UNREACHABLE
         }
 
         val fallbackCat = ItemCategorizer.categorize(name = "")
@@ -96,11 +52,7 @@ class BarcodeLookupRepository(private val catalogs: BarcodeCatalogs = BarcodeCat
             notes = "",
             categorizationReason = fallbackCat.reason,
             source = LookupSource.ManualEntry,
-            lookupWarning = if (encounteredNetworkError) {
-                "Catalog lookup unavailable offline — enter item name and Basil will auto-categorize it."
-            } else {
-                "Barcode not found in public catalogs — enter details once and Basil will remember it."
-            },
+            lookupWarning = warning,
         )
     }
 
@@ -137,5 +89,10 @@ class BarcodeLookupRepository(private val catalogs: BarcodeCatalogs = BarcodeCat
         val match = Regex("""\b(\d{1,2})\s*(?:pack|pk|count|ct|pcs)\b""").find(text)
         val parsed = match?.groupValues?.getOrNull(1)?.toIntOrNull()
         return if (parsed != null && parsed in 2..48) parsed else 1
+    }
+
+    private companion object {
+        const val UNREACHABLE = "Barcode lookup is unavailable right now. Enter the item's name and Basil will sort it into a group."
+        const val NOT_FOUND = "No catalog knows this barcode. Enter the details once and Basil will remember it."
     }
 }

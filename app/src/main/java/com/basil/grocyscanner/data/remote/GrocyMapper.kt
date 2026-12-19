@@ -27,7 +27,8 @@ data class GrocySnapshot(
 
 data class GrocyConnectionTestResult(
     val normalizedUrl: String,
-    val grocyVersion: String,
+    // "Basil Server 0.1.12" or "Grocy 4.5.0"
+    val serverLabel: String,
     val productCount: Int,
     val locations: List<GrocyLocationDto>,
     val isCleartextHttp: Boolean,

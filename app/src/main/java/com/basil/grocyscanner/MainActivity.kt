@@ -780,13 +780,14 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 null
             }
 
-            // Whether Basil Server offers its Gemini key can change: an admin adds one, or allows
-            // this user. Offline, the last answer stands.
+            // Whether Basil Server offers its Gemini key, and looks up unknown barcodes, can change:
+            // an admin adds a key, allows this user, or turns lookup off. Offline, the last answer stands.
             val prefs = SecurePrefs.get(this@MainActivity)
             runCatching { GrocyClientFactory.create(url, token).getSystemInfo() }
                 .onSuccess { info ->
                     serverGemini = info.serverGemini
                     prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
+                    (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                 }
                 .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
 

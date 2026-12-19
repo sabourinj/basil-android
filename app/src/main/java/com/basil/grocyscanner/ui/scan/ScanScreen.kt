@@ -680,7 +680,7 @@ private fun ViewfinderCard(
                         val logo = when {
                             loading.showGemini -> R.drawable.gemini_logo
                             loading.showOff -> R.drawable.openfoodfacts_logo
-                            loading.showGrocy -> R.drawable.grocy_g_logo
+                            loading.showBasil -> R.drawable.basil_logo
                             else -> null
                         }
                         logo?.let { Image(painter = painterResource(it), contentDescription = null, modifier = Modifier.size(40.dp)) }

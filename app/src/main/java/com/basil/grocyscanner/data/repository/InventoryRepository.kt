@@ -140,7 +140,7 @@ class InventoryRepository(
     }
 
     suspend fun lookupForDraft(barcode: String): NewItemDraft {
-        return lookupRepository.lookupBarcode(barcode = barcode.trim().take(64))
+        return grocyDataSource.lookupForDraft(barcode.trim().take(64))
     }
 
     suspend fun saveItem(
