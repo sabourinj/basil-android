@@ -542,6 +542,8 @@ fun BasilShell(
             onNumbersChange = viewModel::updateDraftNumbers,
             onSave = viewModel::saveActiveDraft,
             onDismiss = viewModel::dismissDraft,
+            showBrand = uiState.settings.productBrand,
+            onBrandChange = viewModel::updateDraftBrand,
         )
     }
 
@@ -558,6 +560,7 @@ fun BasilShell(
             onDelete = viewModel::deleteItem,
             onDismiss = viewModel::dismissEditItem,
             onPhotoTaken = viewModel::addProductPhoto,
+            showBrand = uiState.settings.productBrand,
         )
     }
 

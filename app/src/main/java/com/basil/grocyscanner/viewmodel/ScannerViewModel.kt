@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.basil.grocyscanner.data.*
 import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
+import com.basil.grocyscanner.data.remote.ProductFlag
 import com.basil.grocyscanner.data.remote.GrocyStockAddRequest
 import com.basil.grocyscanner.data.remote.GrocyStockConsumeRequest
 import com.basil.grocyscanner.data.remote.GrocyStockOpenRequest
@@ -264,11 +265,9 @@ class ScannerViewModel(
     }
 
     private suspend fun isDoNotBuy(productId: Int): Boolean = try {
-        api.getProductUserfields(productId)["do_not_buy"]?.let {
-            it == true || it == 1 || it == "1" || it.toString().lowercase() == "true"
-        } ?: false
+        api.isProductFlagged(productId, ProductFlag.DO_NOT_BUY)
     } catch (e: Exception) {
-        Log.e("BasilDebug", "Failed to check do_not_buy userfield: ${e.message}")
+        Log.e("BasilDebug", "Failed to check Do Not Buy: ${e.message}")
         false
     }
 
@@ -1175,9 +1174,9 @@ class ScannerViewModel(
 
     // announce: play the "printed" sound as printing starts. Used for the
     // purchase auto-print, which happens without the user tapping anything.
-    /** Whether [productId] is a leftover (Basil flags them); false when Grocy can't say. */
+    /** Whether [productId] is a leftover (Basil flags them); false when the server can't say. */
     private suspend fun isLeftover(productId: Int): Boolean = try {
-        api.getProductUserfields(productId)["leftover"]?.toString()?.trim()?.lowercase() in setOf("1", "1.0", "true")
+        api.isProductFlagged(productId, ProductFlag.LEFTOVER)
     } catch (e: Exception) {
         Log.w("BasilDebug", "Couldn't check whether $productId is a leftover: ${e.message}")
         false
@@ -1260,8 +1259,8 @@ class ScannerViewModel(
                         }
                     }
                     "do_not_buy" -> {
-                        // do_not_buy is a checkbox userfield (created in MainActivity), not a product column
-                        api.updateProductUserfields(productId, mapOf("do_not_buy" to "1"))
+                        // A column on Basil Server; a checkbox userfield on grocy (made in MainActivity)
+                        api.setProductFlag(productId, ProductFlag.DO_NOT_BUY, true)
                         val successState = _state.value as? AppState.Success
                         if (successState != null) {
                             _state.value = successState.copy(isDoNotBuySet = true)

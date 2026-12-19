@@ -672,6 +672,12 @@ class BasilViewModel(
         }
     }
 
+    fun updateDraftBrand(brand: String) {
+        sheetState.update { state ->
+            state.copy(activeDraft = state.activeDraft?.copy(brand = brand))
+        }
+    }
+
     fun updateDraftText(name: String, notes: String) {
         val current = sheetState.value.activeDraft ?: return
         val manualOverride = sheetState.value.manualCategoryOverride
@@ -787,6 +793,7 @@ class BasilViewModel(
                 autoCategorizedReason = draft.categorizationReason,
                 locationId = draft.locationId,
                 productGroupId = draft.productGroupId,
+                brand = draft.brand.trim().ifBlank { null },
             )
             result.onSuccess { saved ->
                 sheetState.update {
@@ -892,6 +899,7 @@ class BasilViewModel(
                 autoCategorizedReason = item.autoCategorizedReason,
                 locationId = item.locationId,
                 productGroupId = item.productGroupId ?: UNGROUPED_CATEGORY_ID,
+                brand = item.brand,
             )
             result.onSuccess {
                 sheetState.update {

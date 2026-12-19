@@ -25,6 +25,7 @@ import com.basil.grocyscanner.data.remote.GrocyCreatedObjectResponse
 import com.basil.grocyscanner.data.remote.GrocyMapper
 import com.basil.grocyscanner.data.remote.GrocyMealPlanNoteRequest
 import com.basil.grocyscanner.data.remote.GrocyProductDto
+import com.basil.grocyscanner.data.remote.ProductFlag
 import com.basil.grocyscanner.data.remote.GrocyLocationStockEntryDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingListAddProductRequest
 import com.basil.grocyscanner.data.remote.GrocyShoppingListClearRequest
@@ -416,6 +417,7 @@ class GrocyInventoryDataSource(
             // No minimum: a scanned product only warns about low stock once someone sets one
             lowStockThreshold = 0,
             notes = draft.notes,
+            brand = draft.brand.ifBlank { null },
         )
         return if (saved.isSuccess) BasilLookupProduct(imageUrl = draft.imageUrl) else null
     }
@@ -483,6 +485,8 @@ class GrocyInventoryDataSource(
         notes: String,
         locationId: String? = null,
         productGroupId: String? = null,
+        // The product's brand; null leaves it as it is. Saved on Basil Server only.
+        brand: String? = null,
     ): Result<InventoryItem> {
         return try {
             val cleanName = name.trim().take(120)
@@ -495,6 +499,7 @@ class GrocyInventoryDataSource(
 
             val settings = settingsStore.getCurrentSettings()
             val api = createConfiguredClient(settings)
+            val cleanBrand = brand?.trim()?.take(80)?.takeIf { settings.productBrand }
 
             val savedItem = syncMutex.withLock {
                 val snapshot = lastSnapshot ?: fetchAndStoreSnapshotLocked(api, settings)
@@ -549,6 +554,7 @@ class GrocyInventoryDataSource(
                             quantityUnitId = quantityUnitId,
                             minStockAmount = clampedThreshold,
                             preferGrocy4Units = supportsGrocy4QuantityUnits || snapshot.productsById.isEmpty(),
+                            brand = cleanBrand,
                         )
                     }
 
@@ -620,6 +626,7 @@ class GrocyInventoryDataSource(
                             existingProductGroupId = existingProduct?.productGroupId,
                             minStockAmount = clampedThreshold,
                             changedUnitId = explicitNewUnitId,
+                            brand = cleanBrand,
                         )
                     }
                     ensureWriteSuccess(updateOutcome, "Failed to update product in Grocy")
@@ -1124,9 +1131,11 @@ class GrocyInventoryDataSource(
                         ensureWriteSuccess(added, "Couldn't add the leftover to Grocy")
                     }
                     // The flag goes on last, so a product is never flagged before it has stock
-                    ensureLeftoverField(api)
+                    val made = runCatching { api.getProduct(productId) }.getOrNull()
+                    if (made?.hasFlagColumns != true) ensureLeftoverField(api)
                     val flagged = readWriteOutcome(
-                        api.setUserfields("products", productId, mapOf(GrocyMapper.USERFIELD_PRODUCT_LEFTOVER to "1")),
+                        runCatching { api.setProductFlag(productId, ProductFlag.LEFTOVER, true, made) }
+                            .getOrElse { GrocyReply(0, it.message.orEmpty(), null) },
                     )
                     if (!flagged.isSuccessful) Log.w(TAG, "Leftover flag not saved on product $productId")
                     val entryId = runCatching { api.getProductStockEntries(productId).firstOrNull()?.id }.getOrNull()
@@ -1173,7 +1182,7 @@ class GrocyInventoryDataSource(
     private suspend fun withoutFinishedLeftovers(api: GrocyApi, raw: InventoryCacheBundle): InventoryCacheBundle {
         val inStock = raw.stock.filter { (it.amount ?: 0.0) > 0.0 }.map { it.productId }.toSet()
         val finished = raw.products.filter { product ->
-            GrocyMapper.parseBooleanUserfield(product.userfields, GrocyMapper.USERFIELD_PRODUCT_LEFTOVER) &&
+            product.isFlagged(ProductFlag.LEFTOVER) &&
                 product.id !in inStock
         }
         if (finished.isEmpty()) return raw
@@ -1742,6 +1751,7 @@ class GrocyInventoryDataSource(
         quantityUnitId: Int,
         minStockAmount: Int,
         preferGrocy4Units: Boolean,
+        brand: String? = null,
     ): Int {
         fun buildFields(includeGrocy4Units: Boolean): Map<String, Any?> {
             val map = linkedMapOf<String, Any?>(
@@ -1753,6 +1763,9 @@ class GrocyInventoryDataSource(
             )
             if (!description.isNullOrBlank()) {
                 map["description"] = description
+            }
+            if (!brand.isNullOrBlank()) {
+                map["brand"] = brand
             }
             if (productGroupId != null && productGroupId > 0) {
                 map["product_group_id"] = productGroupId
@@ -1804,6 +1817,8 @@ class GrocyInventoryDataSource(
         existingProductGroupId: Int?,
         minStockAmount: Int,
         changedUnitId: Int?,
+        // null leaves the brand alone; blank clears it (Basil Server only)
+        brand: String? = null,
     ): GrocyWriteOutcome {
         fun buildPayload(
             includeGroup: Boolean,
@@ -1816,6 +1831,9 @@ class GrocyInventoryDataSource(
                 "location_id" to locationId,
                 "min_stock_amount" to minStockAmount,
             )
+            if (brand != null) {
+                fields["brand"] = brand
+            }
             if (includeGroup) {
                 fields["product_group_id"] = when {
                     productGroupId != null && productGroupId > 0 -> productGroupId

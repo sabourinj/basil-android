@@ -18,6 +18,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
 
 @Serializable
@@ -28,6 +30,12 @@ data class GrocySystemInfoDto(
 ) {
     /** The server holds a Gemini key that this API key's user may use. */
     val serverGemini: Boolean get() = server?.features.orEmpty().contains("gemini")
+
+    /** Products have a brand of their own (Basil Server); grocy has no such field. */
+    val productBrand: Boolean get() = server?.features.orEmpty().contains("product_brand")
+
+    /** Leftover and Do Not Buy are product columns (Basil Server), not userfields as on grocy. */
+    val productFlags: Boolean get() = server?.features.orEmpty().contains("product_flags")
 
     /**
      * How a barcode the server doesn't know is looked up: Basil Server asks the public catalogs
@@ -118,7 +126,29 @@ data class GrocyProductDto(
     @SerialName("qu_factor_purchase_to_stock") val quFactorPurchaseToStock: GrocyDoubleOrNull = null,
     @SerialName("default_price") val defaultPrice: GrocyDoubleOrNull = null,
     @SerialName("is_parent") val isParent: GrocyIntOrNull = null,
-)
+    // Basil Server's own columns (grocy has none of them, and kept the flags in userfields)
+    val brand: String? = null,
+    @SerialName("leftover") val leftoverColumn: GrocyIntOrNull = null,
+    @SerialName("do_not_buy") val doNotBuyColumn: GrocyIntOrNull = null,
+) {
+    /** Whether the server keeps Basil's product flags in columns of their own (Basil Server). */
+    val hasFlagColumns: Boolean get() = leftoverColumn != null || doNotBuyColumn != null
+
+    /** A Basil product flag: its column on Basil Server, its checkbox userfield on grocy. */
+    fun isFlagged(flag: ProductFlag): Boolean {
+        val column = when (flag) {
+            ProductFlag.LEFTOVER -> leftoverColumn
+            ProductFlag.DO_NOT_BUY -> doNotBuyColumn
+        }
+        return column?.let { it != 0 } ?: GrocyMapper.parseBooleanUserfield(userfields, flag.key)
+    }
+}
+
+/** Basil's yes/no marks on a product. The column on Basil Server and the userfield on grocy share [key]. */
+enum class ProductFlag(val key: String) {
+    LEFTOVER("leftover"),
+    DO_NOT_BUY("do_not_buy"),
+}
 
 @Serializable
 data class GrocyProductBarcodeDto(
@@ -476,6 +506,22 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         send(HttpMethod.Put, "objects/products/$id", json(body))
 
     suspend fun deleteProduct(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/products/$id")
+
+    suspend fun getProduct(id: Int): GrocyProductDto = get("objects/products/$id")
+
+    /** Whether [flag] is set on product [id]; see [GrocyProductDto.isFlagged]. */
+    suspend fun isProductFlagged(id: Int, flag: ProductFlag): Boolean = getProduct(id).isFlagged(flag)
+
+    /**
+     * Sets or clears [flag] on product [id]: its column on Basil Server, its userfield on grocy.
+     * [product] saves reading the product again when the caller has it.
+     */
+    suspend fun setProductFlag(id: Int, flag: ProductFlag, on: Boolean, product: GrocyProductDto? = null): GrocyReply =
+        if ((product ?: getProduct(id)).hasFlagColumns) {
+            updateProductRaw(id, buildJsonObject { put(flag.key, if (on) 1 else 0) })
+        } else {
+            setUserfields("products", id, mapOf(flag.key to if (on) "1" else "0"))
+        }
 
     // Grocy's barcode lookup plugin; with add=false it only says what it found (or null)
     suspend fun externalBarcodeLookup(barcode: String, add: Boolean = false): GrocyReply =

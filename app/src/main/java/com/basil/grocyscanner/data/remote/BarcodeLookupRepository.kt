@@ -23,6 +23,7 @@ class BarcodeLookupRepository {
                     rawCategories = hit.categories,
                     notes = hit.notes,
                     imageUrl = hit.imageUrl.takeIf { it.startsWith("http") },
+                    brand = firstBrand(hit.brand),
                     source = when (hit.source) {
                         "openfoodfacts" -> LookupSource.OpenFoodFacts
                         "openproductsfacts" -> LookupSource.OpenProductsFacts
@@ -62,6 +63,7 @@ class BarcodeLookupRepository {
         rawCategories: String,
         notes: String,
         imageUrl: String?,
+        brand: String,
         source: LookupSource,
     ): NewItemDraft {
         val catResult = ItemCategorizer.categorize(
@@ -81,6 +83,7 @@ class BarcodeLookupRepository {
             notes = notes,
             categorizationReason = catResult.reason,
             source = source,
+            brand = brand,
         )
     }
 
@@ -91,8 +94,12 @@ class BarcodeLookupRepository {
         return if (parsed != null && parsed in 2..48) parsed else 1
     }
 
-    private companion object {
-        const val UNREACHABLE = "Barcode lookup is unavailable right now. Enter the item's name and Basil will sort it into a group."
-        const val NOT_FOUND = "No catalog knows this barcode. Enter the details once and Basil will remember it."
+    companion object {
+        /** The catalogs list a product's brands with commas ("Ferrero, Nutella"): the first is the maker. */
+        fun firstBrand(raw: String): String = raw.split(',').map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+
+
+        private const val UNREACHABLE = "Barcode lookup is unavailable right now. Enter the item's name and Basil will sort it into a group."
+        private const val NOT_FOUND = "No catalog knows this barcode. Enter the details once and Basil will remember it."
     }
 }

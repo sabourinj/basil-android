@@ -768,8 +768,20 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         lifecycleScope.launch {
             // The tab screens read Grocy on their own; point them at the same server
             (application as BasilApplication).syncGrocyConnection(url, token)
+            // Whether Basil Server offers its Gemini key, and looks up unknown barcodes, can change:
+            // an admin adds a key, allows this user, or turns lookup off. Offline, the last answer stands.
+            val prefs = SecurePrefs.get(this@MainActivity)
+            val systemInfo = runCatching { GrocyClientFactory.create(url, token).getSystemInfo() }
+            systemInfo
+                .onSuccess { info ->
+                    serverGemini = info.serverGemini
+                    prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
+                    (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
+                    (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
+                }
+                .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
             try {
-                runInitialSetup(grocyApi)
+                runInitialSetup(grocyApi, flagColumns = systemInfo.getOrNull()?.productFlags == true)
             } catch (e: Exception) {
                 Log.e("BasilDebug", "Schema setup failed, but continuing: ${e.message}")
             }
@@ -780,16 +792,6 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 null
             }
 
-            // Whether Basil Server offers its Gemini key, and looks up unknown barcodes, can change:
-            // an admin adds a key, allows this user, or turns lookup off. Offline, the last answer stands.
-            val prefs = SecurePrefs.get(this@MainActivity)
-            runCatching { GrocyClientFactory.create(url, token).getSystemInfo() }
-                .onSuccess { info ->
-                    serverGemini = info.serverGemini
-                    prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
-                    (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
-                }
-                .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
 
             viewModel = ScannerViewModel(
                 grocyApi,
@@ -801,7 +803,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         }
     }
 
-    private suspend fun runInitialSetup(api: GrocyScanApi) {
+    // flagColumns: the server keeps Leftover and Do Not Buy in product columns (Basil Server),
+    // so their userfields aren't made
+    private suspend fun runInitialSetup(api: GrocyScanApi, flagColumns: Boolean) {
         val existingFields = api.getUserfieldDefinitions()
 
         // 1. Expiration Strategy for Product Groups
@@ -832,7 +836,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         val doNotBuyExists = existingFields.any {
             it.name == "do_not_buy" && it.entity == "products"
         }
-        if (!doNotBuyExists) {
+        if (!doNotBuyExists && !flagColumns) {
             Log.d("BasilDebug", "Injecting do_not_buy field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "do_not_buy",
@@ -859,7 +863,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         }
 
         // Leftover flag: Basil deletes these products once they're eaten
-        if (existingFields.none { it.name == "leftover" && it.entity == "products" }) {
+        if (!flagColumns && existingFields.none { it.name == "leftover" && it.entity == "products" }) {
             Log.d("BasilDebug", "Injecting leftover field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "leftover",

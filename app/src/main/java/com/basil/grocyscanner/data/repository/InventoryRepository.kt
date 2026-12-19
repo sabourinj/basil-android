@@ -157,6 +157,7 @@ class InventoryRepository(
         autoCategorizedReason: String,
         locationId: String? = null,
         productGroupId: String? = null,
+        brand: String? = null,
     ): Result<InventoryItem> {
         return grocyDataSource.saveItem(
                 id = id,
@@ -169,6 +170,7 @@ class InventoryRepository(
                 notes = notes,
                 locationId = locationId,
                 productGroupId = productGroupId,
+                brand = brand,
             )
     }
 

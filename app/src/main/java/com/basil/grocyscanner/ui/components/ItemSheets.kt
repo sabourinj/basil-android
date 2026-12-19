@@ -132,6 +132,9 @@ fun NewItemDraftSheet(
     onNumbersChange: (quantity: Int, unit: String, threshold: Int, barcode: String?) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
+    // Products have a brand on Basil Server; grocy has none, so the field is hidden there
+    showBrand: Boolean = false,
+    onBrandChange: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLocationPicker by remember { mutableStateOf(false) }
@@ -249,6 +252,18 @@ fun NewItemDraftSheet(
                         .fillMaxWidth()
                         .testTag("draft_name_input"),
                 )
+
+                if (showBrand) {
+                    OutlinedTextField(
+                        value = draft.brand,
+                        onValueChange = onBrandChange,
+                        label = { Text("Brand") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("draft_brand_input"),
+                    )
+                }
 
                 // Or scan it: the camera pop-up fills the field with what it reads
                 val latestDraft by rememberUpdatedState(draft)
@@ -592,10 +607,13 @@ fun EditItemSheet(
     onDismiss: () -> Unit,
     // A photo taken for the product (its Grocy id, the JPEG's path); null hides the camera
     onPhotoTaken: ((productId: Int, path: String) -> Unit)? = null,
+    // Products have a brand on Basil Server; grocy has none, so the field is hidden there
+    showBrand: Boolean = false,
 ) {
     var rules by remember(item.id, dueRules) { mutableStateOf(dueRules) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember(item.id) { mutableStateOf(item.name) }
+    var brand by remember(item.id) { mutableStateOf(item.brand.orEmpty()) }
     // A photo just taken: shown straight away while it goes up to Grocy
     var newPhotoPath by remember(item.id) { mutableStateOf<String?>(null) }
     val photoAdded: (String) -> Unit = { path ->
@@ -728,6 +746,16 @@ fun EditItemSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                if (showBrand) {
+                    OutlinedTextField(
+                        value = brand,
+                        onValueChange = { brand = it },
+                        label = { Text("Brand") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 if (isGrocyMode && availableLocations.isNotEmpty()) {
                     val rankedLocations = remember(
@@ -928,6 +956,8 @@ fun EditItemSheet(
                             category = category,
                             lowStockThreshold = threshold,
                             notes = notes.trim(),
+                            // Unchanged when the field isn't shown; blank clears it
+                            brand = if (showBrand) brand.trim() else item.brand,
                         ),
                         rules,
                     )

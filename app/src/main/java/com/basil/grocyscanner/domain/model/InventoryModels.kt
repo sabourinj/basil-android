@@ -142,6 +142,8 @@ data class InventoryItem(
     val doNotBuy: Boolean = false,
     /** A cooked leftover Basil put in Grocy (the product's `leftover` flag). */
     val leftover: Boolean = false,
+    /** The product's brand; Basil Server only (grocy has none). */
+    val brand: String? = null,
     val bestBeforeDate: String? = null,
     /** Purchase date of the stock entry that [bestBeforeDate] came from, when Grocy reports it. */
     val purchasedDate: String? = null,
@@ -322,6 +324,8 @@ data class NewItemDraft(
     val locationName: String? = null,
     val productGroupId: String? = null,
     val productGroupName: String? = null,
+    /** From the barcode catalogs, or typed in; saved on Basil Server only (grocy has no brand). */
+    val brand: String = "",
 )
 
 sealed interface ScanOutcome {

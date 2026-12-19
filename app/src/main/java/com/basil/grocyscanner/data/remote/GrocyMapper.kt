@@ -251,7 +251,7 @@ object GrocyMapper {
             val summaryBestBefore = ExpirationHelper.normalizeIsoDate(
                 stockEntry?.bestBeforeDate,
             )
-            val isDoNotBuy = parseBooleanUserfield(product.userfields, USERFIELD_DO_NOT_BUY)
+            val isDoNotBuy = product.isFlagged(ProductFlag.DO_NOT_BUY)
             val group = product.productGroupId?.let { groupsById[it] }
             val unitObj = product.quIdStock?.let { unitsById[it] }
             val barcodes = barcodesByProductId[product.id].orEmpty()
@@ -312,7 +312,8 @@ object GrocyMapper {
                     notes = notes,
                     autoCategorizedReason = reason,
                     doNotBuy = isDoNotBuy,
-                    leftover = parseBooleanUserfield(product.userfields, USERFIELD_PRODUCT_LEFTOVER),
+                    leftover = product.isFlagged(ProductFlag.LEFTOVER),
+                    brand = product.brand?.trim()?.takeIf { it.isNotEmpty() },
                     bestBeforeDate = if (amount > 0) bestBefore else null,
                     purchasedDate = if (amount > 0) ExpirationHelper.normalizeIsoDate(purchased) else null,
                     openedQuantity = toStockQuantity(openedAmount).coerceAtMost(amount),
@@ -442,7 +443,7 @@ object GrocyMapper {
                     imageUrl = pictureUrl,
                     currentStock = currentStock,
                     locationName = locationName,
-                    doNotBuy = parseBooleanUserfield(product?.userfields, USERFIELD_DO_NOT_BUY),
+                    doNotBuy = product?.isFlagged(ProductFlag.DO_NOT_BUY) ?: false,
                     productGroupName = product?.productGroupId?.let { groupsById[it]?.name }?.takeIf { it.isNotBlank() },
                 )
             }
