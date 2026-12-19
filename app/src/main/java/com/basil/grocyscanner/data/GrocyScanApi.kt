@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.data
 
 import com.basil.grocyscanner.data.remote.GrocyApi
+import com.basil.grocyscanner.data.remote.ProductFlag
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -138,6 +139,13 @@ class GrocyScanApi(private val api: GrocyApi) {
 
     // Values by name: mostly strings ("1" for a ticked checkbox), null when unset
     suspend fun getProductUserfields(productId: Int): Map<String, Any?> = api.getUserfields("products", productId)
+
+    /** A Basil flag on a product: its column on Basil Server, its userfield on grocy. */
+    suspend fun isProductFlagged(productId: Int, flag: ProductFlag): Boolean = api.isProductFlagged(productId, flag)
+
+    suspend fun setProductFlag(productId: Int, flag: ProductFlag, on: Boolean) {
+        api.setProductFlag(productId, flag, on).orThrow()
+    }
 
     suspend fun getBarcodeUserfields(barcodeId: Int): Map<String, Any?> = api.getUserfields("product_barcodes", barcodeId)
 
