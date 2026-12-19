@@ -1,13 +1,21 @@
-# Basil <img width="32" alt="basil_logo" src="https://github.com/user-attachments/assets/d08b078c-a572-430e-9b5a-a40157d0da66" />
-### *A fast Grocy companion for Android: scan, check stock, plan meals and shop, from a phone or a dedicated scanner.*
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.svg">
+    <img src="docs/header.svg" alt="Basil Android" height="64">
+  </picture>
+</h1>
 
-**Basil** is a front-end for the self-hosted [Grocy](https://grocy.info/) home inventory server, built around scanning. Grocy's web interface is powerful, but it's awkward on a small screen with a box of groceries in your other hand. Basil puts the everyday jobs one tap away: scan items in and out, see what's in the cupboard, plan the week's dinners and keep the shopping list.
+### *Scan, check stock, plan meals and shop, from an Android phone or a dedicated scanner.*
+
+Part of [Basil](https://github.com/sabourinj/Basil): **Android** · [Web](https://github.com/sabourinj/basil-web) · [Server](https://github.com/sabourinj/basil-server) · [Capture](https://github.com/sabourinj/basil-capture) · [Bulk](https://github.com/sabourinj/basil-bulk)
+
+**Basil** is a scanning-first app for a self-hosted home inventory: [Basil Server](https://github.com/sabourinj/basil-server) or an unmodified [Grocy](https://grocy.info/) server. Grocy's web interface is powerful, but it's awkward on a small screen with a box of groceries in your other hand. Basil puts the everyday jobs one tap away: scan items in and out, see what's in the cupboard, plan the week's dinners and keep the shopping list.
 
 It runs on any Android phone using the camera, and on scanner devices (PDAs) with a built-in barcode reader, where it listens to the scanner at the OS level and gives haptic feedback so you can keep your eyes on the shelf.
 
 ---
 
-## 🖼️ Screenshots
+## Screenshots
 
 | Scan | Stock | Product |
 |:---:|:---:|:---:|
@@ -19,11 +27,11 @@ It runs on any Android phone using the camera, and on scanner devices (PDAs) wit
 
 ---
 
-## ✨ Key Features
+## Key Features
 
 Basil has four tabs (**Scan**, **Stock**, **Plan** and **Shop**) with Settings behind the gear.
 
-### 📷 Scan
+### Scan
 * **Purchase or Consume:** Pick a mode and scan. Purchases only ask for a due date when the product needs one and Grocy has no default. Consumes follow Grocy's own rules, and can be undone.
 * **Result card:** Each scan shows the product's photo and new stock level, with quick actions: **Quantity**, **Print** a label, **Open**, and **Link** a single item's barcode to a multipack. A ring around the close button counts down until the scanner is ready again (Settings › *Result stays on screen*).
 * **Transfer mode:** The arrow button in the header moves scanned items to a location you pick.
@@ -34,28 +42,28 @@ Basil has four tabs (**Scan**, **Stock**, **Plan** and **Shop**) with Settings b
 * **Product photos:** If the lookup has no picture, Basil offers to take one. Pictures upload to Grocy in the background, so a slow connection never holds up the next scan.
 * **Gemini (optional):** With a Gemini API key, Basil can suggest a product's price, due date and storage location from its name.
 
-### 📦 Stock
+### Stock
 * Search with suggestions as you type, including out-of-stock products.
 * Location tiles with item counts, plus filters for in stock / all, low stock and product group.
 * Each product shows its photo, location, group, *Opened*, *Low stock* and *Expires* tags, and a bar showing how close it is to its due date.
 * Tap a product for its **quick card**: **Print**, **Open**, add to the shopping list (**Shop**), show its Grocycode (**Code**), change the amount with − / +, or **Edit product**.
 * **Stock audit** (header button) deals out your stock one card at a time: swipe each one *still here* or *gone*. Nothing changes in Grocy until you review the gone pile at the end. What's left ticked is then consumed, so it stays in Grocy's history.
 
-### 🍽️ Plan
+### Plan
 * The week's meal plan from Grocy, day by day, with **Done** marks.
 * **What can I make?** asks Gemini for meal ideas from your stock, using what's expiring first. Its dish picture and instructions are stored in Grocy (userfiles, plus the meal plan's *picture* and *instructions* userfields), so every device sees them.
 
-### 🛒 Shop
+### Shop
 * Grocy's shopping list, grouped by product group, with photos and how many are in stock.
 * **Add item**, **Add low stock**, **Clear done** and **Notes**.
 * **Low Stock** and **Expiring Soon** sections, each with **Add to List**.
 * The Shop tab's badge counts the items still on the list.
 
-### 🔔 Notifications
+### Notifications
 * **Low stock:** when a product drops below its minimum stock, plus a 12-hour digest.
 * **Expiring soon:** with product photos, for items that are expired or due within the number of days you choose.
 
-### 📱 Built for scanning
+### Built for scanning
 * **Hardware scanners:** PDAs and other scanner devices send scans straight to Basil.
 * **USB & Bluetooth scanners:** Any scanner in keyboard mode works with no setup, even on a device without a camera.
 * **Phone camera:** Reads UPC/EAN, Code 128/39/93, ITF, QR and Data Matrix (including Grocycodes). Either volume button can work as the trigger.
@@ -65,7 +73,7 @@ Basil has four tabs (**Scan**, **Stock**, **Plan** and **Shop**) with Settings b
 
 ---
 
-## 🛠 Setup & Configuration
+## Setup & Configuration
 
 Basil runs on Android 13 or newer.
 
@@ -110,16 +118,16 @@ For a wall-mounted or fridge-side screen that should always show Basil:
 
 ---
 
-## 💻 Technical Architecture
+## Technical Architecture
 
 * **Language:** Kotlin 2.x
 * **UI:** Jetpack Compose with Material 3 (MVVM)
-* **Networking:** Retrofit 2 + OkHttp 4, with Gson and Moshi
+* **Networking:** Ktor client with kotlinx.serialization
 * **Background work:** WorkManager (picture uploads, product enrichment, notifications)
 * **Storage:** DataStore preferences
 * **Images:** Coil
 * **Camera scanning:** CameraX + ML Kit barcode scanning (bundled, so it works without Google Play Services)
-* **AI:** Google Gemini via the Google AI client SDK (optional)
+* **AI:** Google Gemini over its REST API (optional), with the device's own key or through Basil Server's shared key
 
 ### API implementation
 Basil talks to the [Grocy REST API](https://demo.grocy.info/api). Key endpoints include:
@@ -133,10 +141,11 @@ Basil talks to the [Grocy REST API](https://demo.grocy.info/api). Key endpoints 
 ### Building
 * `./gradlew assembleDebug` builds the debug app (installs as `com.basil.grocyscanner.dev`, beside a release build).
 * `./gradlew assembleFast` builds the same app without the debugger attached. It's much faster on low-powered scanner devices, and is what to test with there.
+* `./gradlew testDebugUnitTest` runs the unit tests.
 
 ---
 
-## 🤝 Contributing & Open Source
+## Contributing & Open Source
 Basil is open source because the self-hosting community thrives on shared tools.
 
 1.  **Fork** the repository.
@@ -145,8 +154,9 @@ Basil is open source because the self-hosting community thrives on shared tools.
 4.  **Push** to the branch (`git push origin feature/AmazingFeature`).
 5.  **Open** a Pull Request.
 
-## 📜 License
-Distributed under the **MIT License**. See `LICENSE` for more information.
+## License
+
+MIT. See [LICENSE](LICENSE).
 
 ---
 *Developed with ❤️ in Massachusetts by Justin Sabourin for the <a href="https://grocy.info/">Grocy Community</a>.*
