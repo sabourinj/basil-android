@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.viewmodel
 
+import com.basil.grocyscanner.data.GeminiAccess
 import com.basil.grocyscanner.data.repository.UnknownProductLookup
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
 import android.util.Log
@@ -46,7 +47,7 @@ data class PhotoPrompt(val productId: Int, val productName: String, val isNew: B
 
 class ScannerViewModel(
     private val api: GrocyScanApi,
-    private val geminiApiKey: String?,
+    private val geminiApiKey: GeminiAccess?,
     private val enrichment: EnrichmentScheduler? = null,
     private val geminiModelName: String = GeminiConfig.DEFAULT_MODEL,
     // Settings' "Look up unknown barcodes"; without it, Grocy's lookup as before

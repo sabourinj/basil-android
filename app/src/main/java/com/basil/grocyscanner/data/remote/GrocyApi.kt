@@ -21,6 +21,18 @@ import kotlinx.serialization.json.JsonObject
 @Serializable
 data class GrocySystemInfoDto(
     @SerialName("grocy_version") val grocyVersion: GrocyVersionDto? = null,
+    // Basil Server's own; grocy sends none
+    val server: BasilServerInfoDto? = null,
+) {
+    /** The server holds a Gemini key that this API key's user may use. */
+    val serverGemini: Boolean get() = server?.features.orEmpty().contains("gemini")
+}
+
+@Serializable
+data class BasilServerInfoDto(
+    val name: String? = null,
+    val version: String? = null,
+    val features: List<String> = emptyList(),
 )
 
 @Serializable

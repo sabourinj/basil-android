@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.work
 
+import com.basil.grocyscanner.data.GeminiAccess
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -51,8 +52,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val url = prefs.getString("API_URL", null)
         val token = prefs.getString("API_TOKEN", null)
         if (url.isNullOrBlank() || token.isNullOrBlank()) return Result.failure()
-        val geminiKey = prefs.getString("GEMINI_KEY", null)
-            ?.takeIf { prefs.getBoolean("AI_ENABLED", false) && it.isNotBlank() }
+        val geminiKey = GeminiAccess.resolve(prefs)
             ?: return Result.success() // AI is off: nothing to fill in
 
         val api = GrocyScanApi(url, token)
@@ -80,7 +80,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
 
     private suspend fun enrich(
         api: GrocyScanApi,
-        geminiKey: String,
+        geminiKey: GeminiAccess,
         modelName: String,
         productId: Int,
         isNew: Boolean,
@@ -215,11 +215,11 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
         const val KEY_STOCK_ID = "stock_id"
         const val KEY_IN_FREEZER = "in_freezer"
 
-        suspend fun askGemini(geminiKey: String, modelName: String, prompt: String): JsonObject =
+        suspend fun askGemini(geminiKey: GeminiAccess, modelName: String, prompt: String): JsonObject =
             GeminiClient.shared.generateJson(geminiKey, modelName, prompt)
 
         // The raw JSON text of a reply. A little temperature suits ideas; facts want none.
-        suspend fun askGeminiJsonText(geminiKey: String, modelName: String, prompt: String, temperature: Float = 0.0f): String =
+        suspend fun askGeminiJsonText(geminiKey: GeminiAccess, modelName: String, prompt: String, temperature: Float = 0.0f): String =
             GeminiClient.shared.generateText(geminiKey, modelName, prompt, temperature)
 
         // Product fields from a reply that included the shelf-life keys

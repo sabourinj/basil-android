@@ -362,11 +362,14 @@ fun SetupExtrasSheet(
     hasCamera: Boolean,
     defaultUseCamera: Boolean,
     incomingScans: Flow<String>,
-    onDone: (useCamera: Boolean?, geminiKey: String?, scanOnly: Boolean?) -> Unit,
+    onDone: (useCamera: Boolean?, geminiKey: String?, scanOnly: Boolean?, useServerGemini: Boolean) -> Unit,
     // First-run setup, rather than Settings turning Gemini on
     inSetup: Boolean = askScanner,
     defaultScanOnly: Boolean = false,
+    // Basil Server offers its own Gemini key, so this device needn't have one
+    serverGemini: Boolean = false,
 ) {
+    var useServerGemini by rememberSaveable { mutableStateOf(true) }
     var useCamera by rememberSaveable { mutableStateOf(defaultUseCamera) }
     var scanOnly by rememberSaveable { mutableStateOf(defaultScanOnly) }
     // Scan only suits a dedicated scanner, so it's asked once the camera is out of the picture
@@ -386,6 +389,7 @@ fun SetupExtrasSheet(
             if (askScanner) useCamera else null,
             geminiKey.trim().takeIf { !skipGemini && it.isNotEmpty() },
             if (askScanOnly) scanOnly else if (inSetup) false else null,
+            serverGemini && useServerGemini && !skipGemini,
         )
     }
 
@@ -436,6 +440,27 @@ fun SetupExtrasSheet(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
             Text(if (inSetup) "Gemini AI (recommended)" else "Gemini API key", style = MaterialTheme.typography.titleMedium)
+        }
+        if (inSetup && serverGemini) {
+            // Basil Server has a key: no need to type one
+            ChoiceCard(
+                icon = Icons.Filled.AutoAwesome,
+                title = "Use Basil Server's Gemini",
+                body = "Your server holds the key. Estimates prices and expiration dates, enhances new products and suggests meals.",
+                selected = useServerGemini,
+                onClick = { useServerGemini = true },
+            )
+            ChoiceCard(
+                icon = Icons.Filled.Apps,
+                title = "Not now",
+                body = "Turn it on later in Settings",
+                selected = !useServerGemini,
+                onClick = { useServerGemini = false },
+            )
+            Button(onClick = { finish(skipGemini = !useServerGemini) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("Start scanning")
+            }
+            return@BasilSheet
         }
         Text(
             "Estimates prices and expiration dates. Enhances new product data. Creates meal suggestions. Get a free key at aistudio.google.com.",

@@ -34,9 +34,10 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 class GeminiException(message: String, val code: Int? = null) : Exception(message)
 
 /**
- * Gemini's REST API (generativelanguage.googleapis.com), called directly: text, JSON,
- * pictures and the model list. The key goes in a header, not the URL, so it never
- * shows up in logs.
+ * Gemini's REST API: text, JSON, pictures and the model list. Called at Google
+ * (generativelanguage.googleapis.com) with this device's key, or through Basil Server,
+ * which adds its own (see [GeminiAccess]). The key goes in a header, not the URL, so it
+ * never shows up in logs.
  */
 class GeminiClient(private val client: HttpClient) {
 
@@ -44,7 +45,7 @@ class GeminiClient(private val client: HttpClient) {
 
     /** The reply to [prompt] as text: JSON text when [jsonReply], which Gemini then guarantees. */
     suspend fun generateText(
-        apiKey: String,
+        access: GeminiAccess,
         model: String,
         prompt: String,
         temperature: Float = 0.0f,
@@ -54,27 +55,27 @@ class GeminiClient(private val client: HttpClient) {
             if (jsonReply) put("responseMimeType", "application/json")
             put("temperature", temperature)
         }
-        return replyText(post(apiKey, model, body))
+        return replyText(post(access, model, body))
     }
 
     /** The reply to [prompt] as a JSON object. temperature 0, so the same product gets the same answer. */
-    suspend fun generateJson(apiKey: String, model: String, prompt: String, temperature: Float = 0.0f): JsonObject =
-        json.parseToJsonElement(generateText(apiKey, model, prompt, temperature).trim()).jsonObject
+    suspend fun generateJson(access: GeminiAccess, model: String, prompt: String, temperature: Float = 0.0f): JsonObject =
+        json.parseToJsonElement(generateText(access, model, prompt, temperature).trim()).jsonObject
 
     /** A picture for [prompt] from an image model, as the bytes Gemini sent (usually PNG). */
     @OptIn(ExperimentalEncodingApi::class)
-    suspend fun generateImage(apiKey: String, model: String, prompt: String): ByteArray {
+    suspend fun generateImage(access: GeminiAccess, model: String, prompt: String): ByteArray {
         val body = request(prompt) {
             putJsonArray("responseModalities") { add("TEXT"); add("IMAGE") }
         }
-        val data = imageData(post(apiKey, model, body)) ?: throw GeminiException("Gemini sent no picture")
+        val data = imageData(post(access, model, body)) ?: throw GeminiException("Gemini sent no picture")
         return Base64.Default.decode(data.filterNot { it.isWhitespace() })
     }
 
     /** Every model the key can use, as Gemini lists them. */
-    suspend fun listModels(apiKey: String): List<JsonObject> {
-        val response = client.get("$BASE_URL/models") {
-            header(KEY_HEADER, apiKey)
+    suspend fun listModels(access: GeminiAccess): List<JsonObject> {
+        val response = client.get("${access.baseUrl}/models") {
+            header(access.header.first, access.header.second)
             parameter("pageSize", 1000)
         }
         val root = json.parseToJsonElement(okBody(response)).jsonObject
@@ -93,9 +94,9 @@ class GeminiClient(private val client: HttpClient) {
         putJsonObject("generationConfig", config)
     }
 
-    private suspend fun post(apiKey: String, model: String, body: JsonObject): String {
-        val response = client.post("$BASE_URL/models/${model.encodeURLPathPart()}:generateContent") {
-            header(KEY_HEADER, apiKey)
+    private suspend fun post(access: GeminiAccess, model: String, body: JsonObject): String {
+        val response = client.post("${access.baseUrl}/models/${model.encodeURLPathPart()}:generateContent") {
+            header(access.header.first, access.header.second)
             setBody(TextContent(body.toString(), ContentType.Application.Json))
         }
         return okBody(response)
@@ -150,7 +151,6 @@ class GeminiClient(private val client: HttpClient) {
 
     companion object {
         const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-        private const val KEY_HEADER = "x-goog-api-key"
 
         // One for the app: connections are reused. Generous timeouts: pictures and
         // thinking models take a while, and send nothing until they're done, so the

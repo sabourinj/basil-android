@@ -58,6 +58,7 @@ import com.basil.grocyscanner.ui.BasilViewModel
 import com.basil.grocyscanner.ui.theme.BasilTheme
 import com.basil.grocyscanner.ui.theme.BasilTypography
 import com.basil.grocyscanner.data.GrocyScanApi
+import com.basil.grocyscanner.data.remote.GrocyClientFactory
 import com.basil.grocyscanner.data.UserfieldCreateRequest
 import com.basil.grocyscanner.ui.CameraScanning
 import com.basil.grocyscanner.ui.inventory.ProductStockSheet
@@ -67,6 +68,7 @@ import com.basil.grocyscanner.notifications.MealIdeasNotifier
 import com.basil.grocyscanner.viewmodel.AppMode
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
 import com.basil.grocyscanner.work.EnrichmentScheduler
+import com.basil.grocyscanner.data.GeminiAccess
 import com.basil.grocyscanner.data.GeminiConfig
 import com.basil.grocyscanner.data.GeminiModels
 import com.basil.grocyscanner.data.SecurePrefs
@@ -79,6 +81,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
 
     // Who Grocy says Basil's API key belongs to, for Settings; null until asked or if it can't say
     private var grocyKeyUser by mutableStateOf<String?>(null)
+    // Basil Server holds a Gemini key this device may use: checked each time Basil connects
+    private var serverGemini by mutableStateOf(false)
 
     // Set when a low-stock or expiring notification is tapped: open the Shop tab
     private var openRestockRequest by mutableStateOf(false)
@@ -246,7 +250,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         val sharedPrefs = com.basil.grocyscanner.data.SecurePrefs.get(this)
         val savedUrl = sharedPrefs.getString("API_URL", null)
         val savedToken = sharedPrefs.getString("API_TOKEN", null)
-        val geminiKey = sharedPrefs.getString("GEMINI_KEY", null)
+        serverGemini = sharedPrefs.getBoolean(GeminiAccess.PREF_SERVER, false)
 
         // Turning the device doesn't restart Basil (see configChanges in the manifest),
         // so scans, results and open prompts survive it
@@ -256,8 +260,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         screenTimeout = initialScreenTimeout
 
         if (!savedUrl.isNullOrBlank() && !savedToken.isNullOrBlank()) {
-            val aiKeyToUse = if (sharedPrefs.getBoolean("AI_ENABLED", false)) geminiKey else null
-            initializeApi(savedUrl, savedToken, aiKeyToUse)
+            initializeApi(savedUrl, savedToken)
         }
 
         setContent {
@@ -326,21 +329,22 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 val inventoryScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
                 val stockScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
 
-                fun saveGemini(key: String?) {
+                // AI goes on with a key for this device, or with Basil Server's (useServer)
+                fun saveGemini(key: String?, useServer: Boolean = false) {
+                    val enabled = key != null || useServer
                     sharedPrefs.edit {
                         if (key != null) putString("GEMINI_KEY", key)
-                        putBoolean("AI_ENABLED", key != null)
+                        putBoolean("AI_ENABLED", enabled)
                     }
-                    aiEnabledState = key != null
+                    aiEnabledState = enabled
                     if (key != null) hasGeminiKey = true
                     initializeApi(
                         sharedPrefs.getString("API_URL", "")!!,
                         sharedPrefs.getString("API_TOKEN", "")!!,
-                        key
                     )
                 }
 
-                fun finishSetup(useCamera: Boolean?, geminiKey: String?, scanOnlyChoice: Boolean?) {
+                fun finishSetup(useCamera: Boolean?, geminiKey: String?, scanOnlyChoice: Boolean?, useServerGemini: Boolean = false) {
                     if (useCamera != null) {
                         sharedPrefs.edit { putBoolean(CameraScanning.PREF_KEY, useCamera) }
                         cameraScanEnabled = useCamera
@@ -350,7 +354,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                         scanOnly = scanOnlyChoice
                         if (scanOnlyChoice) lastBarTab = BasilTab.SCAN
                     }
-                    saveGemini(geminiKey)
+                    saveGemini(geminiKey, useServer = geminiKey == null && useServerGemini)
                     currentScreen = "scanner"
                 }
 
@@ -465,6 +469,10 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     incomingScans = grocySetupScans,
                                     onTest = { url, key ->
                                         (application as BasilApplication).inventoryRepository.testGrocyConnection(url, key)
+                                            .onSuccess { result ->
+                                                serverGemini = result.serverGemini
+                                                sharedPrefs.edit { putBoolean(GeminiAccess.PREF_SERVER, result.serverGemini) }
+                                            }
                                     },
                                     onConnected = { url, key ->
                                         sharedPrefs.edit {
@@ -488,8 +496,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     hasCamera = hasCamera,
                                     defaultUseCamera = hasCamera && !sawHardwareScan,
                                     incomingScans = extrasScans,
-                                    onDone = { useCamera, key, scanOnlyChoice -> finishSetup(useCamera, key, scanOnlyChoice) },
+                                    onDone = { useCamera, key, scanOnlyChoice, useServerGemini ->
+                                        finishSetup(useCamera, key, scanOnlyChoice, useServerGemini)
+                                    },
                                     inSetup = true,
+                                    serverGemini = serverGemini,
                                     // A scan from a built-in scanner during setup suggests a dedicated one
                                     defaultScanOnly = scanOnly || sawHardwareScan,
                                 )
@@ -519,29 +530,31 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     aiEnabledState = enabled
                                     sharedPrefs.edit { putBoolean("AI_ENABLED", enabled) }
 
-                                    if (enabled && sharedPrefs.getString("GEMINI_KEY", null).isNullOrBlank()) {
+                                    // With no key of its own, Basil Server's will do; else ask for one
+                                    if (enabled && sharedPrefs.getString("GEMINI_KEY", null).isNullOrBlank() && !serverGemini) {
                                         showGeminiSheet = true
                                     } else {
                                         initializeApi(
                                             sharedPrefs.getString("API_URL", "")!!,
                                             sharedPrefs.getString("API_TOKEN", "")!!,
-                                            if (enabled) sharedPrefs.getString("GEMINI_KEY", null) else null
                                         )
                                     }
                                 },
                                 geminiModel = geminiModelState,
                                 hasGeminiKey = hasGeminiKey,
+                                serverGemini = serverGemini,
                                 onForgetGeminiKey = {
+                                    // AI stays on where Basil Server's key can take over
+                                    val keepAi = aiEnabledState && serverGemini
                                     sharedPrefs.edit {
                                         remove("GEMINI_KEY")
-                                        putBoolean("AI_ENABLED", false)
+                                        putBoolean("AI_ENABLED", keepAi)
                                     }
                                     hasGeminiKey = false
-                                    aiEnabledState = false
+                                    aiEnabledState = keepAi
                                     initializeApi(
                                         sharedPrefs.getString("API_URL", "")!!,
                                         sharedPrefs.getString("API_TOKEN", "")!!,
-                                        null
                                     )
                                 },
                                 onGeminiModelChange = { model ->
@@ -551,12 +564,10 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     initializeApi(
                                         sharedPrefs.getString("API_URL", "")!!,
                                         sharedPrefs.getString("API_TOKEN", "")!!,
-                                        if (aiEnabledState) sharedPrefs.getString("GEMINI_KEY", null) else null
                                     )
                                 },
                                 loadGeminiModels = {
-                                    val key = sharedPrefs.getString("GEMINI_KEY", null)
-                                    if (key.isNullOrBlank()) emptyList() else GeminiModels.fetchFlashModels(key)
+                                    GeminiAccess.available(sharedPrefs)?.let { GeminiModels.fetchFlashModels(it) }.orEmpty()
                                 },
                                 resetDurationSeconds = resetDurationSeconds,
                                 onResetDurationChange = { duration ->
@@ -724,7 +735,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                         hasCamera = hasCamera,
                                         defaultUseCamera = cameraScanEnabled,
                                         incomingScans = extrasScans,
-                                        onDone = { _, key, _ ->
+                                        onDone = { _, key, _, _ ->
                                             showGeminiSheet = false
                                             saveGemini(key)
                                         },
@@ -749,7 +760,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         const val PRODUCE_ENABLED = "PRODUCE_ENABLED"
     }
 
-    private fun initializeApi(url: String, token: String, geminiKey: String?) {
+    // Gemini calls use this device's key, or Basil Server's when it offers one (see GeminiAccess)
+    private fun initializeApi(url: String, token: String) {
         // The same Grocy client the tab screens use
         val grocyApi = GrocyScanApi(url, token)
 
@@ -768,9 +780,19 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 null
             }
 
+            // Whether Basil Server offers its Gemini key can change: an admin adds one, or allows
+            // this user. Offline, the last answer stands.
+            val prefs = SecurePrefs.get(this@MainActivity)
+            runCatching { GrocyClientFactory.create(url, token).getSystemInfo() }
+                .onSuccess { info ->
+                    serverGemini = info.serverGemini
+                    prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
+                }
+                .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
+
             viewModel = ScannerViewModel(
                 grocyApi,
-                geminiKey,
+                GeminiAccess.resolve(prefs),
                 EnrichmentScheduler(applicationContext),
                 GeminiConfig.model(SecurePrefs.get(this@MainActivity)),
                 (application as BasilApplication).inventoryRepository,

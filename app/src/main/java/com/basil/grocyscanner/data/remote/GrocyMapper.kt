@@ -31,6 +31,8 @@ data class GrocyConnectionTestResult(
     val productCount: Int,
     val locations: List<GrocyLocationDto>,
     val isCleartextHttp: Boolean,
+    // Basil Server holds a Gemini key this API key's user may use
+    val serverGemini: Boolean = false,
 )
 
 object GrocyMapper {

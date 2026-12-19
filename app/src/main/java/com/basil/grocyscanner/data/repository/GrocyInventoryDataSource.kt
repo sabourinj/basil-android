@@ -192,6 +192,7 @@ class GrocyInventoryDataSource(
                             productCount = products.size,
                             locations = locations,
                             isCleartextHttp = valid.isCleartextHttp,
+                            serverGemini = info.serverGemini,
                         ),
                     )
                 }

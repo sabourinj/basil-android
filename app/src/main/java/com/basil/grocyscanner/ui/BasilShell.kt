@@ -404,7 +404,7 @@ fun BasilShell(
                                 onThisWeek = viewModel::showUpcomingMeals,
                                 onRetry = { viewModel.loadMealPlan() },
                                 mealIdeas = mealIdeas,
-                                aiAvailable = deviceSettings.isAiEnabled && deviceSettings.hasGeminiKey,
+                                aiAvailable = deviceSettings.isAiEnabled && (deviceSettings.hasGeminiKey || deviceSettings.serverGemini),
                                 onSuggestMeals = viewModel::askMealIdeas,
                                 onRequestMeals = viewModel::suggestMeals,
                                 stock = uiState.allItems,
