@@ -15,6 +15,13 @@ import com.basil.grocyscanner.data.remote.GrocyQuantityUnitDto
 import com.basil.grocyscanner.data.remote.GrocyReply
 import com.basil.grocyscanner.data.remote.GrocyUnitConversionDto
 import com.basil.grocyscanner.data.remote.GrocyUserDto
+import com.basil.grocyscanner.data.remote.GrocyUserObjectCreateRequest
+import com.basil.grocyscanner.data.remote.EntityMapper
+import com.basil.grocyscanner.domain.model.EntityItem
+import com.basil.grocyscanner.domain.model.UserEntity
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import com.basil.grocyscanner.data.remote.RecipeMapper
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreLogEntry
@@ -130,6 +137,79 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
     }
 
     suspend fun undoChore(logId: Int): Result<Unit> = call { api -> api.undoChoreExecution(logId).orThrow(); Unit }
+
+    // ------------------------------------------------------------------ custom entities
+
+    suspend fun entities(): Result<List<UserEntity>> = call { api ->
+        coroutineScope {
+            val entities = async { api.getUserEntities() }
+            val fields = async { runCatchingIo { api.getUserfieldDefinitions(emptyList()) } ?: emptyList() }
+            EntityMapper.toEntities(entities.await(), fields.await())
+        }
+    }
+
+    /**
+     * [entity]'s items with their values. Basil Server sends the values with the list; from
+     * Grocy each item's are one more request, a few at a time.
+     */
+    /** The server Basil is set up with, for the pictures' addresses. */
+    suspend fun serverUrl(): String = settingsStore.getCurrentSettings().grocyServerUrl
+
+    suspend fun entityItems(entity: UserEntity): Result<List<EntityItem>> = call { api ->
+        val rows = api.getUserObjects(entity.id)
+        val items = EntityMapper.toItems(rows)
+        if (EntityMapper.hasValues(rows)) return@call items
+        val gate = Semaphore(8)
+        coroutineScope {
+            items.map { item ->
+                async {
+                    gate.withPermit {
+                        val values = runCatchingIo { api.getUserfields(entity.fieldEntity, item.id) }.orEmpty()
+                        item.copy(values = EntityMapper.valuesOf(values))
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
+    /**
+     * Saves an item's [values] (adding it when [itemId] is null), first putting [pictures], as
+     * JPEG bytes by field name, in Grocy's files. Gives the item's id.
+     */
+    suspend fun saveEntityItem(
+        entity: UserEntity,
+        itemId: Int?,
+        values: Map<String, String>,
+        pictures: Map<String, ByteArray>,
+    ): Result<Int> = call { api ->
+        val all = values.toMutableMap()
+        for ((field, bytes) in pictures) {
+            all[field] = uploadUserfile(api, bytes, "jpg", "$field.jpg")
+        }
+        val id = itemId ?: requireNotNull(api.createUserObject(GrocyUserObjectCreateRequest(entity.id)).createdObjectId) {
+            "The server didn't say which item it added"
+        }
+        api.setUserfields(entity.fieldEntity, id, all.filterKeys { name -> entity.fields.any { it.name == name } }).orThrow()
+        id
+    }
+
+    suspend fun deleteEntityItem(itemId: Int): Result<Unit> = call { api -> api.deleteUserObject(itemId).orThrow(); Unit }
+
+    /**
+     * [bytes] into Grocy's userfiles; gives the value an image userfield holds for it: the base64
+     * stored name, an underscore, the base64 original name, as Grocy's own form saves it. The
+     * stored name is picked so its base64 has no "/" or "+", which would break the file's URL.
+     */
+    private suspend fun uploadUserfile(api: GrocyApi, bytes: ByteArray, extension: String, originalName: String): String {
+        val encoder = java.util.Base64.getEncoder()
+        fun b64(text: String) = encoder.encodeToString(text.toByteArray(Charsets.UTF_8))
+        var storedName: String
+        do {
+            storedName = "basil-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12) + "." + extension
+        } while (b64(storedName).any { it == '/' || it == '+' })
+        api.uploadFile("userfiles", b64(storedName), bytes).orThrow()
+        return b64(storedName) + "_" + b64(originalName)
+    }
 
     /** Forgets what was read for another server or user. */
     fun reset() {

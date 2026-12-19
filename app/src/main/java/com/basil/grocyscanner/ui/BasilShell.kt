@@ -26,6 +26,8 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.SnackbarResult
 import com.basil.grocyscanner.ui.more.ChoreSheet
 import com.basil.grocyscanner.ui.more.ChoresScreen
+import com.basil.grocyscanner.ui.more.EntityItemSheet
+import com.basil.grocyscanner.ui.more.EntityScreen
 import com.basil.grocyscanner.ui.more.MoreHub
 import com.basil.grocyscanner.ui.more.MorePage
 import com.basil.grocyscanner.ui.more.RecipeSheet
@@ -210,7 +212,10 @@ fun BasilShell(
     val recipes by viewModel.more.recipes.collectAsStateWithLifecycle()
     val chores by viewModel.more.chores.collectAsStateWithLifecycle()
     val choreUndo by viewModel.more.choreUndo.collectAsStateWithLifecycle()
+    val entities by viewModel.more.entities.collectAsStateWithLifecycle()
     var morePage by rememberSaveable { mutableStateOf(MorePage.HUB) }
+    // The custom entity open under More
+    var entityId by rememberSaveable { mutableStateOf<Int?>(null) }
     // The flags, and what's due for More's badge, once Basil opens
     LaunchedEffect(Unit) { viewModel.more.load() }
     LaunchedEffect(selectedTab, morePage) {
@@ -219,12 +224,15 @@ fun BasilShell(
             MorePage.HUB -> viewModel.more.load()
             MorePage.RECIPES -> viewModel.more.loadRecipes()
             MorePage.CHORES -> viewModel.more.loadChores()
+            MorePage.ENTITY -> entityId?.let { viewModel.more.loadItems(it) }
         }
     }
     // A page Grocy has turned off goes back to More's list
     LaunchedEffect(features, morePage) {
         if ((morePage == MorePage.RECIPES && !features.recipes) || (morePage == MorePage.CHORES && !features.chores)) morePage = MorePage.HUB
     }
+    // Each entity has a search of its own
+    LaunchedEffect(entityId) { viewModel.more.setEntityQuery("") }
     BackHandler(enabled = selectedTab == BasilTab.MORE && morePage != MorePage.HUB) { morePage = MorePage.HUB }
 
     // Basil on screen or not: meal ideas notify only while it isn't
@@ -401,6 +409,7 @@ fun BasilShell(
                         val title = when {
                             selectedTab == BasilTab.MORE && morePage == MorePage.RECIPES -> "Recipes"
                             selectedTab == BasilTab.MORE && morePage == MorePage.CHORES -> "Chores"
+                            selectedTab == BasilTab.MORE && morePage == MorePage.ENTITY -> entities.entity(entityId)?.label ?: "More"
                             else -> stringResource(tab = selectedTab)
                         }
                         BasilHeader(
@@ -493,7 +502,12 @@ fun BasilShell(
                                     features = features,
                                     recipes = recipes,
                                     chores = chores,
+                                    entities = entities.entities,
                                     onOpen = { morePage = it },
+                                    onOpenEntity = {
+                                        entityId = it
+                                        morePage = MorePage.ENTITY
+                                    },
                                     onOpenSettings = { settingsOpen = true },
                                 )
                                 MorePage.RECIPES -> PullToRefresh(recipes.isLoading, { viewModel.more.loadRecipes(announce = true) }) {
@@ -515,6 +529,24 @@ fun BasilShell(
                                         onDone = { viewModel.more.trackChore(it) },
                                         onOpen = viewModel.more::openChore,
                                     )
+                                }
+                                MorePage.ENTITY -> {
+                                    val entity = entities.entity(entityId)
+                                    if (entity == null) {
+                                        // Not read yet after the app came back, or gone from Grocy
+                                        LaunchedEffect(entities.entities) { if (entities.entities.isNotEmpty()) morePage = MorePage.HUB }
+                                    } else {
+                                        PullToRefresh(entity.id in entities.loadingItems, { viewModel.more.loadItems(entity.id, announce = true) }) {
+                                            EntityScreen(
+                                                entity = entity,
+                                                state = entities,
+                                                onBack = { morePage = MorePage.HUB },
+                                                onRetry = { viewModel.more.loadItems(entity.id) },
+                                                onQueryChange = viewModel.more::setEntityQuery,
+                                                onOpen = { itemId -> viewModel.more.openItem(entity.id, itemId) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -626,6 +658,21 @@ fun BasilShell(
             },
             onDismiss = viewModel.more::closeRecipe,
         )
+    }
+
+    entities.editing?.let { edit ->
+        val entity = entities.entity(edit.entityId)
+        if (selectedTab == BasilTab.MORE && entity != null) {
+            EntityItemSheet(
+                entity = entity,
+                edit = edit,
+                isSaving = entities.isSaving,
+                serverUrl = entities.serverUrl,
+                onSave = viewModel.more::saveItem,
+                onDelete = viewModel.more::deleteItem,
+                onDismiss = viewModel.more::closeItem,
+            )
+        }
     }
 
     if (selectedTab == BasilTab.MORE && chores.open != null) {

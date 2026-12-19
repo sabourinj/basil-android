@@ -16,6 +16,7 @@ import io.ktor.http.content.TextContent
 import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -336,6 +337,28 @@ data class GrocyUserfieldDto(
     val id: GrocyInt = 0,
     val name: String = "",
     val entity: String = "",
+    val caption: String? = null,
+    // text-single-line, number-decimal, date, checkbox, preset-list, image...
+    val type: String? = null,
+    @SerialName("sort_number") val sortNumber: GrocyIntOrNull = null,
+    @SerialName("input_required") val inputRequired: GrocyIntOrNull = null,
+    @SerialName("default_value") val defaultValue: String? = null,
+    // A preset list's options, one per line
+    val config: String? = null,
+)
+
+/** One of Grocy's custom entities: a list of your own, like a library, with userfields as its fields. */
+@Serializable
+data class GrocyUserEntityDto(
+    val id: GrocyInt = 0,
+    val name: String = "",
+    val caption: String? = null,
+    val description: String? = null,
+)
+
+@Serializable
+data class GrocyUserObjectCreateRequest(
+    @SerialName("userentity_id") val userentityId: GrocyInt,
 )
 
 @Serializable
@@ -768,6 +791,17 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         send(HttpMethod.Post, "chores/$choreId/execute", json(body))
 
     suspend fun undoChoreExecution(logId: Int): GrocyReply = send(HttpMethod.Post, "chores/executions/$logId/undo")
+
+    // Custom entities and their items ("userobjects"); an item's values are the userfields of
+    // "userentity-<name>". Basil Server sends them with the list, Grocy needs one request each.
+    suspend fun getUserEntities(): List<GrocyUserEntityDto> = get("objects/userentities")
+
+    suspend fun getUserObjects(entityId: Int): JsonArray = get("objects/userobjects", listOf("userentity_id=$entityId"))
+
+    suspend fun createUserObject(body: GrocyUserObjectCreateRequest): GrocyCreatedObjectResponse =
+        send(HttpMethod.Post, "objects/userobjects", json(body)).orThrow().decode()
+
+    suspend fun deleteUserObject(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/userobjects/$id")
 
     // Needs Grocy's user admin permission; without it, chores still carry their assignee's name
     suspend fun getUsers(): List<GrocyUserDto> = get("users")

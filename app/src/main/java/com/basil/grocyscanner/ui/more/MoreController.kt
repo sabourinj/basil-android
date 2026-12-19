@@ -4,6 +4,9 @@ import com.basil.grocyscanner.data.remote.GrocyFeatures
 import com.basil.grocyscanner.data.repository.GrocyHouseholdSource
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreLogEntry
+import com.basil.grocyscanner.domain.model.EntityItem
+import com.basil.grocyscanner.domain.model.EntityValues
+import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeFilter
@@ -61,6 +64,26 @@ data class ChoresUiState(
     fun dueNow(now: LocalDateTime = LocalDateTime.now()): Int = ChoreSchedule.dueNowCount(chores, now, soonDays)
 }
 
+data class EntitiesUiState(
+    // Grocy's custom entities, each a page under More
+    val entities: List<UserEntity> = emptyList(),
+    // Items by entity id, once read
+    val items: Map<Int, List<EntityItem>> = emptyMap(),
+    val loadingItems: Set<Int> = emptySet(),
+    val error: String? = null,
+    val query: String = "",
+    // The item being added (id null) or changed, in its sheet
+    val editing: EntityEdit? = null,
+    val isSaving: Boolean = false,
+    // For the items' pictures
+    val serverUrl: String = "",
+) {
+    fun entity(id: Int?): UserEntity? = id?.let { entities.firstOrNull { e -> e.id == it } }
+}
+
+/** An item of [entityId] open in its sheet: [itemId] null for a new one, and its values as first read. */
+data class EntityEdit(val entityId: Int, val itemId: Int?, val values: Map<String, String>)
+
 /** A chore just done or skipped, which the snackbar offers to undo. */
 data class ChoreUndo(val logId: Int, val choreId: Int, val message: String)
 
@@ -87,6 +110,9 @@ class MoreController(
     private val _choreUndo = MutableStateFlow<ChoreUndo?>(null)
     val choreUndo: StateFlow<ChoreUndo?> = _choreUndo.asStateFlow()
 
+    private val _entities = MutableStateFlow(EntitiesUiState())
+    val entities: StateFlow<EntitiesUiState> = _entities.asStateFlow()
+
     private var recipesJob: Job? = null
     private var choresJob: Job? = null
 
@@ -95,6 +121,7 @@ class MoreController(
         scope.launch {
             source.features().onSuccess { _features.value = it }
             if (_features.value.chores) loadChores() else _chores.value = ChoresUiState()
+            loadEntities()
         }
     }
 
@@ -294,6 +321,88 @@ class MoreController(
                 .onSuccess { message("Undone") }
                 .onFailure { e -> message("Couldn't undo it: ${e.message}") }
             reloadChores(choreId)
+        }
+    }
+
+    // ------------------------------------------------------------------ custom entities
+
+    /** The custom entities and their fields; a Grocy without them (or refusing) shows none. */
+    suspend fun loadEntities() {
+        source.entities()
+            .onSuccess { list -> _entities.update { it.copy(entities = list, error = null, serverUrl = source.serverUrl()) } }
+            .onFailure { e -> _entities.update { it.copy(error = e.message) } }
+    }
+
+    /** [entityId]'s items; what was read before stays on screen while they're read again. */
+    fun loadItems(entityId: Int, announce: Boolean = false) {
+        scope.launch {
+            if (_entities.value.entities.none { it.id == entityId }) loadEntities()
+            val entity = _entities.value.entity(entityId) ?: return@launch
+            _entities.update { it.copy(loadingItems = it.loadingItems + entityId, error = null) }
+            source.entityItems(entity)
+                .onSuccess { items ->
+                    _entities.update { it.copy(items = it.items + (entityId to items), loadingItems = it.loadingItems - entityId) }
+                    if (announce) message("${entity.label} synced")
+                }
+                .onFailure { e -> _entities.update { it.copy(loadingItems = it.loadingItems - entityId, error = e.message ?: "Couldn't load ${entity.label}.") } }
+        }
+    }
+
+    fun setEntityQuery(query: String) = _entities.update { it.copy(query = query) }
+
+    /** Opens an item to change, or a new one ([itemId] null) with its fields' defaults. */
+    fun openItem(entityId: Int, itemId: Int?) {
+        val state = _entities.value
+        val entity = state.entity(entityId) ?: return
+        val values = if (itemId == null) {
+            EntityValues.defaults(entity, LocalDateTime.now())
+        } else {
+            state.items[entityId]?.firstOrNull { it.id == itemId }?.values ?: return
+        }
+        _entities.update { it.copy(editing = EntityEdit(entityId, itemId, values)) }
+    }
+
+    fun closeItem() = _entities.update { it.copy(editing = null) }
+
+    /** Saves the open item with [values] and any new [pictures] (JPEG bytes by field). */
+    fun saveItem(values: Map<String, String>, pictures: Map<String, ByteArray>) {
+        val edit = _entities.value.editing ?: return
+        val entity = _entities.value.entity(edit.entityId) ?: return
+        EntityValues.missingRequired(entity, values + pictures.mapValues { "picture" })?.let {
+            message("Fill in ${it.label}.")
+            return
+        }
+        if (_entities.value.isSaving) return
+        _entities.update { it.copy(isSaving = true) }
+        scope.launch {
+            source.saveEntityItem(entity, edit.itemId, values, pictures)
+                .onSuccess {
+                    message(if (edit.itemId == null) "Added to ${entity.label}" else "Saved")
+                    _entities.update { it.copy(editing = null) }
+                    loadItems(entity.id)
+                }
+                .onFailure { e -> message("Couldn't save it: ${e.message}") }
+            _entities.update { it.copy(isSaving = false) }
+        }
+    }
+
+    fun deleteItem() {
+        val edit = _entities.value.editing ?: return
+        val itemId = edit.itemId ?: return
+        _entities.update { it.copy(isSaving = true) }
+        scope.launch {
+            source.deleteEntityItem(itemId)
+                .onSuccess {
+                    message("Deleted")
+                    _entities.update { state ->
+                        state.copy(
+                            editing = null,
+                            items = state.items + (edit.entityId to state.items[edit.entityId].orEmpty().filter { it.id != itemId }),
+                        )
+                    }
+                }
+                .onFailure { e -> message("Couldn't delete it: ${e.message}") }
+            _entities.update { it.copy(isSaving = false) }
         }
     }
 

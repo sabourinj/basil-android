@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
@@ -41,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.data.remote.GrocyFeatures
 
 /** What More shows: its list of pages, or one of them. */
-enum class MorePage { HUB, RECIPES, CHORES }
+enum class MorePage { HUB, RECIPES, CHORES, ENTITY }
 
 /**
  * More: Basil's pages past the tabs, as Basil Web has them on a phone. Recipes and Chores
@@ -52,7 +53,10 @@ fun MoreHub(
     features: GrocyFeatures,
     recipes: RecipesUiState,
     chores: ChoresUiState,
+    // Grocy's custom entities, one page each
+    entities: List<com.basil.grocyscanner.domain.model.UserEntity>,
     onOpen: (MorePage) -> Unit,
+    onOpenEntity: (Int) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -82,6 +86,15 @@ fun MoreHub(
                 badge = due,
                 onClick = { onOpen(MorePage.CHORES) },
                 testTag = "more_chores",
+            )
+        }
+        entities.forEach { entity ->
+            MoreCard(
+                icon = Icons.AutoMirrored.Filled.Notes,
+                title = entity.label,
+                subtitle = entity.description ?: "Your own list in Grocy",
+                onClick = { onOpenEntity(entity.id) },
+                testTag = "more_entity_${entity.id}",
             )
         }
         MoreCard(
