@@ -17,6 +17,7 @@ import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -60,6 +61,12 @@ data class GrocySystemInfoDto(
     /** Each user has a level per module (Basil Server's /basil/me/modules). */
     val moduleAccess: Boolean get() = server?.features.orEmpty().contains("module_access")
 
+    /** A custom field can have a scan button (Basil Server's userfields.scan_barcode). */
+    val fieldScan: Boolean get() = server?.features.orEmpty().contains("field_scan")
+
+    /** A custom field's code can be looked up to fill the others (userfields.lookup, /basil/lookup). */
+    val fieldLookup: Boolean get() = server?.features.orEmpty().contains("field_lookup")
+
     /**
      * How a barcode the server doesn't know is looked up: Basil Server asks the public catalogs
      * when its admin has that on, and otherwise it's added by hand; grocy has its own lookup.
@@ -82,6 +89,31 @@ data class CatalogHitDto(
     // "Package: 1 l" or "Size: 48 ct"
     val notes: String = "",
     @SerialName("image_url") val imageUrl: String = "",
+)
+
+/** Basil Server's /api/basil/lookup: the databases a custom field's code can be looked up in. */
+@Serializable
+data class LookupSourcesDto(val sources: List<LookupSourceDto> = emptyList())
+
+@Serializable
+data class LookupSourceDto(
+    val id: String = "",
+    val name: String = "",
+    val code: String = "",
+    val hint: String = "",
+    val attributes: List<LookupAttributeDto> = emptyList(),
+)
+
+@Serializable
+data class LookupAttributeDto(val id: String = "", val name: String = "", val type: String = "text")
+
+/** Basil Server's /api/basil/lookup/{source}/{code}: what the database knew, by attribute id. */
+@Serializable
+data class LookupResultDto(
+    val source: String = "",
+    val code: String = "",
+    @SerialName("found_in") val foundIn: String = "",
+    val values: Map<String, String?> = emptyMap(),
 )
 
 /** Basil Server's /api/basil/me: Scan only for this user, and whether AI is allowed at all. */
@@ -416,6 +448,9 @@ data class GrocyUserfieldDto(
     @SerialName("default_value") val defaultValue: String? = null,
     // A preset list's options, one per line
     val config: String? = null,
+    // Basil Server only: 1 when a scan button fills it, and the lookup its code fills the others with
+    @SerialName("scan_barcode") val scanBarcode: GrocyIntOrNull = null,
+    val lookup: JsonElement? = null,
 )
 
 /** One of Grocy's custom entities: a list of your own, like a library, with userfields as its fields. */
@@ -731,6 +766,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     // Basil Server only: the public catalogs, asked by the server
     suspend fun lookUpInCatalogs(barcode: String): CatalogHitDto =
         get("basil/barcode-lookup/${barcode.encodeURLPathPart()}")
+
+    /** The databases a custom field's code can be looked up in (Basil Server). */
+    suspend fun getLookupSources(): LookupSourcesDto = get("basil/lookup")
+
+    /** [code] looked up in [source] (Basil Server); 400, 404 and 502 come back with the reason, not thrown. */
+    suspend fun lookUpCode(source: String, code: String): GrocyReply =
+        send(HttpMethod.Get, "basil/lookup/${source.encodeURLPathPart()}/${code.encodeURLPathPart()}", socketTimeoutMillis = 30_000)
 
     // One of Grocy's per-user settings, like stock_due_soon_days, which Grocy's own pages follow
     // too. Grocy answers {"value": ...}, a string or a number depending on how it was saved.

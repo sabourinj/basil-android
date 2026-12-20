@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui
 
+import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +72,7 @@ fun DoNotBuyWarningDialog(
                 // Cancel takes what it needs and Purchase anyway the rest, growing taller to
                 // wrap its words where even that's too narrow (a small PDA screen)
                 OutlinedButton(
+                    colors = PinnedFooterDefaults.outlinedButtonColors(),
                     onClick = onCancel,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Cancel") }

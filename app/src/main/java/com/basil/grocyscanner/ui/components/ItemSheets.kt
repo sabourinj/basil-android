@@ -154,19 +154,27 @@ fun NewItemDraftSheet(
         scrimColor = SheetScrim,
     ) {
         ForwardScannerKeys()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding(),
-        ) {
+        PinnedFooterBox(
+            footer = {
+                StickySheetActionFooter(
+                    errorMessage = errorMessage,
+                    isSaving = isSaving,
+                    saveEnabled = draft.name.isNotBlank(),
+                    saveLabel = stringResource(R.string.save_item_action),
+                    cancelTestTag = "draft_cancel_button",
+                    saveTestTag = "draft_save_button",
+                    onCancel = onDismiss,
+                    onSave = onSave,
+                )
+            },
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
+        ) { footerSpace ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = 16.dp + footerSpace),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // Source header
@@ -505,17 +513,6 @@ fun NewItemDraftSheet(
                 }
             }
 
-            // Sticky bottom bar so Cancel/Save and errors stay reachable at any scroll position
-            StickySheetActionFooter(
-                errorMessage = errorMessage,
-                isSaving = isSaving,
-                saveEnabled = draft.name.isNotBlank(),
-                saveLabel = stringResource(R.string.save_item_action),
-                cancelTestTag = "draft_cancel_button",
-                saveTestTag = "draft_save_button",
-                onCancel = onDismiss,
-                onSave = onSave,
-            )
         }
     }
 
@@ -661,19 +658,43 @@ fun EditItemSheet(
         scrimColor = SheetScrim,
     ) {
         ForwardScannerKeys()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding(),
-        ) {
+        PinnedFooterBox(
+            footer = {
+                StickySheetActionFooter(
+                    errorMessage = errorMessage,
+                    isSaving = isSaving,
+                    saveEnabled = name.isNotBlank(),
+                    saveLabel = "Save Changes",
+                    cancelTestTag = "edit_cancel_button",
+                    saveTestTag = "edit_save_button",
+                    onCancel = onDismiss,
+                    onSave = {
+                        onSave(
+                            item.copy(
+                                name = name.trim(),
+                                locationId = locationId,
+                                locationName = locationName,
+                                productGroupId = productGroupId,
+                                productGroupName = productGroupName,
+                                category = category,
+                                lowStockThreshold = threshold,
+                                notes = notes.trim(),
+                                // Unchanged when the field isn't shown; blank clears it
+                                brand = if (showBrand) brand.trim() else item.brand,
+                            ),
+                            rules,
+                        )
+                    },
+                )
+            },
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
+        ) { footerSpace ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = 16.dp + footerSpace),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // Like the product sheet it opens from: the picture, then what this is
@@ -938,33 +959,6 @@ fun EditItemSheet(
                 }
             }
 
-            // Sticky footer keeps Cancel and Save Changes visible at all times while scrolling
-            StickySheetActionFooter(
-                errorMessage = errorMessage,
-                isSaving = isSaving,
-                saveEnabled = name.isNotBlank(),
-                saveLabel = "Save Changes",
-                cancelTestTag = "edit_cancel_button",
-                saveTestTag = "edit_save_button",
-                onCancel = onDismiss,
-                onSave = {
-                    onSave(
-                        item.copy(
-                            name = name.trim(),
-                            locationId = locationId,
-                            locationName = locationName,
-                            productGroupId = productGroupId,
-                            productGroupName = productGroupName,
-                            category = category,
-                            lowStockThreshold = threshold,
-                            notes = notes.trim(),
-                            // Unchanged when the field isn't shown; blank clears it
-                            brand = if (showBrand) brand.trim() else item.brand,
-                        ),
-                        rules,
-                    )
-                },
-            )
         }
     }
 
@@ -1318,6 +1312,7 @@ private fun OptionSearchPickerDialog(
     )
 }
 
+/** Cancel and Save, with any error above them, for a sheet's [PinnedFooterBox]. */
 @Composable
 private fun StickySheetActionFooter(
     errorMessage: String?,
@@ -1329,46 +1324,46 @@ private fun StickySheetActionFooter(
     onCancel: () -> Unit,
     onSave: () -> Unit,
 ) {
-    PinnedFooter {
-        if (!errorMessage.isNullOrBlank()) {
-            SheetErrorBanner(message = errorMessage)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+    if (!errorMessage.isNullOrBlank()) {
+        SheetErrorBanner(message = errorMessage)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OutlinedButton(
+            onClick = onCancel,
+            enabled = !isSaving,
+            colors = PinnedFooterDefaults.outlinedButtonColors(),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag(cancelTestTag),
         ) {
-            OutlinedButton(
-                onClick = onCancel,
-                enabled = !isSaving,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag(cancelTestTag),
-            ) {
-                Text(stringResource(R.string.cancel_action))
-            }
-            Button(
-                onClick = onSave,
-                enabled = !isSaving && saveEnabled,
-                modifier = Modifier
-                    .weight(1.4f)
-                    .height(48.dp)
-                    .testTag(saveTestTag),
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Saving…")
-                } else {
-                    Text(saveLabel)
-                }
+            Text(stringResource(R.string.cancel_action))
+        }
+        Button(
+            onClick = onSave,
+            enabled = !isSaving && saveEnabled,
+            modifier = Modifier
+                .weight(1.4f)
+                .height(48.dp)
+                .testTag(saveTestTag),
+        ) {
+            if (isSaving) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Saving…")
+            } else {
+                Text(saveLabel)
             }
         }
     }
+
 }
 
 @Composable
@@ -1516,6 +1511,7 @@ private fun DeleteProductPrompt(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedButton(
+                    colors = PinnedFooterDefaults.outlinedButtonColors(),
                     onClick = onCancel,
                     modifier = Modifier
                         .weight(1f)

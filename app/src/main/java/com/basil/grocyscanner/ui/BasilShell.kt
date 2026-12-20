@@ -816,6 +816,10 @@ fun BasilShell(
                 onSave = viewModel.more::saveField,
                 onDelete = viewModel.more::deleteField,
                 onDismiss = viewModel.more::closeField,
+                fields = entity.fields,
+                canScan = features.fieldScan,
+                canLookUp = features.fieldLookup,
+                sources = entities.lookupSources,
             )
         }
     }
@@ -832,6 +836,10 @@ fun BasilShell(
                 onDelete = viewModel.more::deleteItem,
                 onDismiss = viewModel.more::closeItem,
                 canEdit = features.canEntity(entity.id, "edit"),
+                // Basil Server only: grocy's fields have no scan button or lookup
+                canScan = features.fieldScan,
+                onLookUp = if (features.fieldLookup) viewModel.more::lookUp else null,
+                onDownloadPicture = viewModel.more::downloadPicture,
             )
         }
     }
