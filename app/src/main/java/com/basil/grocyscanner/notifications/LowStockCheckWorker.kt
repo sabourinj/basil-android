@@ -39,14 +39,15 @@ class LowStockCheckWorker(
         return try {
             val api = GrocyClientFactory.create(settings.grocyServerUrl, settings.grocyApiKey)
             val items = coroutineScope {
-                val stockDeferred = async { api.getCurrentStock() }
+                val stockDeferred = async { api.getCurrentStockIfAllowed() }
                 val productsDeferred = async { api.getProducts() }
                 val locationsDeferred = async { api.getLocations() }
                 val groupsDeferred = async { api.getProductGroups() }
                 val unitsDeferred = async { api.getQuantityUnits() }
                 val barcodesDeferred = async { api.getProductBarcodes() }
 
-                val stock = stockDeferred.await()
+                // Without Stock (Basil Server's None) there's nothing to alert about
+                val stock = stockDeferred.await() ?: return@coroutineScope emptyList()
                 val products = productsDeferred.await()
                 val locations = locationsDeferred.await()
                 val groups = groupsDeferred.await()
