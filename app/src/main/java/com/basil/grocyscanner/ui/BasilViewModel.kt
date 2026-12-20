@@ -1725,6 +1725,36 @@ class BasilViewModel(
         }
     }
 
+    /** Puts a recipe, a product (linked to it) or a note on the plan at [day], in [section] when given. */
+    fun addToMealPlan(addition: com.basil.grocyscanner.domain.model.MealPlanAddition, day: LocalDate, section: com.basil.grocyscanner.domain.model.MealPlanSection?) {
+        viewModelScope.launch {
+            val sectionId = section?.id
+            val result = when (addition) {
+                is com.basil.grocyscanner.domain.model.MealPlanAddition.Recipe ->
+                    repository.addMealPlanRecipe(day, sectionId, addition.recipeId, addition.servings)
+                is com.basil.grocyscanner.domain.model.MealPlanAddition.Product ->
+                    repository.addMealPlanProduct(day, sectionId, addition.productId, addition.amount)
+                is com.basil.grocyscanner.domain.model.MealPlanAddition.Note ->
+                    repository.addMealPlanNote(day, sectionId, addition.text)
+            }
+            result
+                .onSuccess {
+                    val today = LocalDate.now()
+                    val dayName = when (day) {
+                        today -> "today"
+                        today.plusDays(1) -> "tomorrow"
+                        else -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                    }
+                    val where = listOfNotNull(dayName, section?.name?.lowercase()).joinToString(" ")
+                    sheetState.update { it.copy(snackbarMessage = "Planned ${addition.title} for $where") }
+                }
+                .onFailure { error ->
+                    sheetState.update { it.copy(snackbarMessage = "Couldn't plan ${addition.title}: ${error.localizedMessage ?: "Error"}") }
+                }
+            loadMealPlan()
+        }
+    }
+
     fun setMealDone(entry: MealPlanEntry, done: Boolean) {
         editMealPlanLocally { e -> if (e.id == entry.id) e.copy(done = done) else e }
         writeMeal(entry, suspend { repository.updateMealPlanEntry(entry.id, mapOf("done" to if (done) 1 else 0)) }, null)

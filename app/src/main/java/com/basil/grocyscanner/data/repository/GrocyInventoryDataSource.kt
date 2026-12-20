@@ -24,6 +24,8 @@ import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
 import com.basil.grocyscanner.data.remote.GrocyCreatedObjectResponse
 import com.basil.grocyscanner.data.remote.GrocyMapper
 import com.basil.grocyscanner.data.remote.GrocyMealPlanNoteRequest
+import com.basil.grocyscanner.data.remote.GrocyMealPlanProductRequest
+import com.basil.grocyscanner.data.remote.GrocyMealPlanRecipeRequest
 import com.basil.grocyscanner.data.remote.GrocyProductDto
 import com.basil.grocyscanner.data.remote.ProductFlag
 import com.basil.grocyscanner.data.remote.GrocyLocationStockEntryDto
@@ -1370,6 +1372,36 @@ class GrocyInventoryDataSource(
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
         }
     }
+
+    /** Puts a recipe on the plan at [day] (and [sectionId]), for [servings]. */
+    suspend fun addMealPlanRecipe(day: LocalDate, sectionId: Int?, recipeId: Int, servings: Double): Result<Unit> =
+        mealPlanWrite("Failed to add to the meal plan") { api ->
+            api.createMealPlanRecipe(
+                GrocyMealPlanRecipeRequest(day = day.toString(), recipeId = recipeId, recipeServings = servings, sectionId = sectionId),
+            )
+        }
+
+    /**
+     * Puts a product on the plan, linked to it so the plan shows its picture and whether it's
+     * in stock. [amount] is in the product's stock unit, which is read from Grocy.
+     */
+    suspend fun addMealPlanProduct(day: LocalDate, sectionId: Int?, productId: Int, amount: Double): Result<Unit> =
+        mealPlanWrite("Failed to add to the meal plan") { api ->
+            val unit = try {
+                api.getProduct(productId).quIdStock
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                null
+            }
+            api.createMealPlanProduct(MealPlanMapper.productRequest(day, sectionId, productId, amount, unit))
+        }
+
+    /** Puts a plain note on the plan, e.g. "Eat out". */
+    suspend fun addMealPlanNote(day: LocalDate, sectionId: Int?, note: String): Result<Unit> =
+        mealPlanWrite("Failed to add to the meal plan") { api ->
+            api.createMealPlanEntry(GrocyMealPlanNoteRequest(day = day.toString(), note = note.trim(), sectionId = sectionId))
+        }
 
     private suspend fun mealPlanWrite(fallback: String, call: suspend (GrocyApi) -> GrocyReply): Result<Unit> {
         return try {

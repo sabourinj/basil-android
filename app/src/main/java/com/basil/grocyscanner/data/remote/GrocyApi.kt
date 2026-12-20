@@ -521,6 +521,17 @@ data class GrocyMealPlanRecipeRequest(
     @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
 )
 
+// A product on a day of the meal planner, linked to it: its amount in [productQuId]
+@Serializable
+data class GrocyMealPlanProductRequest(
+    val day: String,
+    @SerialName("product_id") val productId: GrocyInt,
+    @SerialName("product_amount") val productAmount: GrocyDouble,
+    @SerialName("product_qu_id") val productQuId: GrocyIntOrNull = null,
+    val type: String = "product",
+    @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
+)
+
 /** A chore as Grocy's /chores lists it: when it was last done and is next due, and whose turn. */
 @Serializable
 data class GrocyChoreCurrentDto(
@@ -907,6 +918,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         )
 
     suspend fun createMealPlanRecipe(body: GrocyMealPlanRecipeRequest): GrocyReply =
+        send(HttpMethod.Post, "objects/meal_plan", json(body))
+
+    suspend fun createMealPlanProduct(body: GrocyMealPlanProductRequest): GrocyReply =
         send(HttpMethod.Post, "objects/meal_plan", json(body))
 
     // What's due, with whose turn it is
