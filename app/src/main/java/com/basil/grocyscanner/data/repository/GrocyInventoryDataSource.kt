@@ -1651,7 +1651,7 @@ class GrocyInventoryDataSource(
 
         val raw = withContext(Dispatchers.IO) {
             coroutineScope {
-                val stockDeferred = async { api.getCurrentStock() }
+                val stockDeferred = async { api.getCurrentStockIfAllowed() }
                 val productsDeferred = async { api.getProducts() }
                 val locationsDeferred = async { api.getLocations() }
                 val groupsDeferred = async { api.getProductGroups() }
@@ -1668,8 +1668,11 @@ class GrocyInventoryDataSource(
                     runCatching { api.getUserSetting(DUE_SOON_SETTING)?.trim()?.toDoubleOrNull()?.toInt() }.getOrNull()
                 }
 
-                val stock = stockDeferred.await()
+                val allowedStock = stockDeferred.await()
+                val stock = allowedStock ?: emptyList()
+                // Without Stock, nothing counts as low: every product would read as empty otherwise
                 val products = productsDeferred.await()
+                    .let { all -> if (allowedStock == null) all.map { it.copy(minStockAmount = 0.0) } else all }
                 val locations = locationsDeferred.await()
                 val groups = groupsDeferred.await()
                 val units = unitsDeferred.await()

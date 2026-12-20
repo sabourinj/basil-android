@@ -700,6 +700,17 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     suspend fun getCurrentStock(): List<GrocyStockEntryDto> = get("stock")
 
+    /**
+     * What's in stock, or null when Basil Server refuses it (this user's Stock is None). Products, units
+     * and locations stay readable, so Shop, Recipes and the rest still load without it.
+     */
+    suspend fun getCurrentStockIfAllowed(): List<GrocyStockEntryDto>? =
+        try {
+            getCurrentStock()
+        } catch (e: GrocyHttpException) {
+            if (e.code == 403) null else throw e
+        }
+
     suspend fun getLocationStockEntries(locationId: Int): List<GrocyLocationStockEntryDto> =
         get("stock/locations/$locationId/entries")
 
