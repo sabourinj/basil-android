@@ -480,6 +480,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                             .onSuccess { result ->
                                                 serverGemini = result.serverGemini
                                                 sharedPrefs.edit { putBoolean(GeminiAccess.PREF_SERVER, result.serverGemini) }
+                                                // Setup's next sheet leaves out what an admin set for this user
+                                                runCatching { GrocyClientFactory.create(url, key).getSystemInfo() }
+                                                    .onSuccess { loadUserOptions(url, key, it.userOptions, sharedPrefs) }
                                             }
                                     },
                                     onConnected = { url, key ->
@@ -511,6 +514,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     serverGemini = serverGemini,
                                     // A scan from a built-in scanner during setup suggests a dedicated one
                                     defaultScanOnly = scanOnly || sawHardwareScan,
+                                    scanOnlyLocked = userScanOnly,
+                                    aiAllowed = aiAllowed,
                                 )
                             }
                         }
@@ -775,6 +780,19 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         const val PRODUCE_ENABLED = "PRODUCE_ENABLED"
     }
 
+    // What an admin set for this user on Basil Server; a server without it allows everything.
+    // Unreachable, the last answer stands.
+    private suspend fun loadUserOptions(url: String, token: String, offered: Boolean, prefs: android.content.SharedPreferences) {
+        val me = if (offered) runCatching { GrocyClientFactory.create(url, token).getMe() }.getOrNull() else null
+        if (me == null && offered) return
+        userScanOnly = me?.scanOnly ?: false
+        aiAllowed = me?.aiAllowed ?: true
+        prefs.edit {
+            putBoolean(USER_SCAN_ONLY, userScanOnly)
+            putBoolean(GeminiAccess.PREF_ALLOWED, aiAllowed)
+        }
+    }
+
     // Gemini calls use this device's key, or Basil Server's when it offers one (see GeminiAccess)
     private fun initializeApi(url: String, token: String) {
         // The same Grocy client the tab screens use
@@ -793,16 +811,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
                     (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
-                    // What an admin set for this user; a server without it allows everything
-                    val me = if (info.userOptions) runCatching { GrocyClientFactory.create(url, token).getMe() }.getOrNull() else null
-                    if (me != null || !info.userOptions) {
-                        userScanOnly = me?.scanOnly ?: false
-                        aiAllowed = me?.aiAllowed ?: true
-                        prefs.edit {
-                            putBoolean(USER_SCAN_ONLY, userScanOnly)
-                            putBoolean(GeminiAccess.PREF_ALLOWED, aiAllowed)
-                        }
-                    }
+                    loadUserOptions(url, token, info.userOptions, prefs)
                 }
                 .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
             try {
