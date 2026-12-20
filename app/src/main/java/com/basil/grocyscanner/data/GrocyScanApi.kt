@@ -147,11 +147,8 @@ class GrocyScanApi(private val api: GrocyApi) {
         api.setProductFlag(productId, flag, on).orThrow()
     }
 
-    suspend fun getBarcodeUserfields(barcodeId: Int): Map<String, Any?> = api.getUserfields("product_barcodes", barcodeId)
-
-    suspend fun updateProductUserfields(productId: Int, values: Map<String, Any?>) {
-        api.setUserfields("products", productId, values).orThrow()
-    }
+    /** Whether a label prints when this barcode is scanned in: its column on Basil Server, its userfield on grocy. */
+    suspend fun isBarcodeAutoPrint(barcodeId: Int): Boolean = api.getProductBarcode(barcodeId).autoPrintLabel
 
     suspend fun getUserfieldDefinitions(): List<GrocyUserfieldDto> = api.getUserfieldDefinitions(emptyList())
 
@@ -234,5 +231,5 @@ fun GrocyLocationDto.toScanModel() = GrocyLocation(id = id, name = name, is_free
 fun GrocyProductGroupDto.toScanModel() = GrocyProductGroup(
     id = id,
     name = name,
-    userfields = ProductGroupUserfields(expiration_strategy = userfields?.get("expiration_strategy") as? String),
+    userfields = ProductGroupUserfields(expiration_strategy = expirationStrategy),
 )

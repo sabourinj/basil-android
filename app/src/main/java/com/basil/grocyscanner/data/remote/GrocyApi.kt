@@ -38,6 +38,12 @@ data class GrocySystemInfoDto(
     /** Leftover and Do Not Buy are product columns (Basil Server), not userfields as on grocy. */
     val productFlags: Boolean get() = server?.features.orEmpty().contains("product_flags")
 
+    /**
+     * Parent Product, a group's Expiration Strategy and a barcode's Auto Print Label are columns
+     * (Basil Server), not userfields as on grocy.
+     */
+    val productFields: Boolean get() = server?.features.orEmpty().contains("product_fields")
+
     /** Basil Server says what an admin set for this user (/basil/me): scan-only, AI allowed. */
     val userOptions: Boolean get() = server?.features.orEmpty().contains("user_options")
 
@@ -102,9 +108,19 @@ data class GrocyProductGroupDto(
     val id: GrocyInt = 0,
     val name: String = "",
     val description: String? = null,
-    // Basil's expiration_strategy userfield lives here
+    // Basil's expiration_strategy userfield lives here on grocy
     val userfields: GrocyFieldsOrNull = null,
-)
+    // Basil Server's own column for it
+    @SerialName("expiration_strategy") val expirationStrategyColumn: String? = null,
+) {
+    /** How a scan-in gets its due date: the column on Basil Server, the userfield on grocy; null when unset. */
+    val expirationStrategy: String?
+        get() = expirationStrategyColumn ?: userfields?.get(EXPIRATION_STRATEGY) as? String
+
+    companion object {
+        const val EXPIRATION_STRATEGY = "expiration_strategy"
+    }
+}
 
 @Serializable
 data class GrocyQuantityUnitDto(
@@ -144,24 +160,34 @@ data class GrocyProductDto(
     val brand: String? = null,
     @SerialName("leftover") val leftoverColumn: GrocyIntOrNull = null,
     @SerialName("do_not_buy") val doNotBuyColumn: GrocyIntOrNull = null,
+    @SerialName("parent_product") val parentProductColumn: GrocyIntOrNull = null,
 ) {
-    /** Whether the server keeps Basil's product flags in columns of their own (Basil Server). */
+    /** Whether the server keeps Leftover and Do Not Buy in columns of their own (Basil Server). */
     val hasFlagColumns: Boolean get() = leftoverColumn != null || doNotBuyColumn != null
 
-    /** A Basil product flag: its column on Basil Server, its checkbox userfield on grocy. */
-    fun isFlagged(flag: ProductFlag): Boolean {
-        val column = when (flag) {
-            ProductFlag.LEFTOVER -> leftoverColumn
-            ProductFlag.DO_NOT_BUY -> doNotBuyColumn
-        }
-        return column?.let { it != 0 } ?: GrocyMapper.parseBooleanUserfield(userfields, flag.key)
+    private fun column(flag: ProductFlag): Int? = when (flag) {
+        ProductFlag.LEFTOVER -> leftoverColumn
+        ProductFlag.DO_NOT_BUY -> doNotBuyColumn
+        ProductFlag.PARENT_PRODUCT -> parentProductColumn
     }
+
+    /**
+     * Whether this server keeps [flag] in a column of its own. Each is asked on its own: a Basil
+     * Server from before Parent Product's column (migration 9009) still has the other two.
+     */
+    fun hasColumn(flag: ProductFlag): Boolean = column(flag) != null
+
+    /** A Basil product flag: its column on Basil Server, its checkbox userfield on grocy. */
+    fun isFlagged(flag: ProductFlag): Boolean =
+        column(flag)?.let { it != 0 } ?: GrocyMapper.parseBooleanUserfield(userfields, flag.key)
 }
 
 /** Basil's yes/no marks on a product. The column on Basil Server and the userfield on grocy share [key]. */
 enum class ProductFlag(val key: String) {
     LEFTOVER("leftover"),
     DO_NOT_BUY("do_not_buy"),
+    // A generic parent Basil made to group others; hidden from the Inventory list
+    PARENT_PRODUCT("parent_product"),
 }
 
 @Serializable
@@ -171,7 +197,19 @@ data class GrocyProductBarcodeDto(
     val barcode: String = "",
     val amount: GrocyDoubleOrNull = null,
     val note: String? = null,
-)
+    // Basil's auto_print_label userfield lives here on grocy (one barcode read on its own carries them)
+    val userfields: GrocyFieldsOrNull = null,
+    // Basil Server's own column for it
+    @SerialName("auto_print_label") val autoPrintLabelColumn: GrocyIntOrNull = null,
+) {
+    /** A label prints whenever this barcode is scanned in: the column on Basil Server, the userfield on grocy. */
+    val autoPrintLabel: Boolean
+        get() = autoPrintLabelColumn?.let { it != 0 } ?: GrocyMapper.parseBooleanUserfield(userfields, AUTO_PRINT_LABEL)
+
+    companion object {
+        const val AUTO_PRINT_LABEL = "auto_print_label"
+    }
+}
 
 @Serializable
 data class GrocyStockEntryDto(
@@ -656,6 +694,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun getProductBarcodes(filters: List<String> = emptyList()): List<GrocyProductBarcodeDto> =
         get("objects/product_barcodes", filters)
 
+    // One barcode, with its userfields on grocy
+    suspend fun getProductBarcode(id: Int): GrocyProductBarcodeDto = get("objects/product_barcodes/$id")
+
     suspend fun updateProductBarcode(id: Int, body: JsonObject): GrocyReply =
         send(HttpMethod.Put, "objects/product_barcodes/$id", json(body))
 
@@ -681,7 +722,7 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
      * [product] saves reading the product again when the caller has it.
      */
     suspend fun setProductFlag(id: Int, flag: ProductFlag, on: Boolean, product: GrocyProductDto? = null): GrocyReply =
-        if ((product ?: getProduct(id)).hasFlagColumns) {
+        if ((product ?: getProduct(id)).hasColumn(flag)) {
             updateProductRaw(id, buildJsonObject { put(flag.key, if (on) 1 else 0) })
         } else {
             setUserfields("products", id, mapOf(flag.key to if (on) "1" else "0"))

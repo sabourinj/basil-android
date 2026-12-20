@@ -20,6 +20,7 @@ import com.basil.grocyscanner.data.optInt
 import com.basil.grocyscanner.data.optString
 import kotlinx.serialization.json.JsonObject
 import com.basil.grocyscanner.data.remote.GrocyHttpException
+import com.basil.grocyscanner.data.remote.ProductFlag
 import java.io.IOException
 
 // Fills in what a shopping-mode purchase skipped so the scan never waited on
@@ -29,7 +30,8 @@ import java.io.IOException
 // The parent rules match the nightly parent Apps Script, so the two agree:
 // only products with no parent that track their own stock get one; the parent
 // is matched by case-insensitive name, or created as a no-own-stock,
-// hidden-from-overview product flagged with the parent_product userfield.
+// hidden-from-overview product flagged as a parent product (a column on Basil
+// Server, the parent_product userfield on grocy).
 private data class Lookups(
     val product: ProductDetails,
     val locations: List<GrocyLocation>,
@@ -193,7 +195,7 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
 
             parentId = api.createProduct(payload) ?: return
             try {
-                api.updateProductUserfields(parentId, mapOf("parent_product" to "1"))
+                api.setProductFlag(parentId, ProductFlag.PARENT_PRODUCT, true)
             } catch (e: Exception) {
                 Log.w(TAG, "Couldn't flag new parent $parentId: ${e.message}")
             }

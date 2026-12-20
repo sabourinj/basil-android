@@ -815,7 +815,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 }
                 .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
             try {
-                runInitialSetup(grocyApi, flagColumns = systemInfo.getOrNull()?.productFlags == true)
+                runInitialSetup(
+                    grocyApi,
+                    flagColumns = systemInfo.getOrNull()?.productFlags == true,
+                    fieldColumns = systemInfo.getOrNull()?.productFields == true,
+                )
             } catch (e: Exception) {
                 Log.e("BasilDebug", "Schema setup failed, but continuing: ${e.message}")
             }
@@ -838,15 +842,16 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     }
 
     // flagColumns: the server keeps Leftover and Do Not Buy in product columns (Basil Server),
-    // so their userfields aren't made
-    private suspend fun runInitialSetup(api: GrocyScanApi, flagColumns: Boolean) {
+    // so their userfields aren't made. fieldColumns: the same for Parent Product, a group's
+    // Expiration Strategy and a barcode's Auto Print Label.
+    private suspend fun runInitialSetup(api: GrocyScanApi, flagColumns: Boolean, fieldColumns: Boolean) {
         val existingFields = api.getUserfieldDefinitions()
 
         // 1. Expiration Strategy for Product Groups
         val expStrategyExists = existingFields.any {
             it.name == "expiration_strategy" && it.entity == "product_groups"
         }
-        if (!expStrategyExists) {
+        if (!expStrategyExists && !fieldColumns) {
             Log.d("BasilDebug", "Injecting expiration_strategy field...")
             api.createUserfield(UserfieldCreateRequest())
         }
@@ -855,7 +860,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         val autoPrintExists = existingFields.any {
             it.name == "auto_print_label" && it.entity == "product_barcodes"
         }
-        if (!autoPrintExists) {
+        if (!autoPrintExists && !fieldColumns) {
             Log.d("BasilDebug", "Injecting auto_print_label field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "auto_print_label",
@@ -885,7 +890,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         val parentProductExists = existingFields.any {
             it.name == "parent_product" && it.entity == "products"
         }
-        if (!parentProductExists) {
+        if (!parentProductExists && !fieldColumns) {
             Log.d("BasilDebug", "Injecting parent_product field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "parent_product",
