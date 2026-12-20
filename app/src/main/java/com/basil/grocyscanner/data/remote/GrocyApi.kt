@@ -6,7 +6,9 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -947,6 +949,25 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
             ByteArrayContent(bytes, ContentType.Application.OctetStream),
             socketTimeoutMillis = 60_000,
         )
+
+    /**
+     * A picture from this server's files, e.g. a meal's, at its full size. Refuses a URL on
+     * any other site, since it goes with the API key.
+     */
+    suspend fun downloadPicture(url: String): ByteArray {
+        require(url.startsWith(base + "files/")) { "Not a picture on this server" }
+        val full = io.ktor.http.URLBuilder(url).apply {
+            parameters.remove("best_fit_width")
+            parameters.remove("best_fit_height")
+        }.buildString()
+        val response = client.request(full) {
+            method = HttpMethod.Get
+            header(GrocyHttp.API_KEY_HEADER, apiKey)
+            timeout { socketTimeoutMillis = 60_000 }
+        }
+        if (!response.status.isSuccess()) throw java.io.IOException("HTTP ${response.status.value} fetching the picture")
+        return response.bodyAsBytes()
+    }
 
     suspend fun getRecipes(): List<GrocyRecipeDto> = get("objects/recipes")
 

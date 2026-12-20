@@ -948,14 +948,12 @@ fun BasilShell(
     }
 
     if (showLeftover) {
-        // The plan only loads with the Plan tab; the sheet needs it for the last meal's chips
+        // The plan only loads with the Plan tab; the sheet needs it for the last meals' chips
         LaunchedEffect(Unit) { if (mealPlan.week == null) viewModel.loadMealPlan() }
         val lastMeal = remember(mealPlan.week) {
-            mealPlan.week?.lastMealEntries(java.time.LocalDate.now(), java.time.LocalTime.now())
-                .orEmpty()
-                .map { it.title.trim() }
-                .filter { it.isNotEmpty() }
-                .distinctBy { it.lowercase() }
+            com.basil.grocyscanner.domain.model.Leftovers.mealsFrom(
+                mealPlan.week?.lastMealEntries(java.time.LocalDate.now(), java.time.LocalTime.now()).orEmpty(),
+            )
         }
         LeftoverSheet(
             lastMeal = lastMeal,

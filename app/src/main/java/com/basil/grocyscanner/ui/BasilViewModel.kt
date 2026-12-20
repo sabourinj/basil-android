@@ -1436,7 +1436,7 @@ class BasilViewModel(
 
     /**
      * The next time [meal] can go on the plan: the first open one of Grocy's sections by
-     * that name (today's, if its time hasn't passed), else the next day's even if it has
+     * that name (today's, if it isn't over), else the next day's even if it has
      * something. Null when the plan has no such section, so the ideas ask where.
      */
     private fun slotForMeal(meal: String): com.basil.grocyscanner.domain.model.MealSlot? {
@@ -1445,8 +1445,8 @@ class BasilViewModel(
         val today = LocalDate.now()
         val now = java.time.LocalTime.now()
         week.openMeals(today, now).firstOrNull { it.section?.id == section.id }?.let { return it }
-        val time = section.timeInfo?.let { com.basil.grocyscanner.domain.model.parseMealTime(it) }
-        val day = if (time != null && now.isAfter(time)) today.plusDays(1) else today
+        val over = com.basil.grocyscanner.domain.model.mealIsOver(today, section.timeInfo, today, now, week.sections)
+        val day = if (over) today.plusDays(1) else today
         return com.basil.grocyscanner.domain.model.MealSlot(day, section)
     }
 
@@ -1797,17 +1797,27 @@ class BasilViewModel(
      * Puts a leftover in Grocy and prints its label. [onDone] gets null once it's in,
      * or what went wrong so the prompt can say.
      */
-    fun addLeftover(name: String, days: Int, onDone: (String?) -> Unit) {
+    /** Adds a leftover, with [pictureUrl] (its meal's picture) as its picture, else the takeout box. */
+    fun addLeftover(name: String, days: Int, pictureUrl: String?, onDone: (String?) -> Unit) {
         if (!Connectivity.isOnline) return onDone(offlineMessage("Adding leftovers"))
         viewModelScope.launch {
             repository.createLeftover(name, days)
                 .onSuccess { made ->
+                    made.productId?.let { id -> giveLeftoverPicture(id, pictureUrl) }
                     val due = made.due.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.getDefault()))
                     val label = if (made.labelPrinted) "label printing" else "the label didn't print"
                     sheetState.update { it.copy(snackbarMessage = "Added ${made.name}, due $due · $label") }
                     onDone(null)
                 }
                 .onFailure { error -> onDone(error.localizedMessage ?: "Couldn't add the leftover") }
+        }
+    }
+
+    // The meal's picture when it downloads, else the takeout box; it goes up in the background
+    private fun giveLeftoverPicture(productId: Int, pictureUrl: String?) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val bytes = pictureUrl?.let { repository.downloadServerPicture(it).getOrNull() }
+            if (bytes == null || !pictureQueue.enqueuePictureBytes(productId, bytes)) pictureQueue.enqueueTakeoutPicture(productId)
         }
     }
 

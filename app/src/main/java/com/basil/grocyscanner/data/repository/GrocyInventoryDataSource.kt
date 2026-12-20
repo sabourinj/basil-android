@@ -1239,7 +1239,7 @@ class GrocyInventoryDataSource(
                     val printed = entryId?.let { id ->
                         runCatching { readWriteOutcome(api.printStockEntryLabel(id)).isSuccessful }.getOrDefault(false)
                     } ?: false
-                    LeftoverOutcome(name = productName, due = due, labelPrinted = printed)
+                    LeftoverOutcome(name = productName, due = due, labelPrinted = printed, productId = productId)
                 }.also { fetchAndStoreSnapshotLocked(api, settings) }
             }
             Result.success(outcome)
@@ -1248,6 +1248,16 @@ class GrocyInventoryDataSource(
         } catch (e: Exception) {
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
         }
+    }
+
+    /** A picture from the server's files (a meal's), for giving to a leftover. */
+    suspend fun downloadServerPicture(url: String): Result<ByteArray> = try {
+        val api = createConfiguredClient(settingsStore.getCurrentSettings())
+        Result.success(withContext(Dispatchers.IO) { api.downloadPicture(url) })
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     // The products userfield that marks leftovers, made if this Grocy hasn't got it yet

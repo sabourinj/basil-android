@@ -2,9 +2,13 @@ package com.basil.grocyscanner
 
 import com.basil.grocyscanner.domain.model.InventoryItem
 import com.basil.grocyscanner.domain.model.ItemCategory
+import com.basil.grocyscanner.domain.model.LeftoverMeal
 import com.basil.grocyscanner.domain.model.Leftovers
+import com.basil.grocyscanner.domain.model.MealPlanEntry
+import com.basil.grocyscanner.domain.model.MealPlanKind
 import com.basil.grocyscanner.domain.model.MealSuggestions
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -12,6 +16,32 @@ import java.time.LocalDate
 
 class LeftoversTest {
     private val today = LocalDate.of(2026, 12, 11)
+
+    private val meals = listOf(LeftoverMeal("Chili", "https://pantry/api/files/recipepictures/Y2hpbGk="), LeftoverMeal("Toast", null))
+
+    @Test
+    fun `a picked meal gives its picture`() {
+        assertEquals(meals[0].imageUrl, Leftovers.pictureFor("Chili", custom = false, meals))
+        // The name matches however it's spaced or cased
+        assertEquals(meals[0].imageUrl, Leftovers.pictureFor(" chili ", custom = false, meals))
+    }
+
+    @Test
+    fun `otherwise the takeout box`() {
+        // A meal with no picture, Custom (even with a meal's name), or a name of your own
+        assertNull(Leftovers.pictureFor("Toast", custom = false, meals))
+        assertNull(Leftovers.pictureFor("Chili", custom = true, meals))
+        assertNull(Leftovers.pictureFor("Soup", custom = false, meals))
+        assertNull(Leftovers.pictureFor("Chili", custom = false, listOf(LeftoverMeal("Chili", " "))))
+    }
+
+    @Test
+    fun `the last meals become one suggestion per name, with a picture when any has one`() {
+        fun entry(id: Int, title: String, image: String?) =
+            MealPlanEntry(id = id, kind = MealPlanKind.NOTE, title = title, detail = null, imageUrl = image, missingCount = null, done = false)
+        val got = Leftovers.mealsFrom(listOf(entry(1, "Chili ", null), entry(2, "chili", "pic"), entry(3, " ", "x"), entry(4, "Toast", null)))
+        assertEquals(listOf(LeftoverMeal("Chili", "pic"), LeftoverMeal("Toast", null)), got)
+    }
 
     @Test
     fun `a new name is kept`() {

@@ -100,6 +100,43 @@ class EnrichmentScheduler(context: Context) {
         }
     }
 
+    /** Gives [productId] [bytes] (a picture fetched here) as its picture, through the same queue. */
+    fun enqueuePictureBytes(productId: Int, bytes: ByteArray): Boolean = try {
+        val file = java.io.File(ProductPictureWorker.photoDir(appContext), "$productId-copy-${System.currentTimeMillis()}.jpg")
+        file.writeBytes(bytes)
+        enqueueProductPicture(productId, photoPath = file.absolutePath)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * Gives [productId] the takeout box as its picture, for a leftover with no picture of its
+     * own: the icon in Basil's green on its purple, square, like Basil Web draws it.
+     */
+    fun enqueueTakeoutPicture(productId: Int) {
+        val file = java.io.File(ProductPictureWorker.photoDir(appContext), "$productId-takeout-${System.currentTimeMillis()}.jpg")
+        try {
+            file.outputStream().use { out -> drawTakeout().compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out) }
+            enqueueProductPicture(productId, photoPath = file.absolutePath)
+        } catch (e: Exception) {
+            file.delete()
+        }
+    }
+
+    private fun drawTakeout(px: Int = 512): android.graphics.Bitmap {
+        val bitmap = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(0xFF422939.toInt())
+        val icon = androidx.core.content.ContextCompat.getDrawable(appContext, com.basil.grocyscanner.R.drawable.ic_takeout_dining)!!.mutate()
+        icon.setTint(0xFFA5D6A7.toInt())
+        val size = px * 300 / 512
+        val inset = (px - size) / 2
+        icon.setBounds(inset, inset, inset + size, inset + size)
+        icon.draw(canvas)
+        return bitmap
+    }
+
     // Centred by the glyph's own bounds, not the font's line, so it sits in the middle
     private fun drawEmoji(emoji: String, px: Int = 512): android.graphics.Bitmap {
         val bitmap = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)

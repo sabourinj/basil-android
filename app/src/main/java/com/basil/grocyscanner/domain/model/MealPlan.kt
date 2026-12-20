@@ -20,7 +20,7 @@ data class MealPlanWeek(
 
     /**
      * The first meal from [today] on with nothing planned: a section of a day, or a whole
-     * empty day when Grocy has no sections. Today's meals whose time has gone by are skipped.
+     * empty day when Grocy has no sections. Today's meals that are over ([mealIsOver]) are skipped.
      */
     fun nextOpenMeal(today: LocalDate, now: LocalTime): MealSlot? = openMeals(today, now).firstOrNull()
 
@@ -32,8 +32,7 @@ data class MealPlanWeek(
                 return@forEach
             }
             sections.forEach { section ->
-                val time = section.timeInfo?.let(::parseMealTime)
-                val past = day.date == today && time != null && now.isAfter(time)
+                val past = mealIsOver(day.date, section.timeInfo, today, now, sections)
                 val planned = day.sections.any { it.id == section.id && it.entries.isNotEmpty() }
                 if (!past && !planned) yield(MealSlot(day.date, section))
             }
@@ -41,9 +40,10 @@ data class MealPlanWeek(
     }
 
     /**
-     * What was planned for the last meal that's begun, for naming its leftovers: today's
-     * latest section whose time has come (or, with no time, with something marked done),
-     * else yesterday's last meal with anything in it. Empty when neither day is in this week.
+     * What was planned for the last two meals that have begun, for naming their leftovers:
+     * today's latest sections whose time has come (or, with no time, with something marked
+     * done), reaching back to yesterday's last meals as needed. Only meals with anything in
+     * them count. Empty when neither day is in this week.
      */
     fun lastMealEntries(today: LocalDate, now: LocalTime): List<MealPlanEntry> {
         val todays = days.firstOrNull { it.date == today }
@@ -54,10 +54,34 @@ data class MealPlanWeek(
             if (time != null) !now.isBefore(time) else section.entries.any { it.done }
         }
         return (begun.asReversed() + yesterdays?.sections.orEmpty().asReversed())
-            .firstOrNull { it.entries.isNotEmpty() }
-            ?.entries
-            .orEmpty()
+            .filter { it.entries.isNotEmpty() }
+            .take(2)
+            .flatMap { it.entries }
     }
+}
+
+/**
+ * The time from which today's meals are current: the meal under way (the latest whose time
+ * has come) and the one before it. Null while fewer than two of today's meals have begun.
+ */
+fun currentMealsFrom(sections: List<MealPlanSection>, now: LocalTime): LocalTime? =
+    sections.mapNotNull { it.timeInfo?.let(::parseMealTime) }
+        .filter { !now.isBefore(it) }
+        .distinct()
+        .sortedDescending()
+        .getOrNull(1)
+
+/**
+ * Whether a meal is over, to show faded and stop taking meals: any meal of an earlier day, or
+ * one of today's older than the meal under way and the one before it ([currentMealsFrom]).
+ * Those two stay at full strength, like the meals still to come.
+ */
+fun mealIsOver(date: LocalDate, timeInfo: String?, today: LocalDate, now: LocalTime, sections: List<MealPlanSection>): Boolean {
+    if (date.isBefore(today)) return true
+    if (date.isAfter(today)) return false
+    val time = timeInfo?.let(::parseMealTime) ?: return false
+    val from = currentMealsFrom(sections, now) ?: return false
+    return time.isBefore(from)
 }
 
 /** A meal with nothing in it yet: [section] of [date], or the whole day when null. */

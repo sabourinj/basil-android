@@ -64,6 +64,7 @@ import com.basil.grocyscanner.ui.theme.SheetScrim
 import java.time.LocalTime
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.FilledTonalButton
+import com.basil.grocyscanner.domain.model.mealIsOver
 import com.basil.grocyscanner.domain.model.parseMealTime
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -218,13 +219,9 @@ fun PlanScreen(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val now = LocalTime.now()
-    // A meal still to come: a later day, or today's whose time hasn't passed
+    // A meal that isn't over: a later day, today's still to come, or today's meal under way and the one before it
     val upcoming: (LocalDate, String?) -> Boolean = { date, timeInfo ->
-        when {
-            date.isBefore(today) -> false
-            date == today -> timeInfo?.let(::parseMealTime)?.let { !now.isAfter(it) } ?: true
-            else -> true
-        }
+        !mealIsOver(date, timeInfo, today, now, state.week?.sections.orEmpty())
     }
     // Every row of the list a meal can be dropped on, by its key
     val week0 = state.week
@@ -421,7 +418,7 @@ fun PlanScreen(
                                     SectionLabel(name = section.name, timeInfo = section.timeInfo, highlighted = isTarget)
                                 }
                             }
-                            // Gone by: an earlier day, or today's meal whose time has passed
+                            // Gone by: an earlier day, or today's meal older than the current two
                             val past = !upcoming(day.date, section.timeInfo)
                             items(section.entries, key = { "entry_${it.id}" }) { entry ->
                                 EntryCard(
