@@ -63,6 +63,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import kotlinx.coroutines.launch
 import com.basil.grocyscanner.data.NavOrder
+import com.basil.grocyscanner.data.local.DatabaseBackendMode
 import com.basil.grocyscanner.data.StartScreen
 import com.basil.grocyscanner.data.SecurePrefs
 import androidx.compose.runtime.CompositionLocalProvider
@@ -231,6 +232,8 @@ fun BasilShell(
     var morePage by rememberSaveable { mutableStateOf(MorePage.HUB) }
     // The custom entity open under More
     var entityId by rememberSaveable { mutableStateOf<Int?>(null) }
+    // The shopping list's add box, opened by the floating + button
+    var shopAddOpen by rememberSaveable { mutableStateOf(false) }
     // The flags, and what's due for More's badge, once Basil opens
     LaunchedEffect(Unit) { viewModel.more.load() }
     LaunchedEffect(selectedTab, morePage) {
@@ -427,15 +430,16 @@ fun BasilShell(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) { data -> BasilSnackbar(data) } },
                 floatingActionButton = {
-                    if (selectedTab == BasilTab.INVENTORY && stockEdit) {
-                        FloatingActionButton(
-                            onClick = { viewModel.openBlankNewItemSheet(uiState.selectedLocationId) },
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.testTag("inventory_add_fab"),
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Add item manually")
+                    // Each list screen adds with the same + in the corner, shown only to someone who can add there
+                    val shownEntity = entities.entity(entityId)?.takeIf { selectedTab == BasilTab.MORE && morePage == MorePage.ENTITY }
+                    when {
+                        selectedTab == BasilTab.INVENTORY && stockEdit -> AddFab("Add item manually", "inventory_add_fab") {
+                            viewModel.openBlankNewItemSheet(uiState.selectedLocationId)
                         }
+                        selectedTab == BasilTab.RESTOCK && listEdit && uiState.settings.backendMode == DatabaseBackendMode.GROCY ->
+                            AddFab("Add to the shopping list", "shopping_list_add_fab") { shopAddOpen = true }
+                        shownEntity != null && shownEntity.fields.isNotEmpty() && features.canEntity(shownEntity.id, "edit") ->
+                            AddFab("Add to ${shownEntity.label}", "entity_add_fab") { viewModel.more.openItem(shownEntity.id, null) }
                     }
                 },
                 bottomBar = {
@@ -618,6 +622,8 @@ fun BasilShell(
                                 onClearDoneShoppingListItems = { if (listEdit) viewModel.clearDoneShoppingListItems() else viewOnly("the shopping list") },
                                 onOpenShoppingItemProduct = viewModel::openShoppingListProductDetails,
                                 onRefreshBackend = { viewModel.refreshBackend() },
+                                addItemOpen = shopAddOpen,
+                                onAddItemOpenChange = { shopAddOpen = it },
                             ) }
 
                             BasilTab.MORE -> when (morePage) {
@@ -982,4 +988,17 @@ private fun PullToRefresh(refreshing: Boolean, onRefresh: () -> Unit, content: @
         },
         modifier = Modifier.fillMaxSize(),
     ) { content() }
+}
+
+// The round + in the bottom-right corner that adds to the screen it's on: Stock, the shopping list, a custom entity
+@Composable
+private fun AddFab(description: String, tag: String, onClick: () -> Unit) {
+    FloatingActionButton(
+        onClick = onClick,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier.testTag(tag),
+    ) {
+        Icon(Icons.Default.Add, contentDescription = description)
+    }
 }
