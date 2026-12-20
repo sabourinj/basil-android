@@ -21,6 +21,15 @@ import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.FieldDraft
+import com.basil.grocyscanner.domain.model.FieldLookup
+import com.basil.grocyscanner.domain.model.LookupAttribute
+import com.basil.grocyscanner.domain.model.LookupResult
+import com.basil.grocyscanner.domain.model.FieldLookupSource
+import com.basil.grocyscanner.data.remote.LookupResultDto
+import com.basil.grocyscanner.work.ProductPictureWorker
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.http.isSuccess
 import com.basil.grocyscanner.domain.model.UserEntity
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.Semaphore
@@ -74,11 +83,12 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
     suspend fun features(): Result<GrocyFeatures> = call { api ->
         val flags = GrocyFeatures.from(api.getSystemConfig())
         // Basil Server: this user's level for each module (grocy has none, and allows everything)
-        val access = runCatchingIo { api.getSystemInfo() }?.moduleAccess == true
+        val info = runCatchingIo { api.getSystemInfo() }
+        val access = info?.moduleAccess == true
         val modules = if (access) runCatchingIo { api.getMyModules() } else null
         // Who may add a custom entity: an admin there (not known means not)
         val admin = !access || runCatchingIo { api.getAdminMe() }?.isAdmin == true
-        flags.withModules(modules).copy(admin = admin)
+        flags.withModules(modules).copy(admin = admin, fieldScan = info?.fieldScan == true, fieldLookup = info?.fieldLookup == true)
     }
 
     suspend fun recipes(): Result<List<Recipe>> = call { api ->
@@ -238,14 +248,17 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
         Unit
     }
 
-    /** A new field at the end of [entity]'s, or a change to field [fieldId]. */
-    suspend fun saveField(entity: UserEntity, fieldId: Int?, draft: FieldDraft): Result<Unit> = call { api ->
+    /**
+     * A new field at the end of [entity]'s, or a change to field [fieldId]. Scan a barcode and
+     * the lookup are sent only to a server that has them ([features]): grocy would refuse them.
+     */
+    suspend fun saveField(entity: UserEntity, fieldId: Int?, draft: FieldDraft, features: GrocyFeatures = GrocyFeatures()): Result<Unit> = call { api ->
         val common = mapOf(
             "caption" to JsonPrimitive(draft.caption.trim()),
             "type" to JsonPrimitive(draft.type),
             "input_required" to JsonPrimitive(if (draft.required) 1 else 0),
             "config" to (draft.config()?.let { JsonPrimitive(it) } ?: JsonNull),
-        )
+        ) + FieldLookup.saved(draft, features.fieldScan, features.fieldLookup)
         if (fieldId != null) {
             api.updateUserfield(fieldId, JsonObject(common)).orThrow()
         } else {
@@ -262,6 +275,44 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
             ).orThrow()
         }
         Unit
+    }
+
+    /** The databases a custom field's code can be looked up in (Basil Server). */
+    suspend fun lookupSources(): Result<List<FieldLookupSource>> = call { api ->
+        api.getLookupSources().sources.filter { it.id.isNotBlank() }.map { s ->
+            FieldLookupSource(
+                id = s.id,
+                name = s.name.ifBlank { s.id },
+                code = s.code.ifBlank { "Code" },
+                hint = s.hint,
+                attributes = s.attributes.filter { it.id.isNotBlank() }.map { LookupAttribute(it.id, it.name.ifBlank { it.id }, it.type) },
+            )
+        }
+    }
+
+    /** [code] looked up in [source]; a failure's message is the server's reason ("No match for ISBN ..."). */
+    suspend fun lookUp(source: String, code: String): Result<LookupResult> = call { api ->
+        val reply = api.lookUpCode(source, code)
+        if (!reply.isSuccessful) {
+            throw IllegalStateException(
+                GrocyClientFactory.extractErrorMessage(reply.text) ?: when (reply.code) {
+                    404 -> "No match for $code."
+                    else -> "The lookup failed (HTTP ${reply.code})."
+                },
+            )
+        }
+        val dto = reply.decode<LookupResultDto>()
+        LookupResult(dto.source.ifBlank { source }, dto.code.ifBlank { code }, dto.foundIn, dto.values.mapValues { it.value.orEmpty() })
+    }
+
+    /** A picture a lookup found, from its own site, as a JPEG the way a picture is saved; null when it isn't one. */
+    suspend fun downloadPicture(url: String): Result<ByteArray> = call { _ ->
+        // Not the server's client: a picture may redirect to another site (the Cover Art Archive does)
+        val response = ProductPictureWorker.downloads.get(url)
+        if (!response.status.isSuccess()) throw IOException("HTTP ${response.status.value} fetching the picture")
+        val bytes = response.bodyAsBytes()
+        require(bytes.size <= 10 * 1024 * 1024) { "The picture is too big" }
+        requireNotNull(ProductPictureWorker.shrink(bytes)) { "That isn't a picture" }
     }
 
     /** Deletes a field, and with it each item's value for it. */

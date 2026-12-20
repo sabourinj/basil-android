@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.screens
 
+import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -1210,6 +1211,7 @@ private fun ShoppingNotesEditor(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedButton(
+                    colors = PinnedFooterDefaults.outlinedButtonColors(),
                     onClick = onDismiss,
                     modifier = Modifier
                         .weight(1f)
@@ -1269,6 +1271,7 @@ private fun ClearNotesPrompt(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedButton(
+                    colors = PinnedFooterDefaults.outlinedButtonColors(),
                     onClick = onCancel,
                     modifier = Modifier
                         .weight(1f)

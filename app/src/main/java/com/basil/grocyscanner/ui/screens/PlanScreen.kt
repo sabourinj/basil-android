@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.ui.screens
 
-import com.basil.grocyscanner.ui.components.PinnedFooter
+import com.basil.grocyscanner.ui.components.PinnedFooterBox
+import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
@@ -584,13 +585,21 @@ internal fun MealSlotSheet(
         scrimColor = SheetScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        PinnedFooterBox(footer = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onDismiss, colors = PinnedFooterDefaults.outlinedButtonColors(), modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
+                Button(
+                    onClick = { onPick(day, sectionId) },
+                    enabled = isChange(day, sectionId),
+                    modifier = Modifier.weight(1f).height(52.dp).testTag("move_save"),
+                ) { Text(actionLabel) }
+            }
+        }) { footerSpace ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp + footerSpace),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -627,16 +636,6 @@ internal fun MealSlotSheet(
                         onSelect = { sectionId = it },
                         testTagPrefix = "move_section",
                     )
-                }
-            }
-            PinnedFooter {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
-                    Button(
-                        onClick = { onPick(day, sectionId) },
-                        enabled = isChange(day, sectionId),
-                        modifier = Modifier.weight(1f).height(52.dp).testTag("move_save"),
-                    ) { Text(actionLabel) }
                 }
             }
         }

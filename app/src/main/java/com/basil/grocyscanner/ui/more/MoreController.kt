@@ -9,6 +9,8 @@ import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.FieldDraft
 import com.basil.grocyscanner.domain.model.EntityValues
+import com.basil.grocyscanner.domain.model.LookupResult
+import com.basil.grocyscanner.domain.model.FieldLookupSource
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.domain.model.Recipe
@@ -94,6 +96,8 @@ data class EntitiesUiState(
     val isSettingUp: Boolean = false,
     // A page for the shell to go to, once: a new entity's, or More's list when one is deleted
     val navigate: EntityNavigation? = null,
+    // The databases a field's code can be looked up in (Basil Server), once read; null before
+    val lookupSources: List<FieldLookupSource>? = null,
 ) {
     fun entity(id: Int?): UserEntity? = id?.let { entities.firstOrNull { e -> e.id == it } }
 }
@@ -540,7 +544,10 @@ class MoreController(
         }
     }
 
-    fun openField(entityId: Int, fieldId: Int?) = _entities.update { it.copy(field = FieldOpen(entityId, fieldId)) }
+    fun openField(entityId: Int, fieldId: Int?) {
+        _entities.update { it.copy(field = FieldOpen(entityId, fieldId)) }
+        loadLookupSources()
+    }
 
     fun closeField() = _entities.update { it.copy(field = null) }
 
@@ -553,8 +560,27 @@ class MoreController(
             message(it)
             return
         }
-        changeFields("Couldn't save the field") { source.saveField(entity, open.fieldId, draft) }
+        changeFields("Couldn't save the field") { source.saveField(entity, open.fieldId, draft, _features.value) }
     }
+
+    /**
+     * Reads the lookup databases for the field dialog (Basil Server only), each time it opens:
+     * Products comes and goes with the admin's barcode catalogs. What was read before shows meanwhile.
+     */
+    fun loadLookupSources() {
+        if (!_features.value.fieldLookup) return
+        scope.launch {
+            source.lookupSources()
+                .onSuccess { list -> _entities.update { it.copy(lookupSources = list) } }
+                .onFailure { e -> message("Couldn't read the lookup databases: ${e.message}") }
+        }
+    }
+
+    /** [code] looked up in [sourceId], for an item's sheet to fill its fields from. */
+    suspend fun lookUp(sourceId: String, code: String): Result<LookupResult> = source.lookUp(sourceId, code)
+
+    /** A picture a lookup found, as JPEG bytes to save with the item. */
+    suspend fun downloadPicture(url: String): Result<ByteArray> = source.downloadPicture(url)
 
     /** Deletes the open field, and each item's value for it. */
     fun deleteField() {
