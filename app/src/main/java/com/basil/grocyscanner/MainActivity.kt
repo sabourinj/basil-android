@@ -69,6 +69,7 @@ import com.basil.grocyscanner.viewmodel.AppMode
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
 import com.basil.grocyscanner.work.EnrichmentScheduler
 import com.basil.grocyscanner.data.GeminiAccess
+import com.basil.grocyscanner.data.KeyName
 import com.basil.grocyscanner.data.GeminiConfig
 import com.basil.grocyscanner.data.GeminiModels
 import com.basil.grocyscanner.data.SecurePrefs
@@ -793,6 +794,20 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         }
     }
 
+    // Once per key: tell Basil Server this phone's name, so a paired key reads "Pixel 8", not "Phone · date"
+    private suspend fun nameKey(url: String, token: String, prefs: android.content.SharedPreferences) {
+        val marker = KeyName.marker(token)
+        if (prefs.getString(KeyName.PREF_NAMED, null) == marker) return
+        val name = KeyName.deviceName(
+            Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME),
+            android.os.Build.MANUFACTURER,
+            android.os.Build.MODEL,
+        )
+        runCatching { GrocyClientFactory.create(url, token).nameMyKey(name) }
+            .onSuccess { if (it.isSuccessful) prefs.edit { putString(KeyName.PREF_NAMED, marker) } }
+            .onFailure { Log.w("BasilDebug", "Couldn't name this phone's key: ${it.message}") }
+    }
+
     // Gemini calls use this device's key, or Basil Server's when it offers one (see GeminiAccess)
     private fun initializeApi(url: String, token: String) {
         // The same Grocy client the tab screens use
@@ -812,6 +827,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
                     loadUserOptions(url, token, info.userOptions, prefs)
+                    if (info.keyNames) nameKey(url, token, prefs)
                 }
                 .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
             try {
