@@ -256,6 +256,8 @@ class InventoryRepository(
 
     suspend fun createLeftover(name: String, days: Int) = grocyDataSource.createLeftover(name, days)
 
+    suspend fun downloadServerPicture(url: String) = grocyDataSource.downloadServerPicture(url)
+
     suspend fun productBarcodes() = grocyDataSource.productBarcodes()
 
     suspend fun saveProductBarcode(productId: Int, id: Int?, edit: com.basil.grocyscanner.domain.model.BarcodeEdit) =

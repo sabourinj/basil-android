@@ -1691,16 +1691,26 @@ class BasilViewModel(
      * Puts a leftover in Grocy and prints its label. [onDone] gets null once it's in,
      * or what went wrong so the prompt can say.
      */
-    fun addLeftover(name: String, days: Int, onDone: (String?) -> Unit) {
+    /** Adds a leftover, with [pictureUrl] (its meal's picture) as its picture, else the takeout box. */
+    fun addLeftover(name: String, days: Int, pictureUrl: String?, onDone: (String?) -> Unit) {
         viewModelScope.launch {
             repository.createLeftover(name, days)
                 .onSuccess { made ->
+                    made.productId?.let { id -> giveLeftoverPicture(id, pictureUrl) }
                     val due = made.due.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.getDefault()))
                     val label = if (made.labelPrinted) "label printing" else "the label didn't print"
                     sheetState.update { it.copy(snackbarMessage = "Added ${made.name}, due $due · $label") }
                     onDone(null)
                 }
                 .onFailure { error -> onDone(error.localizedMessage ?: "Couldn't add the leftover") }
+        }
+    }
+
+    // The meal's picture when it downloads, else the takeout box; it goes up in the background
+    private fun giveLeftoverPicture(productId: Int, pictureUrl: String?) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val bytes = pictureUrl?.let { repository.downloadServerPicture(it).getOrNull() }
+            if (bytes == null || !pictureQueue.enqueuePictureBytes(productId, bytes)) pictureQueue.enqueueTakeoutPicture(productId)
         }
     }
 

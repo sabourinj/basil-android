@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.basil.grocyscanner.domain.model.LeftoverMeal
 import com.basil.grocyscanner.domain.model.Leftovers
 import com.basil.grocyscanner.ui.sheetBelowHeader
 import com.basil.grocyscanner.ui.theme.SheetPurple
@@ -60,14 +61,15 @@ private const val CUSTOM = "\u0000custom"
 /**
  * Asks what the leftover is and how long it keeps. [lastMeal] is what was planned for the
  * last two meals, offered as chips that fill in the name, then a Custom chip that opens the
- * text field; with nothing to offer, the field shows straight away. [onAdd] does the work
+ * text field; with nothing to offer, the field shows straight away. A leftover picked from a
+ * meal takes the meal's picture, any other the takeout box. [onAdd] does the work
  * and calls back with null when it's done, or what went wrong; the sheet stays open until then.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LeftoverSheet(
-    lastMeal: List<String>,
-    onAdd: (name: String, days: Int, onDone: (String?) -> Unit) -> Unit,
+    lastMeal: List<LeftoverMeal>,
+    onAdd: (name: String, days: Int, pictureUrl: String?, onDone: (String?) -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
@@ -77,7 +79,7 @@ fun LeftoverSheet(
     // Custom picked: type your own name in the field
     var custom by rememberSaveable { mutableStateOf(false) }
     // The field shows for Custom, with no chips, or for a name typed before the chips came
-    val showField = custom || lastMeal.isEmpty() || (name.isNotBlank() && lastMeal.none { it.equals(name.trim(), ignoreCase = true) })
+    val showField = custom || lastMeal.isEmpty() || (name.isNotBlank() && lastMeal.none { it.title.equals(name.trim(), ignoreCase = true) })
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
     val today = remember { LocalDate.now() }
@@ -87,7 +89,7 @@ fun LeftoverSheet(
         if (name.isNotBlank() && !saving) {
             saving = true
             error = null
-            onAdd(name.trim(), days) { problem ->
+            onAdd(name.trim(), days, Leftovers.pictureFor(name, custom, lastMeal)) { problem ->
                 saving = false
                 if (problem == null) onDismiss() else error = problem
             }
@@ -120,8 +122,8 @@ fun LeftoverSheet(
                 if (lastMeal.isNotEmpty()) {
                     Text("What is it?", style = MaterialTheme.typography.titleSmall)
                     ChoiceChips(
-                        options = lastMeal.map { ChoiceChip(it, it) } + ChoiceChip(CUSTOM, "Custom", Icons.Filled.Edit),
-                        selected = if (custom) CUSTOM else lastMeal.firstOrNull { it.equals(name.trim(), ignoreCase = true) },
+                        options = lastMeal.map { ChoiceChip(it.title, it.title) } + ChoiceChip(CUSTOM, "Custom", Icons.Filled.Edit),
+                        selected = if (custom) CUSTOM else lastMeal.firstOrNull { it.title.equals(name.trim(), ignoreCase = true) }?.title,
                         onSelect = { picked ->
                             if (!saving) {
                                 if (picked == CUSTOM) {

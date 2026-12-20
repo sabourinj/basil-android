@@ -7,9 +7,33 @@ data class LeftoverOutcome(
     val name: String,
     val due: LocalDate,
     val labelPrinted: Boolean,
+    val productId: Int? = null,
+)
+
+/** A meal the Leftovers sheet suggests: its name, and its picture (a recipe's, a product's or a note's), if any. */
+data class LeftoverMeal(
+    val title: String,
+    val imageUrl: String? = null,
 )
 
 object Leftovers {
+    /**
+     * The picture a new leftover takes: the meal's, when one of [meals] was picked ([custom]
+     * off) and [name] is still its name. Null means the takeout box.
+     */
+    fun pictureFor(name: String, custom: Boolean, meals: List<LeftoverMeal>): String? {
+        if (custom) return null
+        return meals.firstOrNull { it.title.equals(name.trim(), ignoreCase = true) }?.imageUrl?.takeIf { it.isNotBlank() }
+    }
+
+    /** The meals' entries as suggestions: one per name, keeping the first picture found for it. */
+    fun mealsFrom(entries: List<MealPlanEntry>): List<LeftoverMeal> =
+        entries.map { it.title.trim() to it.imageUrl }
+            .filter { it.first.isNotEmpty() }
+            .groupBy { it.first.lowercase() }
+            .values
+            .map { same -> LeftoverMeal(same.first().first, same.firstNotNullOfOrNull { it.second }) }
+
     /** How many days leftovers can be good for, and where the pick starts. */
     val DAYS = 1..7
     const val DEFAULT_DAYS = 3
