@@ -70,6 +70,7 @@ import com.basil.grocyscanner.viewmodel.ScannerViewModel
 import com.basil.grocyscanner.work.EnrichmentScheduler
 import com.basil.grocyscanner.data.GeminiAccess
 import com.basil.grocyscanner.data.KeyName
+import com.basil.grocyscanner.data.NavOrder
 import com.basil.grocyscanner.data.GeminiConfig
 import com.basil.grocyscanner.data.GeminiModels
 import com.basil.grocyscanner.data.SecurePrefs
@@ -794,6 +795,15 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         }
     }
 
+    // The user's menu order follows them: Basil Server keeps it, and this device saves changes there
+    private suspend fun loadNavOrder(url: String, token: String, prefs: android.content.SharedPreferences) {
+        val api = GrocyClientFactory.create(url, token)
+        runCatching { api.getMyNav() }
+            .onSuccess { NavOrder.set(prefs, it.items) }
+            .onFailure { Log.w("BasilDebug", "Couldn't read the menu order: ${it.message}") }
+        NavOrder.serverSave = { ids -> runCatching { api.setMyNav(ids).isSuccessful }.getOrDefault(false) }
+    }
+
     // Once per key: tell Basil Server this phone's name, so a paired key reads "Pixel 8", not "Phone · date"
     private suspend fun nameKey(url: String, token: String, prefs: android.content.SharedPreferences) {
         val marker = KeyName.marker(token)
@@ -819,6 +829,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
             // Whether Basil Server offers its Gemini key, and looks up unknown barcodes, can change:
             // an admin adds a key, allows this user, or turns lookup off. Offline, the last answer stands.
             val prefs = SecurePrefs.get(this@MainActivity)
+            // The menu's order as last seen, until the server answers
+            NavOrder.load(prefs)
+            NavOrder.serverSave = null
             val systemInfo = runCatching { GrocyClientFactory.create(url, token).getSystemInfo() }
             systemInfo
                 .onSuccess { info ->
@@ -828,6 +841,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
                     loadUserOptions(url, token, info.userOptions, prefs)
                     if (info.keyNames) nameKey(url, token, prefs)
+                    if (info.navOrder) loadNavOrder(url, token, prefs)
                 }
                 .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
             try {

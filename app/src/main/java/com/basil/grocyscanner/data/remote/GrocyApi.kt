@@ -47,6 +47,9 @@ data class GrocySystemInfoDto(
     /** Basil Server says what an admin set for this user (/basil/me): scan-only, AI allowed. */
     val userOptions: Boolean get() = server?.features.orEmpty().contains("user_options")
 
+    /** Each user's menu order, kept by the server so it follows them (Basil Server's /basil/me/nav). */
+    val navOrder: Boolean get() = server?.features.orEmpty().contains("nav_order")
+
     /** A phone names its own API key after pairing (Basil Server's PUT /basil/me/key). */
     val keyNames: Boolean get() = server?.features.orEmpty().contains("key_names")
 
@@ -83,6 +86,10 @@ data class BasilMeDto(
     @SerialName("scan_only") val scanOnly: Boolean = false,
     @SerialName("ai_allowed") val aiAllowed: Boolean = true,
 )
+
+/** Basil Server's /api/basil/me/nav: this user's menu order, [] for the default. */
+@Serializable
+data class BasilNavDto(val items: List<String> = emptyList())
 
 @Serializable
 data class BasilServerInfoDto(
@@ -652,6 +659,12 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** Names the key this app signs in with, if the server named it when pairing (Basil Server). */
     suspend fun nameMyKey(name: String): GrocyReply =
         send(HttpMethod.Put, "basil/me/key", json(JsonObject(mapOf("name" to JsonPrimitive(name)))))
+
+    /** This user's menu order (Basil Server). */
+    suspend fun getMyNav(): BasilNavDto = get("basil/me/nav")
+
+    suspend fun setMyNav(items: List<String>): GrocyReply =
+        send(HttpMethod.Put, "basil/me/nav", json(BasilNavDto(items)))
 
     /** This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil Server). */
     suspend fun getMyModules(): Map<String, String> = get("basil/me/modules")

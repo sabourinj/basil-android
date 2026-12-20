@@ -60,6 +60,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import kotlinx.coroutines.launch
+import com.basil.grocyscanner.data.NavOrder
+import com.basil.grocyscanner.data.SecurePrefs
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import com.basil.grocyscanner.ui.components.BasilSnackbar
@@ -122,7 +124,7 @@ enum class BasilTab(
     INVENTORY(R.string.nav_inventory, StockIcons.Filled, StockIcons.Outlined),
     PLAN(R.string.nav_plan, Icons.Filled.Restaurant, Icons.Outlined.Restaurant),
     RESTOCK(R.string.nav_restock, Icons.Filled.ShoppingCart, Icons.Outlined.ShoppingCart),
-    // Recipes, Chores and Settings, as Basil Web's More
+    // Recipes, Chores and what's moved off the bar, as Basil Web's More
     MORE(R.string.nav_more, Icons.Filled.GridView, Icons.Outlined.GridView),
     SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, inBar = false),
     // Opened from the Stock tab's header
@@ -282,8 +284,34 @@ fun BasilShell(
 
     // What is still to buy: items on the shopping list not yet ticked off
     val restockBadge = uiState.shoppingListItems.count { !it.isDone }
-    // Chores overdue or due today
-    val moreBadge = if (features.chores) chores.dueNow() else 0
+    // The menu in this user's order (NavOrder, set by holding a tab): the first four are the tab
+    // bar's, the rest are on More, after any tab moved there
+    val navOrder by NavOrder.ids.collectAsStateWithLifecycle()
+    val navItems = listOf(BasilTab.SCAN, BasilTab.INVENTORY, BasilTab.PLAN, BasilTab.RESTOCK)
+        .filter { features.shows(it) }
+        .map { NavItem(it.navId()!!, stringResource(it.labelRes), it.selectedIcon, it.unselectedIcon, it) } +
+        (if (features.recipes) listOf(recipesItem()) else emptyList()) +
+        (if (features.chores) listOf(choresItem()) else emptyList()) +
+        entities.entities.map { entityItem(it.id, it.label) }
+    val arranged = NavOrder.arrange(navItems, navOrder) { it.id }
+    val barItems = arranged.take(NavOrder.BAR)
+    val moreItems = arranged.drop(NavOrder.BAR)
+    fun isOn(item: NavItem) = if (item.page == null) selectedTab == item.tab
+        else selectedTab == BasilTab.MORE && morePage == item.page && (item.entityId == null || entityId == item.entityId)
+    fun open(item: NavItem) {
+        if (item.page != null) {
+            entityId = item.entityId
+            morePage = item.page
+        }
+        onSelectTab(item.tab)
+    }
+    val moreOn = selectedTab == BasilTab.MORE && barItems.none { isOn(it) }
+    var arranging by remember { mutableStateOf(false) }
+    val navScope = rememberCoroutineScope()
+    val navContext = LocalContext.current
+
+    // Chores overdue or due today, on More's tab while Chores is on More
+    val moreBadge = if (features.chores && moreItems.any { it.id == "chores" }) chores.dueNow() else 0
 
     @Composable
     fun TabIcon(tab: BasilTab, selected: Boolean) {
@@ -315,6 +343,17 @@ fun BasilShell(
         }
     }
 
+    @Composable
+    fun NavIcon(item: NavItem, selected: Boolean) {
+        if (item.page == null) return TabIcon(item.tab, selected)
+        val badge = if (item.id == "chores") chores.dueNow() else 0
+        BadgedBox(badge = { if (badge > 0) Badge { Text(badge.toString()) } }) {
+            Icon(if (selected) item.selectedIcon else item.unselectedIcon, contentDescription = item.label)
+        }
+    }
+
+    fun navTag(item: NavItem) = if (item.page == null) "nav_${item.tab.name.lowercase()}" else "nav_${item.id}"
+
     // Messages from deeper in (the camera) land in the same snackbar as everything else
     val snackbarScope = rememberCoroutineScope()
     val showMessage: (String, Boolean) -> Unit = remember(snackbarHostState) {
@@ -332,6 +371,19 @@ fun BasilShell(
         viewModel.more.consumeChoreUndo()
         val result = snackbarHostState.showSnackbar(BasilSnackbarVisuals(undo.message, isError = false, actionLabel = "Undo"))
         if (result == SnackbarResult.ActionPerformed) viewModel.more.undoChore(undo.logId, undo.choreId)
+    }
+    if (arranging) {
+        ArrangeMenuDialog(
+            items = arranged,
+            followsYou = NavOrder.serverSave != null,
+            onSave = { ids ->
+                arranging = false
+                navScope.launch {
+                    if (!NavOrder.save(SecurePrefs.get(navContext), ids)) showMessage("Couldn't save the menu order to Basil Server", true)
+                }
+            },
+            onDismiss = { arranging = false },
+        )
     }
     CompositionLocalProvider(LocalBasilMessage provides showMessage) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -358,16 +410,23 @@ fun BasilShell(
                 bottomBar = {
                     if (showTabs && !useRail) {
                         NavigationBar {
-                            BasilTab.barTabs.filter { features.shows(it) }.forEach { tab ->
-                                val selected = tab == selectedTab
+                            barItems.forEach { item ->
+                                val selected = isOn(item)
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { reselectOrSelect(tab) },
-                                    icon = { TabIcon(tab, selected) },
-                                    label = { Text(stringResource(tab.labelRes)) },
-                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
+                                    onClick = { open(item) },
+                                    icon = { NavIcon(item, selected) },
+                                    label = { Text(item.label, maxLines = 1) },
+                                    modifier = Modifier.onHold { arranging = true }.testTag(navTag(item)),
                                 )
                             }
+                            NavigationBarItem(
+                                selected = moreOn,
+                                onClick = { morePage = MorePage.HUB; onSelectTab(BasilTab.MORE) },
+                                icon = { TabIcon(BasilTab.MORE, moreOn) },
+                                label = { Text(stringResource(BasilTab.MORE.labelRes)) },
+                                modifier = Modifier.onHold { arranging = true }.testTag("nav_more"),
+                            )
                         }
                     }
                 },
@@ -381,15 +440,23 @@ fun BasilShell(
                 ) {
                     if (showTabs && useRail) {
                         NavigationRail {
-                            BasilTab.barTabs.filter { features.shows(it) }.forEach { tab ->
-                                val selected = tab == selectedTab
+                            barItems.forEach { item ->
+                                val selected = isOn(item)
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { reselectOrSelect(tab) },
-                                    icon = { TabIcon(tab, selected) },
-                                    label = { Text(stringResource(tab.labelRes)) },
+                                    onClick = { open(item) },
+                                    icon = { NavIcon(item, selected) },
+                                    label = { Text(item.label, maxLines = 1) },
+                                    modifier = Modifier.onHold { arranging = true },
                                 )
                             }
+                            NavigationRailItem(
+                                selected = moreOn,
+                                onClick = { morePage = MorePage.HUB; onSelectTab(BasilTab.MORE) },
+                                icon = { TabIcon(BasilTab.MORE, moreOn) },
+                                label = { Text(stringResource(BasilTab.MORE.labelRes)) },
+                                modifier = Modifier.onHold { arranging = true },
+                            )
                         }
                     }
 
@@ -524,16 +591,11 @@ fun BasilShell(
 
                             BasilTab.MORE -> when (morePage) {
                                 MorePage.HUB -> MoreHub(
-                                    features = features,
+                                    items = moreItems,
                                     recipes = recipes,
                                     chores = chores,
                                     entities = entities.entities,
-                                    onOpen = { morePage = it },
-                                    onOpenEntity = {
-                                        entityId = it
-                                        morePage = MorePage.ENTITY
-                                    },
-                                    onOpenSettings = { settingsOpen = true },
+                                    onOpenItem = { open(it) },
                                 )
                                 MorePage.RECIPES -> PullToRefresh(recipes.isLoading, { viewModel.more.loadRecipes(announce = true) }) {
                                     RecipesScreen(
