@@ -16,6 +16,10 @@ object ExpiringAlertMemory {
         return "$itemId|${bestBefore.orEmpty()}|$stage"
     }
 
+    /** One low product at one stage: running low, or out of stock. */
+    fun lowStockKey(productKey: String, outOfStock: Boolean): String =
+        "$productKey|${if (outOfStock) "out" else "low"}"
+
     /** Whether to alert: something in [current] wasn't in the [previous] alert. */
     fun shouldAlert(previous: Set<String>, current: Set<String>): Boolean = (current - previous).isNotEmpty()
 }

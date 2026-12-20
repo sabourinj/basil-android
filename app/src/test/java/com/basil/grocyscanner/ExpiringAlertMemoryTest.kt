@@ -27,6 +27,16 @@ class ExpiringAlertMemoryTest {
     }
 
     @Test
+    fun lowStockAlertsOnlyWhenSomethingRunsLowOrOut() {
+        val low = ExpiringAlertMemory.lowStockKey("7", outOfStock = false)
+        val out = ExpiringAlertMemory.lowStockKey("7", outOfStock = true)
+        assertFalse(ExpiringAlertMemory.shouldAlert(setOf(low), setOf(low)))
+        assertTrue(ExpiringAlertMemory.shouldAlert(setOf(low), setOf(out)))
+        assertTrue(ExpiringAlertMemory.shouldAlert(setOf(low), setOf(low, ExpiringAlertMemory.lowStockKey("8", false))))
+        assertFalse(ExpiringAlertMemory.shouldAlert(setOf(low, out), setOf(low)))
+    }
+
+    @Test
     fun expiredStaysQuietOnceSent() {
         assertFalse(ExpiringAlertMemory.shouldAlert(setOf(key(-1)), setOf(key(-5))))
     }
