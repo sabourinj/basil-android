@@ -141,7 +141,7 @@ fun ChoresScreen(
                 MoreEmpty(
                     Icons.Default.Home,
                     "No chores yet",
-                    "Add the jobs that come round again, like watering plants or changing the bed, in Basil Web or Grocy, and Basil shows when each is due.",
+                    "Add the jobs that come round again, like watering plants or changing the bed, in Basil Web, and Basil shows when each is due.",
                 )
             }
         }

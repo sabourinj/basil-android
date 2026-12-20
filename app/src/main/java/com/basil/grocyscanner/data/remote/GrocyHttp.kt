@@ -66,16 +66,16 @@ object GrocyHttp {
 
                 if (from.protocol == URLProtocol.HTTPS && target.protocol != URLProtocol.HTTPS) {
                     throw IOException(
-                        "Grocy server redirected from HTTPS to insecure HTTP (${target.host}). Update your Grocy URL.",
+                        "The server redirected from HTTPS to insecure HTTP (${target.host}). Update your server URL.",
                     )
                 }
                 if (!from.host.equals(target.host, ignoreCase = true)) {
                     throw IOException(
-                        "Grocy server redirected API request to ${target.host}. Check your server URL or proxy authentication.",
+                        "The server redirected the API request to ${target.host}. Check your server URL or proxy authentication.",
                     )
                 }
                 if (followed >= MAX_REDIRECTS) {
-                    throw IOException("Too many redirects from Grocy server. Check your server base URL.")
+                    throw IOException("Too many redirects from the server. Check your server base URL.")
                 }
                 followed++
 

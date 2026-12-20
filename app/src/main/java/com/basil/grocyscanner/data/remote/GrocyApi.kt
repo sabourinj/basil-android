@@ -936,7 +936,7 @@ object GrocyClientFactory {
             is GrocyUrlValidator.ValidationResult.Invalid -> throw IllegalArgumentException(validated.reason)
         }
         val cleanKey = apiKey.trim()
-        require(cleanKey.isNotEmpty()) { "Grocy API key is required." }
+        require(cleanKey.isNotEmpty()) { "An API key is required." }
         return GrocyApi(baseUrl, cleanKey)
     }
 

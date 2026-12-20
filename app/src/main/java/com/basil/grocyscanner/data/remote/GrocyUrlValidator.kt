@@ -20,7 +20,7 @@ object GrocyUrlValidator {
     fun validateAndNormalize(rawUrl: String): ValidationResult {
         val trimmed = rawUrl.trim()
         if (trimmed.isBlank()) {
-            return ValidationResult.Invalid("Enter your Grocy server URL (for example https://grocy.example.com).")
+            return ValidationResult.Invalid("Enter your server URL (for example https://basil.example.com).")
         }
 
         val parsed = trimmed.toHttpUrlOrNull()

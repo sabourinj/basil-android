@@ -92,7 +92,7 @@ fun MoreHub(
             MoreCard(
                 icon = Icons.AutoMirrored.Filled.Notes,
                 title = entity.label,
-                subtitle = entity.description ?: "Your own list in Grocy",
+                subtitle = entity.description ?: "Your own list",
                 onClick = { onOpenEntity(entity.id) },
                 testTag = "more_entity_${entity.id}",
             )

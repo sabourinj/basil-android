@@ -360,7 +360,7 @@ fun RestockScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Your Grocy shopping list is empty",
+                                        text = "Your shopping list is empty",
                                         style = MaterialTheme.typography.titleMedium,
                                     )
                                     Text(
@@ -751,7 +751,7 @@ private fun AddShoppingListItemSheet(
         ) {
             Text("Add to Shopping List", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                if (produceEnabled) "A product from Grocy, produce, or a note" else "A product from Grocy, or a note",
+                if (produceEnabled) "A product, produce, or a note" else "A product or a note",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -790,7 +790,7 @@ private fun AddShoppingListItemSheet(
             }
             Text(
                 when {
-                    match != null -> "The Grocy product: it comes off the list once it's bought"
+                    match != null -> "A product: it comes off the list once it's bought"
                     note.isNotBlank() -> "Goes on the list as a note"
                     else -> ""
                 },
@@ -1181,7 +1181,7 @@ private fun ShoppingNotesEditor(
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(
-                "Saved to ${note.listName.ifBlank { "the shopping list" }} in Grocy",
+                "Saved to ${note.listName.ifBlank { "the shopping list" }}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1266,7 +1266,7 @@ private fun ClearNotesPrompt(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "This empties the Notes on ${listName.ifBlank { "the shopping list" }} in Grocy. It can't be undone.",
+                text = "This empties the Notes on ${listName.ifBlank { "the shopping list" }}. It can't be undone.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

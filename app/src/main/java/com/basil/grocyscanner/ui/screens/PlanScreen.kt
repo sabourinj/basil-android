@@ -333,7 +333,7 @@ fun PlanScreen(
                     if (week.mealCount == 0 && !state.isLoading) {
                         item(key = "empty_week") {
                             Text(
-                                "Nothing planned for these 7 days. Plan meals here or in Grocy's meal planner.",
+                                "Nothing planned for these 7 days. Plan meals here.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
@@ -514,7 +514,7 @@ fun PlanScreen(
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete ${entry.title}?") },
-            text = { Text("It comes off the meal plan in Grocy.") },
+            text = { Text("It comes off the meal plan.") },
             confirmButton = {
                 TextButton(
                     onClick = {

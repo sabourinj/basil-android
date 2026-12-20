@@ -125,7 +125,7 @@ class InventoryRepository(
     suspend fun switchToGrocyIfConfigured(): Result<Unit> {
         val settings = settingsStore.getCurrentSettings()
         if (!settings.isGrocyConfigured) {
-            return Result.failure(IllegalStateException("Configure your Grocy server URL and API key first."))
+            return Result.failure(IllegalStateException("Set up your server URL and API key first."))
         }
         settingsStore.setBackendMode(DatabaseBackendMode.GROCY)
         return grocyDataSource.refresh()

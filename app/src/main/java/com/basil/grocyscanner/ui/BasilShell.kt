@@ -777,7 +777,7 @@ fun BasilShell(
         AlertDialog(
             onDismissRequest = { confirmDiscardAudit = false },
             title = { Text("Leave the audit?") },
-            text = { Text("You've swiped ${audit.session?.goneCount ?: 0} gone. Nothing has changed in Grocy yet, and leaving drops them.") },
+            text = { Text("You've swiped ${audit.session?.goneCount ?: 0} gone. Nothing has changed in stock yet, and leaving drops them.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDiscardAudit = false
@@ -801,7 +801,7 @@ fun BasilShell(
     uiState.pendingDoNotBuyPurchase?.let { pending ->
         DoNotBuyWarningDialog(
             productName = pending.item.name,
-            message = "${pending.item.name} is marked Do Not Buy in Grocy. Purchase ${pending.delta} ${pending.item.unit} anyway?",
+            message = "${pending.item.name} is marked Do Not Buy. Purchase ${pending.delta} ${pending.item.unit} anyway?",
             onConfirm = viewModel::confirmDoNotBuyPurchase,
             onCancel = viewModel::dismissDoNotBuyPurchase,
         )

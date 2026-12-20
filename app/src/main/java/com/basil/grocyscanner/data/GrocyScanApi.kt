@@ -198,7 +198,7 @@ fun GrocyProductDto.toScanModel() = ProductDetails(
 )
 
 fun GrocyStockProductDetailsDto.toScanModel() = ProductResponse(
-    product = (product ?: throw IllegalStateException("Grocy sent no product")).toScanModel(),
+    product = (product ?: throw IllegalStateException("The server sent no product")).toScanModel(),
     last_price = lastPrice,
     stock_amount = stockAmount,
     stock_amount_aggregated = stockAmountAggregated,
