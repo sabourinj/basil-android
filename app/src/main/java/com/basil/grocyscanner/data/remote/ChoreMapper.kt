@@ -23,6 +23,9 @@ data class GrocyFeatures(
     val modules: Map<String, String>? = null,
     // An admin on Basil Server; grocy has no such check, so anyone there counts
     val admin: Boolean = true,
+    // Basil Server: custom fields that scan a barcode, and that look their code up (grocy has neither)
+    val fieldScan: Boolean = false,
+    val fieldLookup: Boolean = false,
 ) {
     /** Whether this user has at least [level] ("view", "edit" or "manage") in [module]. */
     fun can(module: String, level: String): Boolean {

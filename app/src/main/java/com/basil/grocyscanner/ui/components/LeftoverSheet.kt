@@ -91,18 +91,35 @@ fun LeftoverSheet(
         scrimColor = SheetScrim,
     ) {
         ForwardScannerKeys()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding(),
-        ) {
+        PinnedFooterBox(modifier = Modifier.fillMaxWidth().imePadding(), footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onDismiss, enabled = !saving, colors = PinnedFooterDefaults.textButtonColors()) { Text("Cancel") }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { submit() },
+                    enabled = name.isNotBlank() && !saving,
+                    modifier = Modifier.testTag("leftover_add"),
+                ) {
+                    if (saving) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add & print label")
+                }
+            }
+        }) { footerSpace ->
             // Everything but the buttons scrolls, so Add & print stays pinned in sight below it
             Column(
                 modifier = Modifier
-                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = 16.dp + footerSpace),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text("Leftovers", style = MaterialTheme.typography.headlineSmall)
@@ -159,29 +176,6 @@ fun LeftoverSheet(
                 )
                 error?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                }
-            }
-            PinnedFooter {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = { submit() },
-                        enabled = name.isNotBlank() && !saving,
-                        modifier = Modifier.testTag("leftover_add"),
-                    ) {
-                        if (saving) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add & print label")
-                    }
                 }
             }
         }

@@ -347,6 +347,7 @@ private fun BarcodeDialog(
         footer = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
+                    colors = PinnedFooterDefaults.outlinedButtonColors(),
                     onClick = { if (confirmDelete) confirmDelete = false else onDismiss() },
                     enabled = !busy,
                     modifier = Modifier.weight(1f).height(48.dp),

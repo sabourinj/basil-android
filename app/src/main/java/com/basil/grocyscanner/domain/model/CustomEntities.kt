@@ -42,6 +42,9 @@ data class UserField(
     // Grocy's id for the field, and where it sorts among the entity's
     val id: Int = 0,
     val sortNumber: Int = 0,
+    // Basil Server only: a scan button fills it, and its code is looked up to fill the others
+    val scanBarcode: Boolean = false,
+    val lookup: FieldLookupSetting? = null,
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
 
