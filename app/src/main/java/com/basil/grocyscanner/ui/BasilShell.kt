@@ -538,7 +538,6 @@ fun BasilShell(
                                 MorePage.RECIPES -> PullToRefresh(recipes.isLoading, { viewModel.more.loadRecipes(announce = true) }) {
                                     RecipesScreen(
                                         state = recipes,
-                                        onBack = { morePage = MorePage.HUB },
                                         onRetry = { viewModel.more.loadRecipes() },
                                         onQueryChange = viewModel.more::setRecipeQuery,
                                         onFilterChange = viewModel.more::setRecipeFilter,
@@ -548,7 +547,6 @@ fun BasilShell(
                                 MorePage.CHORES -> PullToRefresh(chores.isLoading, { viewModel.more.loadChores(announce = true) }) {
                                     ChoresScreen(
                                         state = chores,
-                                        onBack = { morePage = MorePage.HUB },
                                         onRetry = { viewModel.more.loadChores() },
                                         onOnlyMine = viewModel.more::setOnlyMine,
                                         onDone = { if (choresEdit) viewModel.more.trackChore(it) else viewOnly("Chores") },
