@@ -27,6 +27,8 @@ import androidx.compose.material3.SnackbarResult
 import com.basil.grocyscanner.ui.more.ChoreSheet
 import com.basil.grocyscanner.ui.more.ChoresScreen
 import com.basil.grocyscanner.ui.more.EntityItemSheet
+import com.basil.grocyscanner.ui.more.EntitySetupSheet
+import com.basil.grocyscanner.ui.more.FieldDialog
 import com.basil.grocyscanner.ui.more.EntityScreen
 import com.basil.grocyscanner.ui.more.MoreHub
 import com.basil.grocyscanner.ui.more.MorePage
@@ -596,6 +598,7 @@ fun BasilShell(
                                     chores = chores,
                                     entities = entities.entities,
                                     onOpenItem = { open(it) },
+                                    onAddList = if (features.canAddEntity) ({ viewModel.more.openSetup(null) }) else null,
                                 )
                                 MorePage.RECIPES -> PullToRefresh(recipes.isLoading, { viewModel.more.loadRecipes(announce = true) }) {
                                     RecipesScreen(
@@ -629,6 +632,7 @@ fun BasilShell(
                                                 onQueryChange = viewModel.more::setEntityQuery,
                                                 onOpen = { itemId -> viewModel.more.openItem(entity.id, itemId) },
                                                 canEdit = features.canEntity(entity.id, "edit"),
+                                                onFields = if (features.canEntity(entity.id, "manage")) ({ viewModel.more.openSetup(entity.id) }) else null,
                                                 view = com.basil.grocyscanner.domain.model.EntityView.of(uiState.settings.entityViews, entity.id),
                                                 onViewChange = { viewModel.setEntityView(entity.id, it) },
                                             )
@@ -745,6 +749,45 @@ fun BasilShell(
             },
             onDismiss = viewModel.more::closeRecipe,
         )
+    }
+
+    // A new entity's page once it's added; More's list once the one on screen is deleted
+    LaunchedEffect(entities.navigate) {
+        val go = entities.navigate ?: return@LaunchedEffect
+        if (go.from == null || (morePage == MorePage.ENTITY && entityId == go.from)) {
+            entityId = go.to
+            morePage = if (go.to == null) MorePage.HUB else MorePage.ENTITY
+        }
+        viewModel.more.consumeNavigate()
+    }
+
+    entities.setup?.let { open ->
+        val entity = entities.entity(open.entityId)
+        if (selectedTab == BasilTab.MORE && (open.entityId == null || entity != null)) {
+            EntitySetupSheet(
+                entity = entity,
+                itemCount = entity?.let { entities.items[it.id]?.size },
+                isSaving = entities.isSettingUp,
+                onSave = viewModel.more::saveEntity,
+                onDelete = viewModel.more::deleteEntity,
+                onOpenField = { fieldId -> entity?.let { viewModel.more.openField(it.id, fieldId) } },
+                onMoveField = { fieldId, by -> entity?.let { viewModel.more.moveField(it.id, fieldId, by) } },
+                onDismiss = viewModel.more::closeSetup,
+            )
+        }
+    }
+
+    entities.field?.let { open ->
+        val entity = entities.entity(open.entityId)
+        if (selectedTab == BasilTab.MORE && entity != null) {
+            FieldDialog(
+                field = open.fieldId?.let { id -> entity.fields.firstOrNull { it.id == id } },
+                isSaving = entities.isSettingUp,
+                onSave = viewModel.more::saveField,
+                onDelete = viewModel.more::deleteField,
+                onDismiss = viewModel.more::closeField,
+            )
+        }
     }
 
     entities.editing?.let { edit ->

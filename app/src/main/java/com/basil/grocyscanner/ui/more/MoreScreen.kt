@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import com.basil.grocyscanner.data.remote.GrocyFeatures
 
 /** What More shows: its list of pages, or one of them. */
@@ -56,6 +57,8 @@ fun MoreHub(
     entities: List<com.basil.grocyscanner.domain.model.UserEntity>,
     onOpenItem: (com.basil.grocyscanner.ui.NavItem) -> Unit,
     modifier: Modifier = Modifier,
+    // Adds a custom entity; null when this user may not (Basil Server: admins only)
+    onAddList: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -90,7 +93,7 @@ fun MoreHub(
                 item.page == MorePage.ENTITY -> MoreCard(
                     icon = Icons.AutoMirrored.Filled.Notes,
                     title = item.label,
-                    subtitle = entities.firstOrNull { it.id == item.entityId }?.description ?: "Your own list in Grocy",
+                    subtitle = entities.firstOrNull { it.id == item.entityId }?.description ?: "Your own list",
                     onClick = { onOpenItem(item) },
                     testTag = "more_entity_${item.entityId}",
                 )
@@ -108,6 +111,15 @@ fun MoreHub(
                     testTag = "more_${item.id}",
                 )
             }
+        }
+        onAddList?.let { add ->
+            MoreCard(
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                title = "Add a list",
+                subtitle = "Your own list, like warranties or plants",
+                onClick = add,
+                testTag = "more_add_list",
+            )
         }
     }
 }
