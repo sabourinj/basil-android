@@ -10,7 +10,8 @@ class AttributionsTest {
     fun everyAttributionLinksToItsSource() {
         assertTrue(ATTRIBUTIONS.isNotEmpty())
         ATTRIBUTIONS.forEach { a ->
-            assertTrue("${a.what} needs an https link", a.url.startsWith("https://"))
+            // Basil v1 has nowhere to link to; everything else does
+            assertTrue("${a.what} needs an https link", a.url?.startsWith("https://") ?: (a.what == "Basil v1"))
             assertTrue("${a.what} needs a source and licence", a.who.isNotBlank() && a.license.isNotBlank())
         }
     }
@@ -20,6 +21,7 @@ class AttributionsTest {
         // Unit tests run from the app module, where src/main is
         val main = File("src/main")
         val credited = ATTRIBUTIONS.map { it.what }
+        assertTrue("Basil v1" in credited && "grocy" in credited)
         if (File(main, "assets/plu_codes.tsv").exists()) assertTrue("PLU codes" in credited)
         if (File(main, "res/raw").listFiles()?.any { it.name.startsWith("scan_") } == true) assertTrue("Scan sounds" in credited)
         File(main, "res/font").listFiles()?.forEach { font ->
