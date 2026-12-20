@@ -27,9 +27,12 @@ import androidx.compose.ui.unit.dp
  * apart, in Open source licenses, which the AboutLibraries plugin builds from the dependencies.
  * Basil Web keeps the same list (settings.js, ATTRIBUTIONS).
  */
-data class Attribution(val what: String, val who: String, val license: String, val url: String)
+data class Attribution(val what: String, val who: String, val license: String, val url: String?)
 
 val ATTRIBUTIONS = listOf(
+    // Where Basil came from: the 2010 original, and grocy, which brought it back
+    Attribution("Basil v1", "Justin Sabourin's 2010 hobby project, where Basil began", "2010", null),
+    Attribution("grocy", "Bernd Bestel. It revitalized Basil as this advanced version", "MIT", "https://grocy.info"),
     // assets/plu_codes.tsv
     Attribution("PLU codes", "International Federation for Produce Standards", "IFPS", "https://www.ifpsglobal.com/"),
     // res/raw/scan_*.ogg
@@ -39,7 +42,7 @@ val ATTRIBUTIONS = listOf(
     Attribution("JetBrains Mono", "JetBrains", "SIL Open Font License", "https://github.com/JetBrains/JetBrainsMono"),
 )
 
-/** Settings › About › Attributions: each one opens its source. */
+/** Settings › About › Attributions: each one with a link opens its source. */
 @Composable
 fun AttributionsDialog(onDismiss: () -> Unit) {
     val uri = LocalUriHandler.current
@@ -52,7 +55,7 @@ fun AttributionsDialog(onDismiss: () -> Unit) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { runCatching { uri.openUri(a.url) } }
+                            .clickable(enabled = a.url != null) { a.url?.let { runCatching { uri.openUri(it) } } }
                             .padding(vertical = 10.dp)
                             .testTag("attribution_${a.what}"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -65,7 +68,7 @@ fun AttributionsDialog(onDismiss: () -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Icon(
+                        if (a.url != null) Icon(
                             Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = "Open",
                             modifier = Modifier.padding(start = 12.dp).size(18.dp),
