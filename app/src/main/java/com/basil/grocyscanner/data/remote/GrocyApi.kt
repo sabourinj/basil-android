@@ -408,6 +408,13 @@ data class GrocyUserEntityDto(
     val name: String = "",
     val caption: String? = null,
     val description: String? = null,
+    @SerialName("show_in_sidebar_menu") val showInSidebarMenu: GrocyIntOrNull = null,
+)
+
+/** Who is signed in to Basil Server; [isAdmin] may add custom entities. */
+@Serializable
+data class BasilAdminMeDto(
+    @SerialName("is_admin") val isAdmin: Boolean = false,
 )
 
 @Serializable
@@ -656,6 +663,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil Server). */
     suspend fun getMyModules(): Map<String, String> = get("basil/me/modules")
 
+    /** Whether the signed-in user is an admin (Basil Server): only an admin adds a custom entity. */
+    suspend fun getAdminMe(): BasilAdminMeDto = get("admin/me")
+
     suspend fun getCurrentStock(): List<GrocyStockEntryDto> = get("stock")
 
     suspend fun getLocationStockEntries(locationId: Int): List<GrocyLocationStockEntryDto> =
@@ -869,6 +879,18 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         send(HttpMethod.Post, "objects/userobjects", json(body)).orThrow().decode()
 
     suspend fun deleteUserObject(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/userobjects/$id")
+
+    // The entities themselves and their fields, as Basil Web's Custom entities page changes them
+    suspend fun createUserEntity(body: JsonObject): GrocyCreatedObjectResponse =
+        send(HttpMethod.Post, "objects/userentities", json(body)).orThrow().decode()
+
+    suspend fun updateUserEntity(id: Int, body: JsonObject): GrocyReply = send(HttpMethod.Put, "objects/userentities/$id", json(body))
+
+    suspend fun deleteUserEntity(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/userentities/$id")
+
+    suspend fun updateUserfield(id: Int, body: JsonObject): GrocyReply = send(HttpMethod.Put, "objects/userfields/$id", json(body))
+
+    suspend fun deleteUserfield(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/userfields/$id")
 
     // Needs Grocy's user admin permission; without it, chores still carry their assignee's name
     suspend fun getUsers(): List<GrocyUserDto> = get("users")

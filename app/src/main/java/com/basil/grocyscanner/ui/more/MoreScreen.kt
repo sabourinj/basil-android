@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import com.basil.grocyscanner.data.remote.GrocyFeatures
 
 /** What More shows: its list of pages, or one of them. */
@@ -59,6 +60,8 @@ fun MoreHub(
     onOpenEntity: (Int) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    // Adds a custom entity; null when this user may not (Basil Server: admins only)
+    onAddList: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -104,6 +107,15 @@ fun MoreHub(
             onClick = onOpenSettings,
             testTag = "more_settings",
         )
+        onAddList?.let { add ->
+            MoreCard(
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                title = "Add a list",
+                subtitle = "Your own list, like warranties or plants",
+                onClick = add,
+                testTag = "more_add_list",
+            )
+        }
     }
 }
 

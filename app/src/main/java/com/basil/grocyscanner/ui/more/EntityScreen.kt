@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Search
@@ -135,6 +136,8 @@ fun EntityScreen(
     modifier: Modifier = Modifier,
     // False for a user with View on this entity (Basil Server): no Add
     canEdit: Boolean = true,
+    // Opens the entity's own sheet: its name and fields; null for a user without Manage on it
+    onFields: (() -> Unit)? = null,
     view: EntityView = EntityView.DEFAULT,
     onViewChange: (EntityView) -> Unit = {},
 ) {
@@ -151,6 +154,9 @@ fun EntityScreen(
     ) {
         entity.description?.let { description ->
             item { Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp)) }
+        }
+        if (entity.fields.isEmpty() && onFields != null) {
+            item { FieldsButton(onFields, Modifier.padding(bottom = 12.dp)) }
         }
         if (entity.fields.isNotEmpty()) {
             item {
@@ -196,6 +202,7 @@ fun EntityScreen(
                             Text("Add", modifier = Modifier.padding(start = 6.dp))
                         }
                     }
+                    if (onFields != null) FieldsButton(onFields, Modifier.padding(start = if (canEdit) 8.dp else 0.dp))
                     Spacer(Modifier.weight(1f))
                     ViewSwitcher(view, onViewChange)
                 }
@@ -207,7 +214,11 @@ fun EntityScreen(
                 MoreEmpty(
                     Icons.AutoMirrored.Filled.Notes,
                     "No fields yet",
-                    "Give ${entity.label} the fields each item has, like a name and a date, in Basil Web or Grocy.",
+                    if (onFields != null) {
+                        "Give ${entity.label} the fields each item has, like a name and a date, under Fields."
+                    } else {
+                        "Someone who manages ${entity.label} can give it fields, like a name and a date."
+                    },
                 )
             }
             shown == null -> item {
@@ -244,6 +255,15 @@ fun EntityScreen(
             !items.isNullOrEmpty() -> item { MoreEmpty(Icons.Default.Search, "Nothing matches", "Try other words.") }
             else -> item { MoreEmpty(Icons.AutoMirrored.Filled.Notes, "Nothing in ${entity.label} yet", if (canEdit) "Add the first one with Add." else "Nothing has been added yet.") }
         }
+    }
+}
+
+/** Fields: the entity's own sheet, to rename it and add or change its fields. */
+@Composable
+private fun FieldsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(onClick = onClick, modifier = modifier.testTag("entity_fields")) {
+        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text("Fields", modifier = Modifier.padding(start = 6.dp))
     }
 }
 

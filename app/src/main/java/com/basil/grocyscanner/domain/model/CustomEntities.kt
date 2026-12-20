@@ -20,6 +20,8 @@ data class UserEntity(
     val description: String?,
     // In Grocy's order
     val fields: List<UserField>,
+    // Grocy's show_in_sidebar_menu: in Grocy's and Basil Web's side menu (it's always under More)
+    val showInMenu: Boolean = false,
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
 
@@ -37,6 +39,9 @@ data class UserField(
     val defaultValue: String? = null,
     // A preset list's options
     val options: List<String> = emptyList(),
+    // Grocy's id for the field, and where it sorts among the entity's
+    val id: Int = 0,
+    val sortNumber: Int = 0,
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
 

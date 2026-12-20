@@ -1,0 +1,125 @@
+package com.basil.grocyscanner.domain.model
+
+import java.text.Normalizer
+import java.util.Locale
+
+/** A field's kind, as Grocy names it and as Basil Web words it. */
+data class FieldKind(val type: String, val label: String)
+
+/** A field as typed in its dialog, before it's saved. */
+data class FieldDraft(
+    val caption: String,
+    val type: String = UserField.TEXT,
+    // A list's choices, one a line
+    val options: String = "",
+    val required: Boolean = false,
+) {
+    val isList: Boolean get() = type.startsWith("preset")
+
+    val choices: List<String> get() = UserField.optionsOf(options)
+
+    /** What stops it being saved, as the message to show; null when it can be. */
+    fun problem(): String? = when {
+        caption.isBlank() -> "Give it a name."
+        isList && choices.isEmpty() -> "Add at least one choice."
+        else -> null
+    }
+
+    /** Grocy's config: a list's choices, one a line; nothing for other kinds. */
+    fun config(): String? = if (isList) choices.joinToString("\n") else null
+
+    companion object {
+        fun of(field: UserField?): FieldDraft = field?.let {
+            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required)
+        } ?: FieldDraft("")
+    }
+}
+
+/**
+ * Making and changing custom entities and their fields, as Basil Web's Custom entities page
+ * does: short names from the name typed, and the fields' order as sort numbers.
+ */
+object EntitySetup {
+
+    /** The kinds a field can be, in Basil Web's order. */
+    val KINDS = listOf(
+        FieldKind(UserField.TEXT, "Text"),
+        FieldKind(UserField.LONG_TEXT, "Long text"),
+        FieldKind(UserField.WHOLE_NUMBER, "Whole number"),
+        FieldKind(UserField.NUMBER, "Number"),
+        FieldKind(UserField.MONEY, "Money"),
+        FieldKind(UserField.DATE, "Date"),
+        FieldKind(UserField.DATETIME, "Date and time"),
+        FieldKind(UserField.CHECKBOX, "Yes or no"),
+        FieldKind(UserField.PRESET, "One from a list"),
+        FieldKind(UserField.CHECKLIST, "Several from a list"),
+        FieldKind(UserField.LINK, "Link"),
+        FieldKind(UserField.LINK_WITH_TITLE, "Link with a title"),
+        FieldKind(UserField.IMAGE, "Picture"),
+        FieldKind(UserField.FILE, "File"),
+    )
+
+    fun kindLabel(type: String): String = KINDS.firstOrNull { it.type == type }?.label ?: type
+
+    // JavaScript's \s: Java's own leaves out Unicode spaces like the no-break space
+    private const val SPACE = "\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF"
+    private val NOT_WORD_OR_SPACE = Regex("[^A-Za-z0-9_$SPACE]")
+    private val SPACES = Regex("[$SPACE]+")
+    private val NOT_NAME = Regex("[^a-z0-9_]")
+
+    /**
+     * A short name from what was typed, as Basil Web makes it: lower case, accents dropped, other
+     * marks removed, spaces as underscores, at most 40 characters. "Café Wines!" is cafe_wines.
+     */
+    fun slug(text: String): String {
+        val decomposed = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFKD)
+        return decomposed
+            .replace(NOT_WORD_OR_SPACE, "")
+            .trim { SPACES.matches(it.toString()) }
+            .replace(SPACES, "_")
+            .replace(NOT_NAME, "")
+            .take(40)
+    }
+
+    /** A new entity's name: its slug, "list" when that's empty, and not starting with a digit. */
+    fun entityName(caption: String, taken: Collection<String>): String = unique(named(slug(caption), "list"), taken)
+
+    /** A new field's name, kept apart from the entity's other fields. */
+    fun fieldName(caption: String, taken: Collection<String>): String = unique(named(slug(caption), "field", digitPrefix = "f"), taken)
+
+    private fun named(slug: String, empty: String, digitPrefix: String = empty): String = when {
+        slug.isEmpty() -> empty
+        slug.first().isDigit() -> "${digitPrefix}_$slug"
+        else -> slug
+    }
+
+    // As Basil Web: the name, else name_2, name_3...
+    private fun unique(name: String, taken: Collection<String>): String {
+        if (name !in taken) return name
+        var i = 2
+        while ("${name}_$i" in taken) i++
+        return "${name}_$i"
+    }
+
+    /** Where a new field goes: 10 after the last. */
+    fun nextSortNumber(fields: List<UserField>): Int = (fields.maxOfOrNull { it.sortNumber } ?: 0) + 10
+
+    /**
+     * The sort numbers that change when field [fieldId] moves [by] places (-1 up, 1 down): every
+     * field numbered 10, 20, 30... in the new order, with only those that differ returned, as
+     * field id to its new number. Nothing when it can't move that way.
+     */
+    fun move(fields: List<UserField>, fieldId: Int, by: Int): Map<Int, Int> {
+        val i = fields.indexOfFirst { it.id == fieldId }
+        val j = i + by
+        if (i < 0 || j !in fields.indices) return emptyMap()
+        val order = fields.toMutableList().apply { add(j, removeAt(i)) }
+        return order.withIndex()
+            .filter { (k, f) -> f.sortNumber != (k + 1) * 10 }
+            .associate { (k, f) -> f.id to (k + 1) * 10 }
+    }
+
+    /** What a field reads as in the entity's list: its kind, and a list's choices. */
+    fun describe(field: UserField): String =
+        kindLabel(field.type) + if (field.options.isNotEmpty()) ": " + field.options.joinToString(", ") else ""
+}
