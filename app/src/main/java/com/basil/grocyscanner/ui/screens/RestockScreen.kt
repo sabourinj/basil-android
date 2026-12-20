@@ -1204,8 +1204,7 @@ private fun ShoppingNotesEditor(
                     .testTag("shopping_note_editor"),
             )
         },
-        bottom = { sideBySide ->
-            if (!sideBySide) Spacer(Modifier.height(16.dp))
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1264,8 +1263,7 @@ private fun ClearNotesPrompt(
                 textAlign = TextAlign.Center,
             )
         },
-        bottom = { sideBySide ->
-            if (!sideBySide) Spacer(Modifier.height(20.dp))
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

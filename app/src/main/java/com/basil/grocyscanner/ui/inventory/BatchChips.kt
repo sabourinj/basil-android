@@ -1,5 +1,7 @@
 package com.basil.grocyscanner.ui.inventory
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -259,7 +261,8 @@ fun EditBatchDialog(
         onDismissRequest = onDismiss,
         title = { Text(chip.amountLabel.replaceFirstChar { it.uppercase() }) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Scrolls under Save and Cancel, which the dialog keeps in sight
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Due date", style = MaterialTheme.typography.labelLarge)
                 OutlinedButton(onClick = { pickingDate = true }, modifier = Modifier.testTag("batch_due_button")) {
                     Icon(Icons.Filled.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp))

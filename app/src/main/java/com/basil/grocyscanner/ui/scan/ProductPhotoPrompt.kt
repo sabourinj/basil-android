@@ -98,8 +98,7 @@ fun ProductPhotoPrompt(
                 textAlign = TextAlign.Center,
             )
         },
-        bottom = { sideBySide ->
-            if (!sideBySide) Spacer(Modifier.height(20.dp))
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

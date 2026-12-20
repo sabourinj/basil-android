@@ -1329,57 +1329,42 @@ private fun StickySheetActionFooter(
     onCancel: () -> Unit,
     onSave: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 3.dp,
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            Column(
+    PinnedFooter {
+        if (!errorMessage.isNullOrBlank()) {
+            SheetErrorBanner(message = errorMessage)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedButton(
+                onClick = onCancel,
+                enabled = !isSaving,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag(cancelTestTag),
             ) {
-                if (!errorMessage.isNullOrBlank()) {
-                    SheetErrorBanner(message = errorMessage)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onCancel,
-                        enabled = !isSaving,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag(cancelTestTag),
-                    ) {
-                        Text(stringResource(R.string.cancel_action))
-                    }
-                    Button(
-                        onClick = onSave,
-                        enabled = !isSaving && saveEnabled,
-                        modifier = Modifier
-                            .weight(1.4f)
-                            .height(48.dp)
-                            .testTag(saveTestTag),
-                    ) {
-                        if (isSaving) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Saving…")
-                        } else {
-                            Text(saveLabel)
-                        }
-                    }
+                Text(stringResource(R.string.cancel_action))
+            }
+            Button(
+                onClick = onSave,
+                enabled = !isSaving && saveEnabled,
+                modifier = Modifier
+                    .weight(1.4f)
+                    .height(48.dp)
+                    .testTag(saveTestTag),
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Saving…")
+                } else {
+                    Text(saveLabel)
                 }
             }
         }
@@ -1525,8 +1510,7 @@ private fun DeleteProductPrompt(
                 textAlign = TextAlign.Center,
             )
         },
-        bottom = { sideBySide ->
-            if (!sideBySide) Spacer(Modifier.height(20.dp))
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

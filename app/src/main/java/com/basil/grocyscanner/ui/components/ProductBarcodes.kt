@@ -344,8 +344,7 @@ private fun BarcodeDialog(
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
         },
-        bottom = { sideBySide ->
-            if (!sideBySide) Spacer(Modifier.height(16.dp))
+        footer = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
                     onClick = { if (confirmDelete) confirmDelete = false else onDismiss() },

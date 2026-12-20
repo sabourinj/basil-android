@@ -131,8 +131,7 @@ fun QuantityPrompt(
             testTagPrefix = "quantity_preset",
         )
 
-        Spacer(modifier = Modifier.height(if (sideBySide) 24.dp else 32.dp))
-
+    }, footer = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)

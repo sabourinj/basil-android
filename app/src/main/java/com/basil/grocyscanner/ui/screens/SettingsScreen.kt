@@ -1,5 +1,7 @@
 package com.basil.grocyscanner.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.basil.grocyscanner.ui.components.EditTitleRow
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -1335,7 +1337,8 @@ private fun ListEditDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Scrolls under Save and Cancel, which the dialog keeps in sight
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
