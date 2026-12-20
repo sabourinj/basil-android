@@ -1216,6 +1216,96 @@ class GrocyInventoryDataSource(
         )
     }
 
+    /** Every barcode on the server, the quantity units, and product names from the last sync. */
+    suspend fun productBarcodes(): Result<com.basil.grocyscanner.domain.model.ProductBarcodeData> {
+        return try {
+            val api = createConfiguredClient(settingsStore.getCurrentSettings())
+            val (barcodes, units) = withContext(Dispatchers.IO) {
+                kotlinx.coroutines.coroutineScope {
+                    val b = async { api.getProductBarcodes() }
+                    val u = async { api.getQuantityUnits() }
+                    b.await() to u.await()
+                }
+            }
+            Result.success(
+                com.basil.grocyscanner.domain.model.ProductBarcodeData(
+                    barcodes = barcodes.map { row ->
+                        com.basil.grocyscanner.domain.model.ProductBarcode(
+                            id = row.id,
+                            productId = row.productId,
+                            barcode = row.barcode,
+                            amount = row.amount,
+                            unitId = row.quId?.takeIf { it > 0 },
+                            note = row.note.orEmpty(),
+                            autoPrint = row.autoPrintLabel,
+                        )
+                    },
+                    units = units.map { com.basil.grocyscanner.domain.model.BarcodeUnit(it.id, it.name, it.namePlural) }
+                        .sortedBy { it.name.lowercase() },
+                    productNames = lastSnapshot?.productsById?.mapValues { it.value.name }.orEmpty(),
+                ),
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    /** Adds a barcode to [productId] ([id] null) or changes barcode [id]. */
+    suspend fun saveProductBarcode(
+        productId: Int,
+        id: Int?,
+        edit: com.basil.grocyscanner.domain.model.BarcodeEdit,
+    ): Result<Unit> {
+        return try {
+            val api = createConfiguredClient(settingsStore.getCurrentSettings())
+            withContext(Dispatchers.IO) {
+                val body = jsonFields(
+                    mapOf(
+                        "product_id" to productId,
+                        "barcode" to edit.barcode.trim(),
+                        "amount" to edit.amount?.takeIf { it > 0 },
+                        "qu_id" to edit.unitId,
+                        "note" to edit.note.trim(),
+                    ),
+                    keepNulls = true,
+                )
+                val savedId = if (id != null) {
+                    ensureSuccess(api.updateProductBarcode(id, body), "Couldn't save the barcode")
+                    id
+                } else {
+                    val reply = api.createProductBarcodeRaw(body)
+                    ensureSuccess(reply, "Couldn't add the barcode")
+                    reply.decode<GrocyCreatedObjectResponse>().createdObjectId
+                }
+                if (savedId != null) {
+                    val before = id?.let { api.getProductBarcode(it).autoPrintLabel } ?: false
+                    if (before != edit.autoPrint) {
+                        ensureSuccess(api.setBarcodeAutoPrint(savedId, edit.autoPrint), "Couldn't change Auto print label")
+                    }
+                }
+            }
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    suspend fun deleteProductBarcode(id: Int): Result<Unit> {
+        return try {
+            val api = createConfiguredClient(settingsStore.getCurrentSettings())
+            withContext(Dispatchers.IO) { ensureSuccess(api.deleteProductBarcode(id), "Couldn't delete the barcode") }
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
     /** Saves [rules] on [productId] in Grocy, then re-reads Grocy so Basil has them. */
     suspend fun saveProductDueRules(productId: Int, rules: ProductDueRules): Result<Unit> {
         return try {

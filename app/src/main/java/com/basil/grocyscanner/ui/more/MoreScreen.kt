@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,26 +38,27 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import com.basil.grocyscanner.data.remote.GrocyFeatures
 
 /** What More shows: its list of pages, or one of them. */
 enum class MorePage { HUB, RECIPES, CHORES, ENTITY }
 
 /**
- * More: Basil's pages past the tabs, as Basil Web has them on a phone. Recipes and Chores
- * show when Grocy has them turned on; Settings is always there.
+ * More: what isn't in the tab bar, in the menu's order (a tab moved past the first four too), as
+ * Basil Web has it on a phone. Settings is the header's gear, not here.
  */
 @Composable
 fun MoreHub(
-    features: GrocyFeatures,
+    items: List<com.basil.grocyscanner.ui.NavItem>,
     recipes: RecipesUiState,
     chores: ChoresUiState,
-    // Grocy's custom entities, one page each
+    // Grocy's custom entities, for their descriptions
     entities: List<com.basil.grocyscanner.domain.model.UserEntity>,
-    onOpen: (MorePage) -> Unit,
-    onOpenEntity: (Int) -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenItem: (com.basil.grocyscanner.ui.NavItem) -> Unit,
     modifier: Modifier = Modifier,
+    // Adds a custom entity; null when this user may not (Basil Server: admins only)
+    onAddList: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -67,43 +67,60 @@ fun MoreHub(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (features.recipes) {
-            val ready = recipes.recipes.count { it.readiness == com.basil.grocyscanner.domain.model.RecipeReadiness.READY }
+        items.forEach { item ->
+            when {
+                item.page == MorePage.RECIPES -> {
+                    val ready = recipes.recipes.count { it.readiness == com.basil.grocyscanner.domain.model.RecipeReadiness.READY }
+                    MoreCard(
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        title = "Recipes",
+                        subtitle = if (recipes.loaded && ready > 0) "$ready ready to cook from stock" else "What you can cook from stock",
+                        onClick = { onOpenItem(item) },
+                        testTag = "more_recipes",
+                    )
+                }
+                item.page == MorePage.CHORES -> {
+                    val due = chores.dueNow()
+                    MoreCard(
+                        icon = Icons.Default.Home,
+                        title = "Chores",
+                        subtitle = if (due > 0) "$due due now" else "What needs doing, and whose turn",
+                        badge = due,
+                        onClick = { onOpenItem(item) },
+                        testTag = "more_chores",
+                    )
+                }
+                item.page == MorePage.ENTITY -> MoreCard(
+                    icon = Icons.AutoMirrored.Filled.Notes,
+                    title = item.label,
+                    subtitle = entities.firstOrNull { it.id == item.entityId }?.description ?: "Your own list",
+                    onClick = { onOpenItem(item) },
+                    testTag = "more_entity_${item.entityId}",
+                )
+                // A tab moved off the tab bar
+                else -> MoreCard(
+                    icon = item.selectedIcon,
+                    title = item.label,
+                    subtitle = when (item.id) {
+                        "scan" -> "Add and use up by barcode"
+                        "stock" -> "What you have"
+                        "plan" -> "The meal plan"
+                        else -> "The shopping list"
+                    },
+                    onClick = { onOpenItem(item) },
+                    testTag = "more_${item.id}",
+                )
+            }
+        }
+        onAddList?.let { add ->
             MoreCard(
-                icon = Icons.AutoMirrored.Filled.MenuBook,
-                title = "Recipes",
-                subtitle = if (recipes.loaded && ready > 0) "$ready ready to cook from stock" else "What you can cook from stock",
-                onClick = { onOpen(MorePage.RECIPES) },
-                testTag = "more_recipes",
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                title = "Add a list",
+                subtitle = "Your own list, like warranties or plants",
+                onClick = add,
+                testTag = "more_add_list",
             )
         }
-        if (features.chores) {
-            val due = chores.dueNow()
-            MoreCard(
-                icon = Icons.Default.Home,
-                title = "Chores",
-                subtitle = if (due > 0) "$due due now" else "What needs doing, and whose turn",
-                badge = due,
-                onClick = { onOpen(MorePage.CHORES) },
-                testTag = "more_chores",
-            )
-        }
-        entities.forEach { entity ->
-            MoreCard(
-                icon = Icons.AutoMirrored.Filled.Notes,
-                title = entity.label,
-                subtitle = entity.description ?: "Your own list",
-                onClick = { onOpenEntity(entity.id) },
-                testTag = "more_entity_${entity.id}",
-            )
-        }
-        MoreCard(
-            icon = Icons.Default.Settings,
-            title = "Settings",
-            subtitle = "This device, meals, locations, Gemini",
-            onClick = onOpenSettings,
-            testTag = "more_settings",
-        )
     }
 }
 

@@ -256,6 +256,13 @@ class InventoryRepository(
 
     suspend fun createLeftover(name: String, days: Int) = grocyDataSource.createLeftover(name, days)
 
+    suspend fun productBarcodes() = grocyDataSource.productBarcodes()
+
+    suspend fun saveProductBarcode(productId: Int, id: Int?, edit: com.basil.grocyscanner.domain.model.BarcodeEdit) =
+        grocyDataSource.saveProductBarcode(productId, id, edit)
+
+    suspend fun deleteProductBarcode(id: Int) = grocyDataSource.deleteProductBarcode(id)
+
     suspend fun saveProductDueRules(productId: Int, rules: com.basil.grocyscanner.domain.model.ProductDueRules) =
         grocyDataSource.saveProductDueRules(productId, rules)
 
@@ -289,6 +296,10 @@ class InventoryRepository(
 
     suspend fun updateStockSort(sort: com.basil.grocyscanner.domain.model.StockSort) {
         settingsStore.setStockSort(sort)
+    }
+
+    suspend fun updateEntityView(entityId: Int, view: com.basil.grocyscanner.domain.model.EntityView) {
+        settingsStore.setEntityView(entityId, view)
     }
 
     // The Scan screen's side of the setting: which lookup to use, and Basil's own
