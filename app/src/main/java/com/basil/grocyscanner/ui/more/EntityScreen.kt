@@ -50,7 +50,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -143,7 +142,7 @@ fun EntityScreen(
     onQueryChange: (String) -> Unit,
     onOpen: (itemId: Int?) -> Unit,
     modifier: Modifier = Modifier,
-    // False for a user with View on this entity (Basil Server): no Add
+    // False for a user with View on this entity (Basil Server); the shell's + button adds
     canEdit: Boolean = true,
     // Opens the entity's own sheet: its name and fields; null for a user without Manage on it
     onFields: (() -> Unit)? = null,
@@ -159,7 +158,7 @@ fun EntityScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("entity_list"),
         // No way back to More here, for the room: system Back and the More tab both go there
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp), // room for the floating + button
     ) {
         entity.description?.let { description ->
             item { Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp)) }
@@ -205,13 +204,7 @@ fun EntityScreen(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (canEdit) {
-                        Button(onClick = { onOpen(null) }, modifier = Modifier.testTag("entity_add")) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Add", modifier = Modifier.padding(start = 6.dp))
-                        }
-                    }
-                    if (onFields != null) FieldsButton(onFields, Modifier.padding(start = if (canEdit) 8.dp else 0.dp))
+                    if (onFields != null) FieldsButton(onFields)
                     Spacer(Modifier.weight(1f))
                     ViewSwitcher(view, onViewChange)
                 }
@@ -262,7 +255,7 @@ fun EntityScreen(
                 }
             }
             !items.isNullOrEmpty() -> item { MoreEmpty(Icons.Default.Search, "Nothing matches", "Try other words.") }
-            else -> item { MoreEmpty(Icons.AutoMirrored.Filled.Notes, "Nothing in ${entity.label} yet", if (canEdit) "Add the first one with Add." else "Nothing has been added yet.") }
+            else -> item { MoreEmpty(Icons.AutoMirrored.Filled.Notes, "Nothing in ${entity.label} yet", if (canEdit) "Add the first one with the + button." else "Nothing has been added yet.") }
         }
     }
 }

@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -141,10 +140,12 @@ fun RestockScreen(
     onOpenShoppingItemProduct: (ShoppingListItem) -> Unit,
     onRefreshBackend: () -> Unit,
     modifier: Modifier = Modifier,
+    // The add box, opened by the shell's floating + button
+    addItemOpen: Boolean = false,
+    onAddItemOpenChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val isGrocy = uiState.settings.backendMode == DatabaseBackendMode.GROCY
-    var showAddShoppingItemDialog by remember { mutableStateOf(false) }
     var showProduce by remember { mutableStateOf(false) }
     var editingNotes by remember { mutableStateOf<ShoppingListNote?>(null) }
     // The shopping list starts open; low stock and expiring soon fold away until asked for
@@ -184,7 +185,8 @@ fun RestockScreen(
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            // Room at the bottom for the floating + button
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -261,21 +263,6 @@ fun RestockScreen(
                                 .padding(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                                OutlinedButton(
-                                    onClick = { showAddShoppingItemDialog = true },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("shopping_list_add_button"),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Add item")
-                                }
                                 shoppingNotes.forEach { note ->
                                     OutlinedButton(
                                         onClick = { editingNotes = note },
@@ -530,21 +517,21 @@ fun RestockScreen(
         )
     }
 
-    if (showAddShoppingItemDialog) {
+    if (addItemOpen) {
         AddShoppingListItemSheet(
             products = uiState.allItems,
             produceEnabled = produceEnabled,
-            onDismiss = { showAddShoppingItemDialog = false },
+            onDismiss = { onAddItemOpenChange(false) },
             onAddNote = { note, qty ->
-                showAddShoppingItemDialog = false
+                onAddItemOpenChange(false)
                 onAddNoteToShoppingList(note, qty.toDouble())
             },
             onAddProduct = { productId, qty ->
-                showAddShoppingItemDialog = false
+                onAddItemOpenChange(false)
                 onAddProductToShoppingList(productId, qty.toDouble())
             },
             onPickProduce = {
-                showAddShoppingItemDialog = false
+                onAddItemOpenChange(false)
                 showProduce = true
             },
         )
