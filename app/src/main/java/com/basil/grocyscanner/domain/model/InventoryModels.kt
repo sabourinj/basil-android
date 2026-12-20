@@ -22,6 +22,13 @@ enum class ScanMode(val label: String) {
 
 const val UNGROUPED_CATEGORY_ID = "__ungrouped__"
 
+/**
+ * Stock's group for leftovers. Being a leftover wins over any product group (leftovers are
+ * usually ungrouped), and the group comes first since leftovers need eating soon.
+ */
+const val LEFTOVERS_CATEGORY_ID = "__leftovers__"
+const val LEFTOVERS_LABEL = "Leftovers"
+
 /** Shown where an item or event has no Grocy location attached. */
 const val NO_LOCATION_LABEL = "No location"
 
@@ -106,7 +113,13 @@ data class ShoppingListItem(
     val doNotBuy: Boolean = false,
     // The product's group in Grocy; null for notes and ungrouped products
     val productGroupName: String? = null,
+    /** A leftover (the product's `leftover` flag): listed under Leftovers whatever its group. */
+    val leftover: Boolean = false,
 ) {
+    /** The heading the shopping list puts this under: Leftovers, its product group, or null for Other. */
+    val shopGroupName: String?
+        get() = if (leftover) LEFTOVERS_LABEL else productGroupName
+
     val displayTitle: String
         get() = productName?.takeIf { it.isNotBlank() }
             ?: note.takeIf { it.isNotBlank() }
@@ -162,7 +175,14 @@ data class InventoryItem(
         get() = locationName?.takeIf { it.isNotBlank() } ?: NO_LOCATION_LABEL
 
     val effectiveCategoryName: String
-        get() = productGroupName?.takeIf { it.isNotBlank() } ?: category.displayName
+        get() = if (leftover) LEFTOVERS_LABEL else productGroupName?.takeIf { it.isNotBlank() } ?: category.displayName
+
+    /**
+     * Where Stock groups this product on a Grocy-style server: [LEFTOVERS_CATEGORY_ID] for a
+     * leftover whatever its product group says, else its product group, else [UNGROUPED_CATEGORY_ID].
+     */
+    val stockGroupId: String
+        get() = if (leftover) LEFTOVERS_CATEGORY_ID else productGroupId ?: UNGROUPED_CATEGORY_ID
 
     val hasDefinedMinimum: Boolean
         get() = lowStockThreshold > 0
@@ -335,3 +355,13 @@ sealed interface ScanOutcome {
     data class UnknownForRemove(val barcode: String) : ScanOutcome
     data class NewItemDraftReady(val draft: NewItemDraft) : ScanOutcome
 }
+
+/**
+ * The shopping list's headings in order, each with its items: Leftovers first, then the product
+ * groups A to Z, then notes and ungrouped products under Other (a null name).
+ */
+fun shoppingGroups(items: List<ShoppingListItem>): List<Pair<String?, List<ShoppingListItem>>> =
+    items.groupBy { it.shopGroupName }
+        .entries
+        .sortedWith(compareBy({ it.key != LEFTOVERS_LABEL }, { it.key == null }, { it.key?.lowercase() }))
+        .map { it.key to it.value }

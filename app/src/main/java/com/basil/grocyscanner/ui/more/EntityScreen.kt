@@ -601,7 +601,7 @@ fun EntityItemSheet(
                     onDelete = if (edit.itemId != null && canEdit) ({ confirmDelete = true }) else null,
                 )
                 if (edit.itemId != null && labelActions != null) ItemLabelSection(code, labelActions)
-                entity.fields.forEach { field ->
+                FieldLookup.formOrder(entity.fields, canScan).forEach { field ->
                     val scans = canEdit && canScan && hasCamera && field.scanBarcode && FieldLookup.holdsCode(field.type)
                     FieldInput(
                         field = field,

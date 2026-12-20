@@ -172,6 +172,39 @@ class FieldLookupTest {
     }
 
     @Test
+    fun `a field that isn't scanned saves no lookup, unless the server has no scanning`() {
+        val unscanned = FieldDraft("ISBN", UserField.TEXT, scanBarcode = false, lookup = setting)
+        val saved = FieldLookup.saved(unscanned, scan = true, lookup = true)
+        assertEquals(JsonPrimitive(0), saved["scan_barcode"])
+        assertEquals(JsonNull, saved["lookup"])
+        val noScanning = FieldLookup.saved(unscanned, scan = false, lookup = true)
+        assertEquals("books", noScanning["lookup"]!!.jsonObject["source"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `an item's form puts scanned fields first, each group in its own order`() {
+        val list = listOf(
+            UserField("title", "Title", UserField.TEXT),
+            UserField("isbn", "ISBN", UserField.TEXT, scanBarcode = true),
+            UserField("notes", "Notes", UserField.LONG_TEXT, scanBarcode = true),
+            UserField("year", "Year", UserField.WHOLE_NUMBER),
+            UserField("upc", "UPC", UserField.TEXT, scanBarcode = true),
+        )
+        assertEquals(listOf("isbn", "upc", "title", "notes", "year"), FieldLookup.formOrder(list, canScan = true).map { it.name })
+        assertEquals(list, FieldLookup.formOrder(list, canScan = false))
+    }
+
+    @Test
+    fun `a field saved with a lookup but no scan opens with scan on`() {
+        val field = UserField("isbn", "ISBN", UserField.TEXT, scanBarcode = false, lookup = setting)
+        val draft = FieldDraft.of(field, canScan = true)
+        assertTrue(draft.scanBarcode)
+        assertEquals(setting, draft.lookup)
+        assertFalse(FieldDraft.of(field, canScan = false).scanBarcode)
+        assertFalse(FieldDraft.of(field.copy(lookup = null), canScan = true).scanBarcode)
+    }
+
+    @Test
     fun `a code goes in single-line text and number fields`() {
         assertTrue(FieldLookup.holdsCode(UserField.TEXT))
         assertTrue(FieldLookup.holdsCode(UserField.WHOLE_NUMBER))

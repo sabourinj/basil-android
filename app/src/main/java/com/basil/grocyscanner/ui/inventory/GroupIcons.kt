@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.SetMeal
 import androidx.compose.material.icons.outlined.Soap
 import androidx.compose.material.icons.outlined.SoupKitchen
 import androidx.compose.material.icons.outlined.SportsBar
+import androidx.compose.material.icons.outlined.TakeoutDining
 import androidx.compose.material.icons.outlined.Toys
 import androidx.compose.material.icons.outlined.WineBar
 import androidx.compose.material.icons.outlined.Yard
@@ -46,6 +47,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
  * unrecognised gets the plain category icon.
  */
 object GroupIcons {
+
+    /** Stock's Leftovers group: the takeout box leftovers use for pictures. */
+    val LEFTOVERS: ImageVector get() = Icons.Outlined.TakeoutDining
 
     fun forName(name: String): ImageVector =
         RULES.firstOrNull { (pattern, _) -> pattern.containsMatchIn(name) }?.second ?: Icons.Outlined.Category

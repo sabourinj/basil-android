@@ -859,6 +859,8 @@ fun BasilShell(
                 onSave = viewModel.more::saveField,
                 onDelete = viewModel.more::deleteField,
                 onDismiss = viewModel.more::closeField,
+                error = open.error,
+                onEdited = viewModel.more::clearFieldError,
                 fields = entity.fields,
                 canScan = features.fieldScan,
                 canLookUp = features.fieldLookup,
