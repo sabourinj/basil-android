@@ -256,6 +256,13 @@ class InventoryRepository(
 
     suspend fun createLeftover(name: String, days: Int) = grocyDataSource.createLeftover(name, days)
 
+    suspend fun productBarcodes() = grocyDataSource.productBarcodes()
+
+    suspend fun saveProductBarcode(productId: Int, id: Int?, edit: com.basil.grocyscanner.domain.model.BarcodeEdit) =
+        grocyDataSource.saveProductBarcode(productId, id, edit)
+
+    suspend fun deleteProductBarcode(id: Int) = grocyDataSource.deleteProductBarcode(id)
+
     suspend fun saveProductDueRules(productId: Int, rules: com.basil.grocyscanner.domain.model.ProductDueRules) =
         grocyDataSource.saveProductDueRules(productId, rules)
 

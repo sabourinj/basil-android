@@ -609,6 +609,8 @@ fun EditItemSheet(
     onPhotoTaken: ((productId: Int, path: String) -> Unit)? = null,
     // Products have a brand on Basil Server; grocy has none, so the field is hidden there
     showBrand: Boolean = false,
+    // Reads and changes the product's barcodes; null hides the Barcodes section
+    barcodeActions: ProductBarcodeActions? = null,
 ) {
     var rules by remember(item.id, dueRules) { mutableStateOf(dueRules) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -934,6 +936,11 @@ fun EditItemSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                val barcodeProductId = item.productKey.toIntOrNull()
+                if (barcodeActions != null && barcodeProductId != null) {
+                    ProductBarcodesSection(productId = barcodeProductId, actions = barcodeActions)
+                }
             }
 
             // Sticky footer keeps Cancel and Save Changes visible at all times while scrolling
