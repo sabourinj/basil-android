@@ -8,6 +8,7 @@ import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.FieldDraft
+import com.basil.grocyscanner.domain.model.FieldProblem
 import com.basil.grocyscanner.domain.model.EntityValues
 import com.basil.grocyscanner.domain.model.LookupResult
 import com.basil.grocyscanner.domain.model.FieldLookupSource
@@ -106,8 +107,8 @@ data class EntitiesUiState(
 /** The entity sheet: a new entity when [entityId] is null. */
 data class EntitySetupOpen(val entityId: Int?)
 
-/** The field dialog: a new field of [entityId] when [fieldId] is null. */
-data class FieldOpen(val entityId: Int, val fieldId: Int?)
+/** The field dialog: a new field of [entityId] when [fieldId] is null, and what stopped its last save. */
+data class FieldOpen(val entityId: Int, val fieldId: Int?, val error: FieldProblem? = null)
 
 /** Go to entity [to]'s page, or More's list when null; with [from], only from that entity's page. */
 data class EntityNavigation(val to: Int?, val from: Int? = null)
@@ -561,12 +562,19 @@ class MoreController(
         if (needsServer("Setting up lists")) return
         val open = _entities.value.field ?: return
         val entity = _entities.value.entity(open.entityId) ?: return
-        draft.problem()?.let {
-            message(it)
+        // A problem keeps the dialog open, with everything typed, and shows there
+        draft.check(entity.fields.filter { it.id != open.fieldId }, entity.label)?.let { problem ->
+            _entities.update { it.copy(field = open.copy(error = problem)) }
             return
         }
-        changeFields("Couldn't save the field") { source.saveField(entity, open.fieldId, draft, _features.value) }
+        _entities.update { it.copy(field = open.copy(error = null)) }
+        changeFields("Couldn't save the field", onFailure = { text ->
+            _entities.update { s -> s.copy(field = s.field?.copy(error = FieldProblem(text))) }
+        }) { source.saveField(entity, open.fieldId, draft, _features.value) }
     }
+
+    /** Clears what stopped the field's last save, once it's being changed. */
+    fun clearFieldError() = _entities.update { s -> s.field?.takeIf { it.error != null }?.let { s.copy(field = it.copy(error = null)) } ?: s }
 
     /**
      * Reads the lookup databases for the field dialog (Basil Server only), each time it opens:
@@ -602,13 +610,14 @@ class MoreController(
         changeFields("Couldn't move the field", keepDialog = true) { source.sortFields(numbers) }
     }
 
-    private fun changeFields(failure: String, keepDialog: Boolean = false, change: suspend () -> Result<Unit>) {
+    /** Runs [change]; [onFailure], when given, shows its failure (in the field dialog) instead of a message. */
+    private fun changeFields(failure: String, keepDialog: Boolean = false, onFailure: ((String) -> Unit)? = null, change: suspend () -> Result<Unit>) {
         if (_entities.value.isSettingUp) return
         _entities.update { it.copy(isSettingUp = true) }
         scope.launch {
             change()
                 .onSuccess { if (!keepDialog) _entities.update { it.copy(field = null) } }
-                .onFailure { e -> message("$failure: ${e.message}") }
+                .onFailure { e -> if (onFailure != null) onFailure("$failure: ${e.message}") else message("$failure: ${e.message}") }
             loadEntities()
             _entities.update { it.copy(isSettingUp = false) }
         }

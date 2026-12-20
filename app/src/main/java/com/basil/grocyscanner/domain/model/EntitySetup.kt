@@ -6,6 +6,9 @@ import java.util.Locale
 /** A field's kind, as Grocy names it and as Basil Web words it. */
 data class FieldKind(val type: String, val label: String)
 
+/** What stops a field being saved, to show in its dialog: on the name box when [onName]. */
+data class FieldProblem(val text: String, val onName: Boolean = false)
+
 /** A field as typed in its dialog, before it's saved. */
 data class FieldDraft(
     val caption: String,
@@ -25,9 +28,17 @@ data class FieldDraft(
     val choices: List<String> get() = UserField.optionsOf(options)
 
     /** What stops it being saved, as the message to show; null when it can be. */
-    fun problem(): String? = when {
-        caption.isBlank() -> "Give it a name."
-        isList && choices.isEmpty() -> "Add at least one choice."
+    fun problem(): String? = check()?.text
+
+    /**
+     * What stops it being saved, among the entity's [others] fields (not this one) in [listName]:
+     * no name, a name another field has, or a list without choices. Null when it can be.
+     */
+    fun check(others: List<UserField> = emptyList(), listName: String = "This list"): FieldProblem? = when {
+        caption.isBlank() -> FieldProblem("Give it a name.", onName = true)
+        others.any { it.label.equals(caption.trim(), ignoreCase = true) } ->
+            FieldProblem("$listName already has a field called ${caption.trim()}.", onName = true)
+        isList && choices.isEmpty() -> FieldProblem("Add at least one choice.")
         else -> null
     }
 
@@ -35,8 +46,12 @@ data class FieldDraft(
     fun config(): String? = if (isList) choices.joinToString("\n") else null
 
     companion object {
-        fun of(field: UserField?): FieldDraft = field?.let {
-            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required, it.scanBarcode, it.lookup)
+        /**
+         * [field] as its dialog starts. A lookup goes with scanning, so where the server has scanning
+         * ([canScan]) a field saved with a lookup but no scan opens with scan on, its lookup kept.
+         */
+        fun of(field: UserField?, canScan: Boolean = false): FieldDraft = field?.let {
+            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required, it.scanBarcode || (canScan && it.lookup != null), it.lookup)
         } ?: FieldDraft("")
     }
 }
