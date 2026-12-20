@@ -130,6 +130,10 @@ import com.basil.grocyscanner.domain.model.MealPlanDay
 import com.basil.grocyscanner.domain.model.MealPlanEntry
 import com.basil.grocyscanner.domain.model.MealPlanSection
 import com.basil.grocyscanner.domain.model.MealPlanKind
+import com.basil.grocyscanner.domain.model.MealPlanAddition
+import com.basil.grocyscanner.domain.model.ProductStock
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FloatingActionButton
 import com.basil.grocyscanner.ui.MealPlanUiState
 import com.basil.grocyscanner.ui.MealIdeasUiState
 import com.basil.grocyscanner.domain.model.MealRequest
@@ -166,6 +170,14 @@ fun PlanScreen(
     // What's in stock, for the leftovers the open meal offers
     stock: List<com.basil.grocyscanner.domain.model.InventoryItem> = emptyList(),
     onPlanLeftover: (com.basil.grocyscanner.domain.model.InventoryItem, MealSlot) -> Unit = { _, _ -> },
+    // Adding a recipe, product or note: the + button and each empty meal's chip
+    canAdd: Boolean = true,
+    recipes: List<com.basil.grocyscanner.domain.model.Recipe> = emptyList(),
+    recipesLoading: Boolean = false,
+    onLoadRecipes: () -> Unit = {},
+    // Stock amounts are known: product meals and choices say whether they're in stock
+    showStock: Boolean = true,
+    onAddToPlan: (MealPlanAddition, LocalDate, MealPlanSection?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val today = LocalDate.now()
@@ -191,6 +203,10 @@ fun PlanScreen(
     // Leftovers sent to Grocy: their buttons stay off until the plan reloads without them
     var plannedLeftovers by remember { mutableStateOf(setOf<String>()) }
     var deleting by remember { mutableStateOf<MealPlanEntry?>(null) }
+    // The Add sheet, open on an empty meal (its slot) or from the + button (no slot)
+    var adding by remember { mutableStateOf<AddTarget?>(null) }
+    // Picked from the + button: the meal it goes in comes next
+    var placing by remember { mutableStateOf<MealPlanAddition?>(null) }
 
     // ---- A meal held down and dragged to another upcoming meal ----
     var drag by remember { mutableStateOf<MealDrag?>(null) }
@@ -270,7 +286,8 @@ fun PlanScreen(
     val scope = rememberCoroutineScope()
     val swipe = remember { Animatable(0f) }
     var widthPx by remember { mutableFloatStateOf(1f) }
-    val canSwipe = !mealIdeas.isOpen && moving == null && deleting == null && placingLeftover == null && drag == null
+    val canSwipe = !mealIdeas.isOpen && moving == null && deleting == null && placingLeftover == null && drag == null &&
+        adding == null && placing == null
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -410,6 +427,7 @@ fun PlanScreen(
                                 EntryCard(
                                     entry = entry,
                                     past = past,
+                                    stock = if (showStock) entry.productStock(stock) else null,
                                     onToggleDone = { onSetMealDone(entry, !entry.done) },
                                     onMove = { moving = entry },
                                     onDelete = { deleting = entry },
@@ -431,6 +449,19 @@ fun PlanScreen(
                             }
                         }
                         waiting.forEach { slotItems(it) }
+                        // The day's empty meals still to come, each a chip that adds to it
+                        val open = when {
+                            !canAdd || drag != null || day.date.isBefore(today) -> emptyList()
+                            week.sections.isEmpty() -> listOf(null)
+                            else -> week.sections.filter { section ->
+                                upcoming(day.date, section.timeInfo) && day.sections.none { it.id == section.id && it.entries.isNotEmpty() }
+                            }
+                        }
+                        if (open.isNotEmpty()) {
+                            item(key = "add_${day.date}") {
+                                AddSlotChips(open) { section -> adding = AddTarget(MealSlot(day.date, section)) }
+                            }
+                        }
                     }
                 }
                 state.error != null -> item(key = "error") { ErrorCard(message = state.error, onRetry = onRetry) }
@@ -447,7 +478,8 @@ fun PlanScreen(
             if (week != null && state.error != null) {
                 item(key = "reload_error") { ErrorCard(message = state.error, onRetry = onRetry) }
             }
-            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
+            // Room for the + button over the last meal
+            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(if (canAdd) 88.dp else 24.dp)) }
         }
 
         // The meal being dragged, under the finger
@@ -463,6 +495,18 @@ fun PlanScreen(
                     .offset { IntOffset(0, (dragY - d.grabY).roundToInt()) }
                     .zIndex(2f),
             )
+        }
+
+        if (canAdd && drag == null && state.week != null) {
+            FloatingActionButton(
+                onClick = { adding = AddTarget(null) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
+                    .testTag("plan_add_fab"),
+            ) { Icon(Icons.Default.Add, contentDescription = "Add to the meal plan") }
         }
 
         if (mealIdeas.isOpen) {
@@ -497,6 +541,42 @@ fun PlanScreen(
                 onPlanLeftover(item, MealSlot(day, sections.firstOrNull { it.id == sectionId }))
             },
             onDismiss = { placingLeftover = null },
+        )
+    }
+
+    adding?.let { target ->
+        val sections = state.week?.sections.orEmpty()
+        LaunchedEffect(Unit) { if (recipes.isEmpty()) onLoadRecipes() }
+        AddMealSheet(
+            where = target.slot?.let { periodLabel(MealPeriod(it.date, it.section?.id), sections, today) },
+            recipes = recipes,
+            recipesLoading = recipesLoading,
+            stock = stock,
+            showStock = showStock,
+            onAdd = { addition ->
+                adding = null
+                val slot = target.slot
+                if (slot != null) onAddToPlan(addition, slot.date, slot.section) else placing = addition
+            },
+            onDismiss = { adding = null },
+        )
+    }
+    placing?.let { addition ->
+        val sections = state.week?.sections.orEmpty()
+        // The next meal with nothing planned, to start from
+        val next = state.week?.nextOpenMeal(today, LocalTime.now())
+        MealSlotSheet(
+            title = "Plan ${addition.title}",
+            startDay = next?.date ?: today,
+            startSectionId = next?.section?.id,
+            sections = sections,
+            today = today,
+            actionLabel = "Plan it",
+            onPick = { day, sectionId ->
+                placing = null
+                onAddToPlan(addition, day, sections.firstOrNull { it.id == sectionId })
+            },
+            onDismiss = { placing = null },
         )
     }
 
@@ -778,6 +858,34 @@ private fun SectionLabel(name: String, timeInfo: String?, highlighted: Boolean =
     )
 }
 
+/** Where the Add sheet adds: an empty meal, or (null) one picked after. */
+private class AddTarget(val slot: MealSlot?)
+
+/** A day's empty meals still to come, each a dashed chip that opens the Add sheet on it. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AddSlotChips(open: List<MealPlanSection?>, onAdd: (MealPlanSection?) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(horizontal = 2.dp),
+    ) {
+        open.forEach { section ->
+            OutlinedButton(
+                onClick = { onAdd(section) },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                contentPadding = PaddingValues(start = 8.dp, end = 12.dp),
+                modifier = Modifier.height(34.dp).testTag("plan_add_slot_${section?.id ?: "day"}"),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.size(4.dp))
+                Text(section?.name ?: "Add", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 /** One meal of one day: where a dragged meal can go. A null section is the day's unsorted meals. */
 private data class MealPeriod(val date: LocalDate, val sectionId: Int?)
 
@@ -901,6 +1009,8 @@ private fun EntryCard(
     entry: MealPlanEntry,
     // A meal that's gone by is shown faded
     past: Boolean = false,
+    // A product's: whether stock still covers it
+    stock: ProductStock? = null,
     onToggleDone: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
@@ -986,6 +1096,9 @@ private fun EntryCard(
                     else when {
                         entry.missingCount == 0 -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
                         (entry.missingCount ?: 0) > 0 -> add(Chip("MISSING ${entry.missingCount}", MissingContainer, MissingContent))
+                        stock == ProductStock.Enough -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
+                        stock is ProductStock.Some -> add(Chip("ONLY ${stock.have} ${stock.unit}".trim().uppercase(), MissingContainer, MissingContent))
+                        stock == ProductStock.Out -> add(Chip("OUT OF STOCK", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer))
                     }
                 }
                 if (entry.detail != null || chips.isNotEmpty()) {

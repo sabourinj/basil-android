@@ -626,6 +626,12 @@ fun BasilShell(
                                 onSetMealDone = { meal, done -> edit(planEdit, "the meal plan") { viewModel.setMealDone(meal, done) } },
                                 onDeleteMeal = { edit(planEdit, "the meal plan") { viewModel.deleteMeal(it) } },
                                 onMoveMeal = { meal, day, section -> edit(planEdit, "the meal plan") { viewModel.moveMeal(meal, day, section) } },
+                                canAdd = planEdit,
+                                recipes = recipes.recipes,
+                                recipesLoading = recipes.isLoading,
+                                onLoadRecipes = { viewModel.more.loadRecipes() },
+                                showStock = features.can("stock", "view"),
+                                onAddToPlan = { addition, day, section -> edit(planEdit, "the meal plan") { viewModel.addToMealPlan(addition, day, section) } },
                             ) }
 
                             BasilTab.RESTOCK -> PullToRefresh(uiState.isRefreshingBackend, { viewModel.refreshBackend(what = "Shopping list") }) { RestockScreen(
