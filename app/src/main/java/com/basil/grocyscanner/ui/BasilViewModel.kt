@@ -1245,6 +1245,11 @@ class BasilViewModel(
         viewModelScope.launch { repository.updateStockSort(sort) }
     }
 
+    /** A custom entity's view (List, Grid or Tiles), remembered on this device. */
+    fun setEntityView(entityId: Int, view: com.basil.grocyscanner.domain.model.EntityView) {
+        viewModelScope.launch { repository.updateEntityView(entityId, view) }
+    }
+
     // ---- Grocy's own lists, edited from Settings ----
 
     /**

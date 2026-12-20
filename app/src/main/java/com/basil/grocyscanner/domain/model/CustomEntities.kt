@@ -217,3 +217,61 @@ object EntityValues {
         return pa.size.compareTo(pb.size)
     }
 }
+
+/**
+ * How an entity's items are laid out, as in Basil Web: compact rows, cards, or picture-first
+ * tiles like covers on a shelf. Each entity remembers its own on this device.
+ */
+enum class EntityView(val label: String) {
+    LIST("List"),
+    GRID("Grid"),
+    TILES("Tiles"),
+    ;
+
+    companion object {
+        // Basil Web's default too
+        val DEFAULT = GRID
+
+        fun fromName(name: String?): EntityView? = entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) }
+
+        /** The views chosen, kept as "3=LIST,7=TILES"; anything that doesn't read is skipped. */
+        fun decode(saved: String?): Map<Int, EntityView> = saved.orEmpty()
+            .split(',')
+            .mapNotNull { pair ->
+                val (id, view) = pair.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+                val entityId = id.trim().toIntOrNull() ?: return@mapNotNull null
+                fromName(view)?.let { entityId to it }
+            }
+            .toMap()
+
+        fun encode(views: Map<Int, EntityView>): String =
+            views.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value.name}" }
+
+        /** [entityId]'s view: the one last chosen for it, else the default. */
+        fun of(views: Map<Int, EntityView>, entityId: Int): EntityView = views[entityId] ?: DEFAULT
+
+        /**
+         * How many columns [view] has across [widthDp] of room, as Basil Web lays them out: tiles
+         * at least 140dp wide (170dp from 700dp up), cards in two columns from 700dp up, rows in one.
+         */
+        fun columns(view: EntityView, widthDp: Int, gapDp: Int = 12): Int = when (view) {
+            LIST -> 1
+            GRID -> if (widthDp >= 700) 2 else 1
+            TILES -> {
+                val min = if (widthDp >= 700) 170 else 140
+                ((widthDp + gapDp) / (min + gapDp)).coerceAtLeast(1)
+            }
+        }
+
+        /** A tile's colour without a picture, from its title: the same hue Basil Web picks. */
+        fun hueOf(title: String): Int {
+            var h = 0
+            // As the web's for...of: one step per code point, adding its first UTF-16 unit
+            title.codePoints().forEach { cp ->
+                val unit = if (Character.isSupplementaryCodePoint(cp)) Character.highSurrogate(cp).code else cp
+                h = (h * 31 + unit) % 360
+            }
+            return h
+        }
+    }
+}

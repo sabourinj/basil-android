@@ -249,6 +249,10 @@ fun BasilShell(
     // Each entity has a search of its own
     LaunchedEffect(entityId) { viewModel.more.setEntityQuery("") }
     BackHandler(enabled = selectedTab == BasilTab.MORE && morePage != MorePage.HUB) { morePage = MorePage.HUB }
+    // The More tab tapped again from one of its pages goes back to its list, like Back
+    val reselectOrSelect: (BasilTab) -> Unit = { tab ->
+        if (tab == BasilTab.MORE && selectedTab == BasilTab.MORE) morePage = MorePage.HUB else onSelectTab(tab)
+    }
 
     // Basil on screen or not: meal ideas notify only while it isn't
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -596,7 +600,6 @@ fun BasilShell(
                                 MorePage.RECIPES -> PullToRefresh(recipes.isLoading, { viewModel.more.loadRecipes(announce = true) }) {
                                     RecipesScreen(
                                         state = recipes,
-                                        onBack = { morePage = MorePage.HUB },
                                         onRetry = { viewModel.more.loadRecipes() },
                                         onQueryChange = viewModel.more::setRecipeQuery,
                                         onFilterChange = viewModel.more::setRecipeFilter,
@@ -606,7 +609,6 @@ fun BasilShell(
                                 MorePage.CHORES -> PullToRefresh(chores.isLoading, { viewModel.more.loadChores(announce = true) }) {
                                     ChoresScreen(
                                         state = chores,
-                                        onBack = { morePage = MorePage.HUB },
                                         onRetry = { viewModel.more.loadChores() },
                                         onOnlyMine = viewModel.more::setOnlyMine,
                                         onDone = { if (choresEdit) viewModel.more.trackChore(it) else viewOnly("Chores") },
@@ -623,11 +625,12 @@ fun BasilShell(
                                             EntityScreen(
                                                 entity = entity,
                                                 state = entities,
-                                                onBack = { morePage = MorePage.HUB },
                                                 onRetry = { viewModel.more.loadItems(entity.id) },
                                                 onQueryChange = viewModel.more::setEntityQuery,
                                                 onOpen = { itemId -> viewModel.more.openItem(entity.id, itemId) },
                                                 canEdit = features.canEntity(entity.id, "edit"),
+                                                view = com.basil.grocyscanner.domain.model.EntityView.of(uiState.settings.entityViews, entity.id),
+                                                onViewChange = { viewModel.setEntityView(entity.id, it) },
                                             )
                                         }
                                     }

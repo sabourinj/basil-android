@@ -79,7 +79,6 @@ import java.util.Locale
 @Composable
 fun ChoresScreen(
     state: ChoresUiState,
-    onBack: () -> Unit,
     onRetry: () -> Unit,
     onOnlyMine: (Boolean) -> Unit,
     onDone: (Int) -> Unit,
@@ -93,10 +92,10 @@ fun ChoresScreen(
     }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("chores_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        // No way back to More here, for the room: system Back and the More tab both go there
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { BackToMore(onBack) }
         if (state.hasAssignments && state.myUserId != null) {
             item {
                 ChoiceChips(
