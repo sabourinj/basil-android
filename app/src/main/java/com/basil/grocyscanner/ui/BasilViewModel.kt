@@ -26,6 +26,8 @@ import com.basil.grocyscanner.domain.model.ScanEvent
 import com.basil.grocyscanner.domain.model.ScanMode
 import com.basil.grocyscanner.domain.model.ScanOutcome
 import com.basil.grocyscanner.domain.model.ShoppingListItem
+import com.basil.grocyscanner.domain.model.LEFTOVERS_CATEGORY_ID
+import com.basil.grocyscanner.domain.model.LEFTOVERS_LABEL
 import com.basil.grocyscanner.domain.model.UNGROUPED_CATEGORY_ID
 import com.basil.grocyscanner.notifications.LowStockCheckWorker
 import kotlinx.coroutines.CancellationException
@@ -338,14 +340,13 @@ class BasilViewModel(
         }
         // The product group picked on Stock: the location cards count only what's in it
         val pickedCategoryId = filters.selectedCategoryId?.takeIf { id ->
-            id == UNGROUPED_CATEGORY_ID || core.categories.isEmpty() || core.categories.any { it.id == id }
+            id == UNGROUPED_CATEGORY_ID || id == LEFTOVERS_CATEGORY_ID || core.categories.isEmpty() || core.categories.any { it.id == id }
         }
         val inPickedCategory: (InventoryItem) -> Boolean = { item ->
             when {
                 pickedCategoryId == null -> true
                 !isGrocy -> item.category.name == pickedCategoryId
-                pickedCategoryId == UNGROUPED_CATEGORY_ID -> item.productGroupId == null
-                else -> item.productGroupId == pickedCategoryId
+                else -> item.stockGroupId == pickedCategoryId
             }
         }
         val searchScopeItems = visibleScopeItems.filter { matchesQuery(it) && inPickedCategory(it) }
@@ -384,23 +385,16 @@ class BasilViewModel(
         val locationScopedLowItems = allItems.filter { it.isLowStock && (activeLocationId == null || itemLocationKey(it) == activeLocationId) }
         fun productCount(items: List<InventoryItem>) = items.distinctBy { it.productKey }.size
         val enrichedCategories = if (isGrocy) {
-            val baseCategories = core.categories.map { cat ->
-                cat.copy(
-                    itemCount = productCount(locationScopedVisibleItems.filter { it.productGroupId == cat.id }),
-                    lowCount = productCount(locationScopedLowItems.filter { it.productGroupId == cat.id }),
-                )
-            }
-            val ungroupedCount = productCount(locationScopedVisibleItems.filter { it.productGroupId == null })
-            if (ungroupedCount > 0) {
-                baseCategories + InventoryCategoryOption(
-                    id = UNGROUPED_CATEGORY_ID,
-                    name = "Ungrouped",
-                    itemCount = ungroupedCount,
-                    lowCount = productCount(locationScopedLowItems.filter { it.productGroupId == null }),
-                )
-            } else {
-                baseCategories
-            }
+            // A leftover counts under Leftovers (first, since it needs eating soon), not its product group
+            fun counted(cat: InventoryCategoryOption) = cat.copy(
+                itemCount = productCount(locationScopedVisibleItems.filter { it.stockGroupId == cat.id }),
+                lowCount = productCount(locationScopedLowItems.filter { it.stockGroupId == cat.id }),
+            )
+            val leftovers = counted(InventoryCategoryOption(id = LEFTOVERS_CATEGORY_ID, name = LEFTOVERS_LABEL))
+            val ungrouped = counted(InventoryCategoryOption(id = UNGROUPED_CATEGORY_ID, name = "Ungrouped"))
+            listOfNotNull(leftovers.takeIf { it.itemCount > 0 }) +
+                core.categories.map(::counted) +
+                listOfNotNull(ungrouped.takeIf { it.itemCount > 0 })
         } else {
             core.categories
                 .map { cat ->
@@ -418,11 +412,7 @@ class BasilViewModel(
         val filtered = allItems.filter { item ->
             val matchesLocation = activeLocationId == null || itemLocationKey(item) == activeLocationId
             val matchesCategory = activeCategoryId == null || if (isGrocy) {
-                if (activeCategoryId == UNGROUPED_CATEGORY_ID) {
-                    item.productGroupId == null
-                } else {
-                    item.productGroupId == activeCategoryId
-                }
+                item.stockGroupId == activeCategoryId
             } else {
                 item.category.name == activeCategoryId
             }
@@ -2045,7 +2035,7 @@ class BasilViewModel(
         category: ItemCategory,
         itemName: String,
     ): InventoryCategoryOption? {
-        val realGroups = categories.filter { it.id != UNGROUPED_CATEGORY_ID }
+        val realGroups = categories.filter { it.id != UNGROUPED_CATEGORY_ID && it.id != LEFTOVERS_CATEGORY_ID }
         if (realGroups.isEmpty()) return null
         realGroups.firstOrNull { it.name.equals(category.displayName, ignoreCase = true) }?.let { return it }
         val tokens = category.displayName.lowercase()
