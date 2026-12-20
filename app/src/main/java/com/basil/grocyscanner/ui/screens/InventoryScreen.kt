@@ -86,6 +86,8 @@ import com.basil.grocyscanner.R
 import com.basil.grocyscanner.data.local.DatabaseBackendMode
 import com.basil.grocyscanner.domain.model.ExpirationHelper
 import com.basil.grocyscanner.domain.model.InventoryCategoryOption
+import com.basil.grocyscanner.domain.model.LEFTOVERS_CATEGORY_ID
+import com.basil.grocyscanner.domain.model.LEFTOVERS_LABEL
 import com.basil.grocyscanner.domain.model.InventoryItem
 import com.basil.grocyscanner.domain.model.StockGroup
 import com.basil.grocyscanner.domain.model.LifespanState
@@ -418,7 +420,7 @@ private fun GroupCards(
             lowCount = group.lowCount,
             selected = selected,
             accentColor = MaterialTheme.colorScheme.primary,
-            icon = GroupIcons.forName(group.name),
+            icon = if (group.id == LEFTOVERS_CATEGORY_ID) GroupIcons.LEFTOVERS else GroupIcons.forName(group.name),
             onClick = { onSelectCategory(if (selected) null else group.id) },
             modifier = modifier.testTag("filter_category_chip_${group.id}"),
         )
@@ -598,6 +600,7 @@ private fun InventoryItemCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val categoryLabel = when {
+                        item.leftover -> LEFTOVERS_LABEL
                         !item.productGroupName.isNullOrBlank() -> item.productGroupName
                         isGrocyMode -> "Ungrouped"
                         else -> item.category.displayName

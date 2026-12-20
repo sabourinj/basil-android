@@ -445,6 +445,7 @@ object GrocyMapper {
                     locationName = locationName,
                     doNotBuy = product?.isFlagged(ProductFlag.DO_NOT_BUY) ?: false,
                     productGroupName = product?.productGroupId?.let { groupsById[it]?.name }?.takeIf { it.isNotBlank() },
+                    leftover = product?.isFlagged(ProductFlag.LEFTOVER) ?: false,
                 )
             }
             .sortedWith(

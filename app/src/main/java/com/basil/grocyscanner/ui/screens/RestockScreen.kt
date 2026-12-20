@@ -7,6 +7,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.basil.grocyscanner.ui.PromptDialog
 import androidx.compose.material.icons.filled.EditNote
 import com.basil.grocyscanner.domain.model.ShoppingListNote
+import com.basil.grocyscanner.domain.model.shoppingGroups
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -362,12 +363,9 @@ fun RestockScreen(
                         }
                     }
                 } else if (shoppingExpanded) {
-                    // By product group, A to Z; notes and ungrouped products last, under Other
-                    val grouped = shoppingListItems
-                        .groupBy { it.productGroupName }
-                        .entries
-                        .sortedWith(compareBy({ it.key == null }, { it.key?.lowercase() }))
-                    val showGroupLabels = grouped.any { it.key != null }
+                    // Leftovers first, then by product group, A to Z; notes and ungrouped products last, under Other
+                    val grouped = shoppingGroups(shoppingListItems)
+                    val showGroupLabels = grouped.any { it.first != null }
                     grouped.forEach { (groupName, groupItems) ->
                         if (showGroupLabels) {
                             item(key = "shop_group_${groupName ?: "other"}") {
