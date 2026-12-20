@@ -749,6 +749,7 @@ fun BasilShell(
             onToggleExpiringAlerts = viewModel::setExpiringAlertsEnabled,
             onChangeExpiringSoonDays = viewModel::setExpiringSoonDays,
             onStockSortChange = viewModel::setStockSort,
+            onChoresByPersonChange = if (features.chores) viewModel.more::setByPerson else null,
             mealSections = mealPlan.week?.sections.orEmpty(),
             grocyLists = remember(viewModel) {
                 GrocyListActions(

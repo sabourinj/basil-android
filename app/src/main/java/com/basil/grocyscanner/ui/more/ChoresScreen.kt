@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,7 +66,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,8 +77,7 @@ import com.basil.grocyscanner.domain.model.ChoreDue
 import com.basil.grocyscanner.domain.model.ChoreGroup
 import com.basil.grocyscanner.domain.model.ChorePersonGroup
 import com.basil.grocyscanner.domain.model.ChoreSchedule
-import com.basil.grocyscanner.ui.components.ChoiceChip
-import com.basil.grocyscanner.ui.components.ChoiceChips
+import com.basil.grocyscanner.ui.components.FitText
 import com.basil.grocyscanner.ui.sheetBelowHeader
 import com.basil.grocyscanner.ui.theme.SheetPurple
 import com.basil.grocyscanner.ui.theme.SheetScrim
@@ -100,12 +104,15 @@ fun ChoresScreen(
 ) {
     val now = LocalDateTime.now()
     val byPerson = state.byPerson && state.hasAssignments
-    val onlyMine = state.onlyMine && state.hasAssignments && state.myUserId != null && !byPerson
+    val canMine = state.hasAssignments && state.myUserId != null
+    // My turn works in both views: in By person it leaves just your own group
+    val onlyMine = state.onlyMine && canMine
     val groups = remember(state.chores, state.soonDays, onlyMine, state.myUserId) {
         ChoreSchedule.grouped(state.chores, now, state.soonDays, if (onlyMine) state.myUserId else null)
     }
-    val people = remember(state.chores, state.people, state.soonDays, state.myUserId) {
+    val people = remember(state.chores, state.people, state.soonDays, state.myUserId, onlyMine) {
         ChoreSchedule.byPerson(state.chores, state.people, now, state.soonDays, state.myUserId)
+            .let { all -> if (onlyMine) all.filter { it.me } else all }
     }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("chores_list"),
@@ -113,31 +120,37 @@ fun ChoresScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // [By when | By person] and [Everyone's | My turn] on one row, like Basil Web; both only
+        // mean something once chores are assigned to people
         if (state.hasAssignments) {
             item {
-                ChoiceChips(
-                    options = listOf(
-                        ChoiceChip(false, "By when", Icons.Default.CalendarMonth),
-                        ChoiceChip(true, "By person", Icons.Default.Groups),
-                    ),
-                    selected = byPerson,
-                    onSelect = onByPerson,
-                    testTagPrefix = "chores_view",
-                )
-            }
-        }
-        if (state.hasAssignments && state.myUserId != null && !byPerson) {
-            item {
-                ChoiceChips(
-                    options = listOf(ChoiceChip(false, "Everyone's"), ChoiceChip(true, "My turn", Icons.Default.Person)),
-                    selected = onlyMine,
-                    onSelect = onOnlyMine,
-                    testTagPrefix = "chores_mine",
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    SegmentToggle(
+                        options = listOf(false to "By when", true to "By person"),
+                        selected = byPerson,
+                        onSelect = onByPerson,
+                        testTagPrefix = "chores_view",
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (canMine) {
+                        SegmentToggle(
+                            options = listOf(false to "Everyone's", true to "My turn"),
+                            selected = onlyMine,
+                            onSelect = onOnlyMine,
+                            testTagPrefix = "chores_mine",
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         }
         state.error?.let { error -> item { MoreErrorCard(error, onRetry) } }
         when {
+            byPerson && people.isEmpty() && state.loaded -> item {
+                MoreEmpty(Icons.Default.CheckCircle, "Nothing is your turn", "Everyone's chores are under Everyone's.")
+            }
             byPerson -> people.forEach { group ->
                 if (group.shared && people.size > 1) item(key = "shared_divider") { SharedDivider() }
                 item(key = "person_${group.person?.id ?: "anyone"}") {
@@ -184,6 +197,50 @@ fun ChoresScreen(
                     Icons.Default.Home,
                     "No chores yet",
                     "Add the jobs that come round again, like watering plants or changing the bed, in Basil Web, and Basil shows when each is due.",
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Pick one of two (or more), as Basil Web's segmented toggles: a sunken track with the chosen
+ * segment raised. Labels shrink to fit, so two of these fit side by side on a phone.
+ */
+@Composable
+private fun <T> SegmentToggle(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            .selectableGroup()
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        options.forEachIndexed { index, (value, label) ->
+            val on = value == selected
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (on) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
+                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(value) })
+                    .testTag("${testTagPrefix}_$index")
+                    .padding(horizontal = 8.dp),
+            ) {
+                FitText(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

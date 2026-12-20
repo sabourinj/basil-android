@@ -54,6 +54,9 @@ data class GrocySystemInfoDto(
     /** The menu item each user opens on, kept by the server (Basil Server's /basil/me/start). */
     val startScreen: Boolean get() = server?.features.orEmpty().contains("start_screen")
 
+    /** Each user's sort, Chores view and list views, kept by the server (Basil Server's /basil/me/views). */
+    val viewPrefs: Boolean get() = server?.features.orEmpty().contains("view_prefs")
+
     /** A phone names its own API key after pairing (Basil Server's PUT /basil/me/key). */
     val keyNames: Boolean get() = server?.features.orEmpty().contains("key_names")
 
@@ -691,6 +694,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** Saves it; null clears it, so the screen is sent even when it's null. */
     suspend fun setMyStart(screen: String?): GrocyReply =
         send(HttpMethod.Put, "basil/me/start", json(JsonObject(mapOf("screen" to (screen?.let { JsonPrimitive(it) } ?: JsonNull)))))
+
+    /** How this user likes their lists shown (Basil Server, view_prefs). */
+    suspend fun getMyViews(): com.basil.grocyscanner.data.BasilViewsDto = get("basil/me/views")
+
+    /** Changes the keys in [patch] (null resets one) and returns the whole object. */
+    suspend fun setMyViews(patch: JsonObject): com.basil.grocyscanner.data.BasilViewsDto =
+        send(HttpMethod.Put, "basil/me/views", json(patch)).orThrow().decode()
 
     /** This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil Server). */
     suspend fun getMyModules(): Map<String, String> = get("basil/me/modules")

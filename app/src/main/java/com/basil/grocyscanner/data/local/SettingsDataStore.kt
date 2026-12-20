@@ -8,11 +8,16 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.basil.grocyscanner.data.BasilViewsDto
+import com.basil.grocyscanner.data.LocalViews
+import com.basil.grocyscanner.data.ViewPrefs
 import com.basil.grocyscanner.domain.model.EntityView
 import com.basil.grocyscanner.domain.model.StockSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 private val Context.basilSettingsStore: DataStore<Preferences> by preferencesDataStore(name = "basil_settings")
 
@@ -45,7 +50,9 @@ data class BasilSettings(
     val stockSort: StockSort = StockSort.DEFAULT,
     // Chores grouped by person rather than by when they're due
     val choresByPerson: Boolean = false,
-    // Each custom entity's view (List, Grid or Tiles) by entity id, as last chosen on this device
+    // Chores shows only the ones whose turn is yours
+    val choresMine: Boolean = false,
+    // Each custom entity's view (List, Grid or Tiles) by entity id
     val entityViews: Map<Int, EntityView> = emptyMap(),
     val backendMode: DatabaseBackendMode = DatabaseBackendMode.GROCY,
     val grocyServerUrl: String = "",
@@ -67,7 +74,10 @@ class SettingsDataStore(private val context: Context) {
         val STOCK_SORT = stringPreferencesKey("stock_sort")
         // "person" or "due", like Basil Web's choresView
         val CHORES_VIEW = stringPreferencesKey("chores_view")
+        val CHORES_MINE = booleanPreferencesKey("chores_mine")
         val ENTITY_VIEWS = stringPreferencesKey("entity_views")
+        // View changes Basil Server hasn't taken yet, as a PUT /basil/me/views body (ViewPrefs)
+        val VIEWS_PENDING = stringPreferencesKey("views_pending")
         val BACKEND_MODE = stringPreferencesKey("database_backend_mode")
         val GROCY_SERVER_URL = stringPreferencesKey("grocy_server_url")
         val GROCY_API_KEY = stringPreferencesKey("grocy_api_key")
@@ -87,6 +97,7 @@ class SettingsDataStore(private val context: Context) {
             productBrand = prefs[Keys.PRODUCT_BRAND] ?: false,
             stockSort = StockSort.fromName(prefs[Keys.STOCK_SORT]),
             choresByPerson = prefs[Keys.CHORES_VIEW] == "person",
+            choresMine = prefs[Keys.CHORES_MINE] ?: false,
             entityViews = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
             backendMode = DatabaseBackendMode.GROCY,
             grocyServerUrl = serverUrl,
@@ -116,17 +127,69 @@ class SettingsDataStore(private val context: Context) {
         context.basilSettingsStore.edit { it[Keys.PRODUCT_BRAND] = supported }
     }
 
+    // The views below follow the user on Basil Server (ViewPrefs): each is kept here, then sent there
+
     suspend fun setStockSort(sort: StockSort) {
         context.basilSettingsStore.edit { it[Keys.STOCK_SORT] = sort.name }
+        saveView(ViewPrefs.stockSortPatch(sort))
     }
 
     suspend fun setChoresByPerson(on: Boolean) {
         context.basilSettingsStore.edit { it[Keys.CHORES_VIEW] = if (on) "person" else "due" }
+        saveView(ViewPrefs.choresViewPatch(on))
+    }
+
+    suspend fun setChoresMine(on: Boolean) {
+        context.basilSettingsStore.edit { it[Keys.CHORES_MINE] = on }
+        saveView(ViewPrefs.choresMinePatch(on))
     }
 
     suspend fun setEntityView(entityId: Int, view: EntityView) {
         context.basilSettingsStore.edit {
             it[Keys.ENTITY_VIEWS] = EntityView.encode(EntityView.decode(it[Keys.ENTITY_VIEWS]) + (entityId to view))
+        }
+        saveView(ViewPrefs.entityViewPatch(entityId, view))
+    }
+
+    // Sends [patch], with any changes the server hasn't taken yet; what it doesn't take waits for the next sync
+    private suspend fun saveView(patch: JsonObject) {
+        val save = ViewPrefs.serverSave ?: return
+        var pending = patch
+        context.basilSettingsStore.edit {
+            pending = ViewPrefs.merge(pendingViews(it), patch)
+            it[Keys.VIEWS_PENDING] = pending.toString()
+        }
+        if (save(pending) != null) {
+            context.basilSettingsStore.edit { if (it[Keys.VIEWS_PENDING] == pending.toString()) it.remove(Keys.VIEWS_PENDING) }
+        }
+    }
+
+    private fun pendingViews(prefs: Preferences): JsonObject =
+        prefs[Keys.VIEWS_PENDING]?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: JsonObject(emptyMap())
+
+    private fun localViews(prefs: Preferences) = LocalViews(
+        stockSort = prefs[Keys.STOCK_SORT]?.let { saved -> StockSort.entries.firstOrNull { it.name == saved } },
+        choresByPerson = prefs[Keys.CHORES_VIEW]?.let { it == "person" },
+        choresMine = prefs[Keys.CHORES_MINE],
+        entities = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
+    )
+
+    /**
+     * Takes the user's views from Basil Server ([read]), after sending it what it should have
+     * first ([ViewPrefs.plan]) with [write]. This device keeps the result for offline use.
+     */
+    suspend fun syncViews(read: suspend () -> BasilViewsDto, write: suspend (JsonObject) -> BasilViewsDto) {
+        val server = read()
+        val prefs = context.basilSettingsStore.data.first()
+        val pending = pendingViews(prefs)
+        val body = ViewPrefs.plan(server, localViews(prefs), pending)
+        val views = ViewPrefs.fromServer(if (body != null) write(body) else server)
+        context.basilSettingsStore.edit {
+            if (body != null && it[Keys.VIEWS_PENDING] == prefs[Keys.VIEWS_PENDING]) it.remove(Keys.VIEWS_PENDING)
+            views.stockSort?.let { sort -> it[Keys.STOCK_SORT] = sort.name } ?: it.remove(Keys.STOCK_SORT)
+            views.choresByPerson?.let { on -> it[Keys.CHORES_VIEW] = if (on) "person" else "due" } ?: it.remove(Keys.CHORES_VIEW)
+            it[Keys.CHORES_MINE] = views.choresMine == true
+            it[Keys.ENTITY_VIEWS] = EntityView.encode(views.entities)
         }
     }
 
