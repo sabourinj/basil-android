@@ -3,7 +3,9 @@ package com.basil.grocyscanner
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import com.basil.grocyscanner.data.Connectivity
 import com.basil.grocyscanner.data.local.SettingsDataStore
+import com.basil.grocyscanner.work.ShoppingSyncWorker
 import com.basil.grocyscanner.data.remote.BarcodeLookupRepository
 import com.basil.grocyscanner.data.remote.GrocyUrlValidator
 import com.basil.grocyscanner.data.repository.InventoryRepository
@@ -40,13 +42,27 @@ class BasilApplication : Application(), ImageLoaderFactory {
             lowStockNotifier = lowStockNotifier,
             // Grocy's last replies, so the tabs open showing something
             cacheDir = java.io.File(cacheDir, "grocy"),
+            // Not under the cache folder, which Android may empty: these are the user's changes
+            pendingTicksFile = java.io.File(filesDir, "offline/shopping_ticks.json"),
+            onTicksWaiting = { ShoppingSyncWorker.enqueue(this) },
         )
     }
 
     override fun onCreate() {
         super.onCreate()
         lowStockNotifier.ensureChannel()
-        appScope.launch { settingsStore.settingsFlow.collect { latestSettings = it } }
+        Connectivity.start(this)
+        appScope.launch {
+            settingsStore.settingsFlow.collect {
+                latestSettings = it
+                // Only this server's answers say whether Basil is online
+                Connectivity.serverUrl = it.grocyServerUrl.trimEnd('/')
+            }
+        }
+        // Ticks left from last time go as soon as there's a network
+        appScope.launch {
+            if (inventoryRepository.hasPendingShoppingTicks()) ShoppingSyncWorker.enqueue(this@BasilApplication)
+        }
     }
 
     /** Points the tab screens at the Grocy server Basil was set up with. */
