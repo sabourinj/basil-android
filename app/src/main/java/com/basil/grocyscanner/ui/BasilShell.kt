@@ -566,6 +566,8 @@ fun BasilShell(
                                                 onQueryChange = viewModel.more::setEntityQuery,
                                                 onOpen = { itemId -> viewModel.more.openItem(entity.id, itemId) },
                                                 canEdit = features.canEntity(entity.id, "edit"),
+                                                view = com.basil.grocyscanner.domain.model.EntityView.of(uiState.settings.entityViews, entity.id),
+                                                onViewChange = { viewModel.setEntityView(entity.id, it) },
                                             )
                                         }
                                     }

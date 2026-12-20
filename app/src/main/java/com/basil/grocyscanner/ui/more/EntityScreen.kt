@@ -4,6 +4,27 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.basil.grocyscanner.domain.model.EntityView
+import com.basil.grocyscanner.ui.components.pictureAt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -99,7 +120,11 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
 
-/** One of Grocy's custom entities, like a library: its items, searched, each opened to change. */
+/**
+ * One of Grocy's custom entities, like a library: its items, searched, each opened to change.
+ * As in Basil Web they show three ways, chosen beside Add and kept per entity: a list of
+ * compact rows, a grid of cards, or tiles with the picture first.
+ */
 @Composable
 fun EntityScreen(
     entity: UserEntity,
@@ -111,18 +136,22 @@ fun EntityScreen(
     modifier: Modifier = Modifier,
     // False for a user with View on this entity (Basil Server): no Add
     canEdit: Boolean = true,
+    view: EntityView = EntityView.DEFAULT,
+    onViewChange: (EntityView) -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
     val items = state.items[entity.id]
     val shown = remember(entity, items, state.query) { items?.let { EntityValues.search(entity, it, state.query) } }
+    // The room the items have, inside the list's 16dp sides
+    val width = LocalConfiguration.current.screenWidthDp - 32
+    val columns = EntityView.columns(view, width)
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("entity_list"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { BackToMore(onBack) }
+        item { Box(Modifier.padding(bottom = 10.dp)) { BackToMore(onBack) } }
         entity.description?.let { description ->
-            item { Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp)) }
         }
         if (entity.fields.isNotEmpty()) {
             item {
@@ -154,17 +183,26 @@ fun EntityScreen(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                     ),
-                    modifier = Modifier.fillMaxWidth().testTag("entity_search"),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("entity_search"),
                 )
             }
-            if (canEdit) item {
-                Button(onClick = { onOpen(null) }, modifier = Modifier.testTag("entity_add")) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Add to ${entity.label}", modifier = Modifier.padding(start = 6.dp))
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (canEdit) {
+                        Button(onClick = { onOpen(null) }, modifier = Modifier.testTag("entity_add")) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Add", modifier = Modifier.padding(start = 6.dp))
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    ViewSwitcher(view, onViewChange)
                 }
             }
         }
-        state.error?.let { error -> item { MoreErrorCard(error, onRetry) } }
+        state.error?.let { error -> item { Box(Modifier.padding(bottom = 10.dp)) { MoreErrorCard(error, onRetry) } } }
         when {
             entity.fields.isEmpty() -> item {
                 MoreEmpty(
@@ -176,11 +214,205 @@ fun EntityScreen(
             shown == null -> item {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
-            shown.isNotEmpty() -> items(shown, key = { it.id }) { item ->
-                ItemCard(entity, item, state.serverUrl, onClick = { onOpen(item.id) })
+            shown.isNotEmpty() -> when (view) {
+                // One card, its rows divided by lines
+                EntityView.LIST -> itemsIndexed(shown, key = { _, item -> item.id }) { i, item ->
+                    ItemRow(entity, item, state.serverUrl, first = i == 0, last = i == shown.lastIndex, onClick = { onOpen(item.id) })
+                }
+                EntityView.GRID, EntityView.TILES -> {
+                    val rows = shown.chunked(columns)
+                    items(rows, key = { row -> "${view.name}_${row.first().id}" }) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = if (view == EntityView.TILES) 16.dp else 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            row.forEach { item ->
+                                Box(Modifier.weight(1f)) {
+                                    if (view == EntityView.TILES) {
+                                        ItemTile(entity, item, state.serverUrl, onClick = { onOpen(item.id) })
+                                    } else {
+                                        ItemCard(entity, item, state.serverUrl, onClick = { onOpen(item.id) })
+                                    }
+                                }
+                            }
+                            // The last row keeps its columns' widths
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
             }
             !items.isNullOrEmpty() -> item { MoreEmpty(Icons.Default.Search, "Nothing matches", "Try other words.") }
-            else -> item { MoreEmpty(Icons.AutoMirrored.Filled.Notes, "Nothing in ${entity.label} yet", "Add the first one with Add.") }
+            else -> item { MoreEmpty(Icons.AutoMirrored.Filled.Notes, "Nothing in ${entity.label} yet", if (canEdit) "Add the first one with Add." else "Nothing has been added yet.") }
+        }
+    }
+}
+
+/** List, Grid or Tiles: three icons side by side, the one in use lit. */
+@Composable
+private fun ViewSwitcher(view: EntityView, onChange: (EntityView) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .padding(3.dp)
+            .selectableGroup()
+            .testTag("entity_views"),
+    ) {
+        EntityView.entries.forEach { option ->
+            val on = option == view
+            Box(
+                modifier = Modifier
+                    .size(width = 44.dp, height = 36.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .selectable(selected = on, role = Role.RadioButton, onClick = { onChange(option) })
+                    .semantics { contentDescription = option.label }
+                    .testTag("entity_view_${option.name.lowercase()}"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    when (option) {
+                        EntityView.LIST -> Icons.AutoMirrored.Filled.ViewList
+                        EntityView.GRID -> Icons.Default.GridView
+                        EntityView.TILES -> Icons.Default.Image
+                    },
+                    contentDescription = null,
+                    tint = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+/** List: one compact row, the title on the left and up to three other values on the right. */
+@Composable
+private fun ItemRow(entity: UserEntity, item: EntityItem, serverUrl: String, first: Boolean, last: Boolean, onClick: () -> Unit) {
+    val title = remember(entity, item) { EntityValues.titleOf(entity, item) }
+    val meta = remember(entity, item, title) { EntityValues.metaOf(entity, item, title) }
+    val ticks = remember(entity, item) { EntityValues.ticksOf(entity, item) }
+    val picture = remember(entity, item, serverUrl) { EntityValues.pictureOf(entity, item)?.let { GrocyMapper.buildUserfilePictureUrl(serverUrl, it) } }
+    val shape = RoundedCornerShape(
+        topStart = if (first) 18.dp else 0.dp,
+        topEnd = if (first) 18.dp else 0.dp,
+        bottomStart = if (last) 18.dp else 0.dp,
+        bottomEnd = if (last) 18.dp else 0.dp,
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(top = if (first) 4.dp else 0.dp, bottom = if (last) 4.dp else 0.dp),
+    ) {
+        if (!first) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .testTag("entity_item_${item.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (picture != null) {
+                SubcomposeAsyncImage(
+                    model = picture,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+            }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (meta.isNotEmpty() || ticks.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.45f).dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                ) {
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            meta.joinToString(" • "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    ticks.forEach { Tag(it, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, Icons.Default.Check) }
+                }
+            }
+        }
+    }
+}
+
+/** Tiles: the picture first, like covers on a shelf, or the title's first letter on its own colour. */
+@Composable
+private fun ItemTile(entity: UserEntity, item: EntityItem, serverUrl: String, onClick: () -> Unit) {
+    val title = remember(entity, item) { EntityValues.titleOf(entity, item) }
+    val meta = remember(entity, item, title) { EntityValues.metaOf(entity, item, title, limit = 1) }
+    val picture = remember(entity, item, serverUrl) {
+        EntityValues.pictureOf(entity, item)?.let { GrocyMapper.buildUserfilePictureUrl(serverUrl, it) }?.let { pictureAt(it, 480) }
+    }
+    val hue = remember(title) { EntityView.hueOf(title) }
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag("entity_item_${item.id}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(shape)
+                .background(Color.hsl(hue.toFloat(), 0.35f, 0.45f, alpha = 0.35f))
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            val letter = @Composable {
+                Text(
+                    title.take(1).uppercase(),
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (picture != null) {
+                SubcomposeAsyncImage(
+                    model = picture,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    error = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { letter() } },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                letter()
+            }
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        meta.firstOrNull()?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

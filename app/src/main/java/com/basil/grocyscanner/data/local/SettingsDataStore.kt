@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.basil.grocyscanner.domain.model.EntityView
 import com.basil.grocyscanner.domain.model.StockSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -42,6 +43,8 @@ data class BasilSettings(
     val productBrand: Boolean = false,
     // The Stock list's order
     val stockSort: StockSort = StockSort.DEFAULT,
+    // Each custom entity's view (List, Grid or Tiles) by entity id, as last chosen on this device
+    val entityViews: Map<Int, EntityView> = emptyMap(),
     val backendMode: DatabaseBackendMode = DatabaseBackendMode.GROCY,
     val grocyServerUrl: String = "",
     val grocyApiKey: String = "",
@@ -60,6 +63,7 @@ class SettingsDataStore(private val context: Context) {
         val UNKNOWN_BARCODE_LOOKUP = stringPreferencesKey("unknown_barcode_lookup")
         val PRODUCT_BRAND = booleanPreferencesKey("product_brand")
         val STOCK_SORT = stringPreferencesKey("stock_sort")
+        val ENTITY_VIEWS = stringPreferencesKey("entity_views")
         val BACKEND_MODE = stringPreferencesKey("database_backend_mode")
         val GROCY_SERVER_URL = stringPreferencesKey("grocy_server_url")
         val GROCY_API_KEY = stringPreferencesKey("grocy_api_key")
@@ -78,6 +82,7 @@ class SettingsDataStore(private val context: Context) {
                 ?: if (prefs[Keys.AUTO_LOOKUP_UNKNOWN] == false) UnknownBarcodeLookup.OFF else UnknownBarcodeLookup.GROCY,
             productBrand = prefs[Keys.PRODUCT_BRAND] ?: false,
             stockSort = StockSort.fromName(prefs[Keys.STOCK_SORT]),
+            entityViews = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
             backendMode = DatabaseBackendMode.GROCY,
             grocyServerUrl = serverUrl,
             grocyApiKey = apiKey,
@@ -108,6 +113,12 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setStockSort(sort: StockSort) {
         context.basilSettingsStore.edit { it[Keys.STOCK_SORT] = sort.name }
+    }
+
+    suspend fun setEntityView(entityId: Int, view: EntityView) {
+        context.basilSettingsStore.edit {
+            it[Keys.ENTITY_VIEWS] = EntityView.encode(EntityView.decode(it[Keys.ENTITY_VIEWS]) + (entityId to view))
+        }
     }
 
     suspend fun setBackendMode(mode: DatabaseBackendMode) {

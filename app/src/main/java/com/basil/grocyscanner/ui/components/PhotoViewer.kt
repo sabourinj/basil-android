@@ -56,7 +56,10 @@ data class ViewedPhoto(val key: String, val model: Any?, val fullModel: Any?, va
 private val BEST_FIT_WIDTH = Regex("""([?&]best_fit_width=)\d+""")
 
 /** [url] with Grocy's best-fit width raised to a screen's, when it asks for one. */
-fun largerPicture(url: String): String = BEST_FIT_WIDTH.replace(url) { it.groupValues[1] + "1080" }
+fun largerPicture(url: String): String = pictureAt(url, 1080)
+
+/** [url] with Grocy's best-fit width set to [px], when it asks for one. */
+fun pictureAt(url: String, px: Int): String = BEST_FIT_WIDTH.replace(url) { it.groupValues[1] + px }
 
 @Stable
 class PhotoViewerState internal constructor(internal val scope: SharedTransitionScope) {
