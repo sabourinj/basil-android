@@ -3,7 +3,11 @@ package com.basil.grocyscanner
 import com.basil.grocyscanner.data.ConnectionState
 import com.basil.grocyscanner.data.Connectivity
 import com.basil.grocyscanner.data.remote.GrocyShoppingListItemDto
+import com.basil.grocyscanner.data.remote.GrocyMealPlanEntryDto
+import com.basil.grocyscanner.data.repository.MealPlanCacheBundle
 import com.basil.grocyscanner.data.repository.PendingTick
+import com.basil.grocyscanner.data.repository.mergeMealPlanWeeks
+import org.junit.Assert.assertNull
 import com.basil.grocyscanner.data.repository.ShoppingTickQueue
 import com.basil.grocyscanner.data.repository.ShoppingTicks
 import com.basil.grocyscanner.data.repository.TickDecision
@@ -221,5 +225,31 @@ class OfflineShoppingTest {
         assertTrue(isOfflineMessage(message))
         assertFalse(isErrorMessage(message))
         assertFalse(isOfflineMessage("Failed to sync"))
+    }
+
+    // ------------------------------------------------------------------ the plan offline
+
+    private fun week(start: String, vararg days: Pair<Int, String>) = MealPlanCacheBundle(
+        serverUrl = server, start = start,
+        entries = days.map { (id, day) -> GrocyMealPlanEntryDto(id = id, day = day) },
+        sections = emptyList(), recipes = emptyList(), fulfillment = emptyList(), products = emptyList(), units = emptyList(),
+    )
+
+    @Test
+    fun nextSevenDaysIsPiecedTogetherFromSavedWeeks() {
+        // Today is the 20th. Saved most recently: the week from the 14th (it covers the 13th to the
+        // 20th); before that, the week from the 19th (the 18th to the 25th)
+        val newest = week("2026-12-14", 3 to "2026-12-19", 4 to "2026-12-20")
+        val older = week("2026-12-19", 1 to "2026-12-20", 2 to "2026-12-25")
+        val merged = mergeMealPlanWeeks(listOf(newest, older), "2026-12-20")!!
+        assertEquals("2026-12-20", merged.start)
+        // The 19th and 20th come from the newest save alone, so a meal moved since isn't doubled
+        assertEquals(listOf(3, 4, 2), merged.entries.map { it.id })
+    }
+
+    @Test
+    fun noSavedWeekNearByIsNoPlan() {
+        assertNull(mergeMealPlanWeeks(listOf(week("2026-11-01", 1 to "2026-11-02")), "2026-12-20"))
+        assertNull(mergeMealPlanWeeks(emptyList(), "2026-12-20"))
     }
 }

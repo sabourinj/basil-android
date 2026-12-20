@@ -66,6 +66,7 @@ import com.basil.grocyscanner.data.ConnectionState
 import com.basil.grocyscanner.data.Connectivity
 import com.basil.grocyscanner.ui.components.offlineExplanation
 import com.basil.grocyscanner.ui.components.offlineMessage
+import com.basil.grocyscanner.ui.components.OFFLINE_MESSAGE_PREFIX
 import kotlinx.coroutines.async
 
 data class ScanFeedbackBanner(
@@ -1349,9 +1350,11 @@ class BasilViewModel(
     }
 
     init {
+        // Started on Main, not Main.immediate, so these run once the view model is built:
+        // they reach state declared further down
         // Back online (a network came back, or the server answered again): send the ticks
         // made meanwhile and read the server again, quietly
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
             var seen = Connectivity.reconnects.value
             Connectivity.reconnects.collect { count ->
                 if (count == seen) return@collect
@@ -1361,7 +1364,7 @@ class BasilViewModel(
         }
         // A network but no answer from the server: ask it again now and then, so Basil
         // notices it's back without waiting for the user to try something
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
             Connectivity.state.collectLatest { state ->
                 if (state != ConnectionState.SERVER_UNREACHABLE) return@collectLatest
                 var wait = PROBE_FIRST_MILLIS
@@ -1373,12 +1376,15 @@ class BasilViewModel(
             }
         }
         // Ticks left from a previous run go now, if the server's there
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
             if (Connectivity.isOnline && repository.hasPendingShoppingTicks()) syncAfterReconnect()
         }
     }
 
     private suspend fun syncAfterReconnect() {
+        // A plan that couldn't load, or was showing what was saved, reads the server again
+        val plan = _mealPlan.value
+        if (plan.error != null || plan.week != null) loadMealPlan()
         if (repository.hasPendingShoppingTicks()) {
             repository.syncPendingShoppingTicks().onSuccess { sent ->
                 if (sent > 0) {
@@ -1764,7 +1770,15 @@ class BasilViewModel(
                 }
                 .onFailure { e ->
                     stock?.await()
-                    _mealPlan.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the meal plan.") }
+                    _mealPlan.update {
+                        val error = when {
+                            // Offline with a saved week on screen: the header's Offline pill already says so
+                            !Connectivity.isOnline && it.week != null -> null
+                            !Connectivity.isOnline -> "${OFFLINE_MESSAGE_PREFIX}This week wasn't saved before the connection went"
+                            else -> e.message ?: "Couldn't load the meal plan."
+                        }
+                        it.copy(isLoading = false, error = error)
+                    }
                 }
         }
     }

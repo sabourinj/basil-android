@@ -1484,7 +1484,7 @@ class GrocyInventoryDataSource(
     suspend fun cachedMealPlanWeek(start: LocalDate): MealPlanWeek? {
         val settings = settingsStore.getCurrentSettings()
         return withContext(Dispatchers.IO) {
-            cache.readMealPlan(settings.grocyServerUrl, start.toString())
+            cache.readMealPlanCovering(settings.grocyServerUrl, start.toString())
                 ?.let { runCatching { toMealPlanWeek(it) }.getOrNull() }
         }
     }

@@ -1146,9 +1146,14 @@ private fun EntryPicture(entry: MealPlanEntry) {
 
 @Composable
 private fun ErrorCard(message: String, onRetry: () -> Unit) {
+    // Offline is something to wait out, not a failure: the quiet look
+    val offline = com.basil.grocyscanner.ui.components.isOfflineMessage(message)
+    val content = if (offline) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onErrorContainer
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        colors = CardDefaults.cardColors(
+            containerColor = if (offline) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.errorContainer,
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -1156,11 +1161,11 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(Icons.Default.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            Icon(Icons.Default.CloudOff, contentDescription = null, tint = content)
             Text(
                 message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                color = content,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onRetry) { Text("Retry") }
