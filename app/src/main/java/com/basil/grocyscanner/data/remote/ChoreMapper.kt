@@ -2,6 +2,7 @@ package com.basil.grocyscanner.data.remote
 
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreLogEntry
+import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.domain.model.ShoppingListNote
 import kotlinx.serialization.json.JsonObject
@@ -100,9 +101,21 @@ object ChoreMapper {
                 assigneeName = assignee?.shownName?.takeIf { it.isNotEmpty() },
                 listed = ChoreSchedule.listedText(description),
                 consumesProduct = def?.consumeProductOnExecution == 1 && def.productId != null,
+                rotation = rotationOf(def),
             )
         }
     }
+
+    /** Who takes turns at [def]: none when it isn't assigned to anyone. */
+    fun rotationOf(def: GrocyChoreDto?): List<Int> {
+        val type = def?.assignmentType?.trim().orEmpty()
+        if (type.isEmpty() || type == "no-assignment") return emptyList()
+        return def?.assignmentConfig.orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.distinct()
+    }
+
+    /** Grocy's users as Chores names them, in Grocy's order. */
+    fun toPeople(users: List<GrocyUserDto>): List<ChorePerson> =
+        users.mapNotNull { u -> u.shownName.takeIf { it.isNotEmpty() }?.let { ChorePerson(u.id, it) } }
 
     /** The latest times a chore was done or skipped, newest first. */
     fun toLog(rows: List<GrocyChoreLogDto>, users: List<GrocyUserDto>, limit: Int = 6): List<ChoreLogEntry> {

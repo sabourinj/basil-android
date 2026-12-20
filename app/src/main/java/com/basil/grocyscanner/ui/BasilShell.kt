@@ -547,6 +547,7 @@ fun BasilShell(
                                         onBack = { morePage = MorePage.HUB },
                                         onRetry = { viewModel.more.loadChores() },
                                         onOnlyMine = viewModel.more::setOnlyMine,
+                                        onByPerson = viewModel.more::setByPerson,
                                         onDone = { if (choresEdit) viewModel.more.trackChore(it) else viewOnly("Chores") },
                                         onOpen = viewModel.more::openChore,
                                     )

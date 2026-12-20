@@ -4,6 +4,7 @@ import com.basil.grocyscanner.data.remote.GrocyFeatures
 import com.basil.grocyscanner.data.repository.GrocyHouseholdSource
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreLogEntry
+import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntityValues
 import com.basil.grocyscanner.domain.model.UserEntity
@@ -49,8 +50,12 @@ data class ChoresUiState(
     val error: String? = null,
     val soonDays: Int = 5,
     val myUserId: Int? = null,
+    // Grocy's users, for By person
+    val people: List<ChorePerson> = emptyList(),
     // Just the chores whose turn is yours
     val onlyMine: Boolean = false,
+    // Grouped by person rather than by when they're due; remembered on the device
+    val byPerson: Boolean = false,
     // The chore open in its sheet, and its latest times done
     val openId: Int? = null,
     val log: List<ChoreLogEntry>? = null,
@@ -247,10 +252,14 @@ class MoreController(
         choresJob?.cancel()
         _chores.update { it.copy(isLoading = true, error = null) }
         choresJob = scope.launch {
+            if (!_chores.value.loaded) {
+                val byPerson = runCatching { source.choresByPerson() }.getOrDefault(false)
+                _chores.update { it.copy(byPerson = byPerson) }
+            }
             source.chores()
                 .onSuccess { snap ->
                     _chores.update {
-                        it.copy(chores = snap.chores, soonDays = snap.soonDays, myUserId = snap.myUserId, loaded = true, isLoading = false)
+                        it.copy(chores = snap.chores, soonDays = snap.soonDays, myUserId = snap.myUserId, people = snap.people, loaded = true, isLoading = false)
                     }
                     if (announce) message("Chores synced")
                 }
@@ -259,6 +268,11 @@ class MoreController(
     }
 
     fun setOnlyMine(on: Boolean) = _chores.update { it.copy(onlyMine = on) }
+
+    fun setByPerson(on: Boolean) {
+        _chores.update { it.copy(byPerson = on) }
+        scope.launch { runCatching { source.setChoresByPerson(on) } }
+    }
 
     fun openChore(id: Int) {
         _chores.update { it.copy(openId = id, log = null) }
@@ -408,7 +422,7 @@ class MoreController(
 
     private suspend fun reloadChores(id: Int) {
         source.chores().onSuccess { snap ->
-            _chores.update { it.copy(chores = snap.chores, soonDays = snap.soonDays, myUserId = snap.myUserId, loaded = true) }
+            _chores.update { it.copy(chores = snap.chores, soonDays = snap.soonDays, myUserId = snap.myUserId, people = snap.people, loaded = true) }
         }
         if (_chores.value.openId == id) loadLog(id)
     }

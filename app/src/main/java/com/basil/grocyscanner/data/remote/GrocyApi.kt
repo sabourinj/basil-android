@@ -525,6 +525,8 @@ data class GrocyChoreDto(
     @SerialName("track_date_only") val trackDateOnly: GrocyIntOrNull = null,
     val active: GrocyIntOrNull = null,
     @SerialName("assignment_type") val assignmentType: String? = null,
+    // The user ids who take turns, e.g. "1,2"
+    @SerialName("assignment_config") val assignmentConfig: String? = null,
     @SerialName("consume_product_on_execution") val consumeProductOnExecution: GrocyIntOrNull = null,
     @SerialName("product_id") val productId: GrocyIntOrNull = null,
     @SerialName("product_amount") val productAmount: GrocyDoubleOrNull = null,

@@ -29,7 +29,29 @@ data class Chore(
     val listed: String?,
     // A product comes out of stock each time it's done
     val consumesProduct: Boolean = false,
+    // Who takes turns at it (Grocy's assignment_config); empty when nobody is assigned
+    val rotation: List<Int> = emptyList(),
 )
+
+/** Someone chores can be assigned to. */
+data class ChorePerson(val id: Int, val name: String)
+
+/**
+ * One card of Chores' By person view: [person]'s chores, or with [person] null the shared ones
+ * nobody is assigned to. [rows] are those late, due today or due soon, soonest first.
+ */
+data class ChorePersonGroup(
+    val person: ChorePerson?,
+    val me: Boolean,
+    val rows: List<Pair<Chore, ChoreDue>>,
+    // Their chores not due soon enough to list
+    val notYet: Int,
+) {
+    val shared: Boolean get() = person == null
+    val late: Int get() = rows.count { it.second.group == ChoreGroup.OVERDUE }
+    // Late or due today
+    val dueNow: Int get() = rows.count { it.second.group == ChoreGroup.OVERDUE || it.second.group == ChoreGroup.TODAY }
+}
 
 /** Where a chore stands, as Chores groups them. */
 enum class ChoreGroup(val label: String) {
@@ -117,6 +139,59 @@ object ChoreSchedule {
             )
         return ChoreGroup.entries.mapNotNull { group ->
             shown.filter { it.second.group == group }.takeIf { it.isNotEmpty() }?.let { group to it }
+        }
+    }
+
+    /**
+     * Chores' By person view, like Basil Web's: everyone who takes turns at something, in
+     * [people]'s order (then anyone known only by a chore's assignee name), each with what's late,
+     * due today and due soon. The shared chores nobody is assigned to come last, as a group with
+     * no person.
+     */
+    fun byPerson(
+        chores: List<Chore>,
+        people: List<ChorePerson>,
+        now: LocalDateTime,
+        soonDays: Int,
+        myUserId: Int?,
+        locale: Locale = Locale.getDefault(),
+    ): List<ChorePersonGroup> {
+        val ids = chores.flatMap { listOfNotNull(it.assigneeId) + it.rotation }.toSet()
+        val shown = people.filter { it.id in ids }.toMutableList()
+        // Without Grocy's user list (it needs user admin), the names that come with each chore
+        for (c in chores) {
+            val id = c.assigneeId ?: continue
+            val name = c.assigneeName ?: continue
+            if (shown.none { it.id == id }) shown += ChorePerson(id, name)
+        }
+        fun group(person: ChorePerson?, theirs: List<Chore>): ChorePersonGroup {
+            val rows = theirs.map { it to dueOf(it, now, soonDays, locale) }
+                .filter { it.second.group == ChoreGroup.OVERDUE || it.second.group == ChoreGroup.TODAY || it.second.group == ChoreGroup.SOON }
+                .sortedWith(
+                    compareBy<Pair<Chore, ChoreDue>>(
+                        { it.second.group.ordinal },
+                        { it.first.nextDue ?: LocalDateTime.MAX },
+                        { it.first.name.lowercase() },
+                    ),
+                )
+            return ChorePersonGroup(person, person != null && person.id == myUserId, rows, theirs.size - rows.size)
+        }
+        val groups = shown.map { p -> group(p, chores.filter { it.assigneeId == p.id }) }
+        val anyone = chores.filter { it.assigneeId == null }
+        return if (anyone.isEmpty()) groups else groups + group(null, anyone)
+    }
+
+    /** A chore's due date in a word or two, for By person's rows: "Late", "Today", "9:00 AM", "Tomorrow", "Sat". */
+    fun shortDue(chore: Chore, due: ChoreDue, now: LocalDateTime, locale: Locale = Locale.getDefault()): String {
+        val at = chore.nextDue ?: return due.label
+        val days = ChronoUnit.DAYS.between(now.toLocalDate(), at.toLocalDate())
+        val dateOnly = chore.dateOnly || at.toLocalTime() == LocalTime.MIDNIGHT
+        return when {
+            due.group == ChoreGroup.OVERDUE -> "Late"
+            days == 0L -> if (dateOnly) "Today" else timeText(at, locale)
+            days == 1L -> "Tomorrow"
+            days < 7 -> at.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+            else -> at.format(DateTimeFormatter.ofPattern("MMM d", locale))
         }
     }
 

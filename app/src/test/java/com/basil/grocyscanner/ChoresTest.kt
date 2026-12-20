@@ -11,6 +11,7 @@ import com.basil.grocyscanner.data.remote.GrocyUserDto
 import com.basil.grocyscanner.data.repository.GrocyHouseholdSource
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreGroup
+import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -28,9 +29,17 @@ class ChoresTest {
     // A Wednesday afternoon
     private val now = LocalDateTime.of(2026, 12, 16, 15, 0)
 
-    private fun chore(id: Int, due: LocalDateTime?, dateOnly: Boolean = true, name: String = "Chore $id", assignee: Int? = null) = Chore(
+    private fun chore(
+        id: Int,
+        due: LocalDateTime?,
+        dateOnly: Boolean = true,
+        name: String = "Chore $id",
+        assignee: Int? = null,
+        assigneeName: String? = null,
+        rotation: List<Int> = emptyList(),
+    ) = Chore(
         id = id, name = name, description = "", schedule = "", lastTracked = null, nextDue = due,
-        dateOnly = dateOnly, assigneeId = assignee, assigneeName = null, listed = null,
+        dateOnly = dateOnly, assigneeId = assignee, assigneeName = assigneeName, listed = null, rotation = rotation,
     )
 
     private fun due(c: Chore) = ChoreSchedule.dueOf(c, now, soonDays = 5, locale = locale)
@@ -210,5 +219,99 @@ class ChoresTest {
         assertEquals(4, GrocyHouseholdSource.currentUserId(reply("""{"id":4,"username":"sam"}""")))
         assertEquals(5, GrocyHouseholdSource.currentUserId(reply("""[{"id":"5","username":"sam"}]""")))
         assertNull(GrocyHouseholdSource.currentUserId(reply("[]")))
+    }
+
+    private val sam = ChorePerson(1, "Sam")
+    private val alex = ChorePerson(2, "Alex")
+    private val kim = ChorePerson(3, "Kim")
+
+    @Test
+    fun `by person lists people in Grocy's order and the shared chores last`() {
+        val today = now.toLocalDate().atStartOfDay()
+        val chores = listOf(
+            chore(1, today, assignee = 2, rotation = listOf(1, 2)),
+            chore(2, today, name = "Water plants"),
+            chore(3, today, assignee = 1, rotation = listOf(1, 2)),
+        )
+        val groups = ChoreSchedule.byPerson(chores, listOf(sam, alex, kim), now, soonDays = 5, myUserId = 2, locale = locale)
+        assertEquals(listOf(sam, alex, null), groups.map { it.person })
+        assertTrue(groups.last().shared)
+        assertEquals(listOf(2), groups.last().rows.map { it.first.id })
+        // Kim takes turns at nothing, so isn't listed
+        assertFalse(groups.any { it.person == kim })
+        assertEquals(listOf(false, true, false), groups.map { it.me })
+    }
+
+    @Test
+    fun `by person shows whoever is in a rotation, even with nothing their turn`() {
+        val chores = listOf(chore(1, now.toLocalDate().atStartOfDay(), assignee = 1, rotation = listOf(1, 3)))
+        val groups = ChoreSchedule.byPerson(chores, listOf(sam, alex, kim), now, soonDays = 5, myUserId = null, locale = locale)
+        assertEquals(listOf(sam, kim), groups.map { it.person })
+        val idle = groups[1]
+        assertTrue(idle.rows.isEmpty())
+        assertEquals(0, idle.dueNow)
+        assertEquals(0, idle.notYet)
+    }
+
+    @Test
+    fun `without Grocy's user list, by person names people from their chores`() {
+        val chores = listOf(
+            chore(1, null, assignee = 4, assigneeName = "Robin"),
+            chore(2, null, assignee = 4, assigneeName = "Robin"),
+            chore(3, null, assignee = 5),
+        )
+        val groups = ChoreSchedule.byPerson(chores, emptyList(), now, soonDays = 5, myUserId = 4, locale = locale)
+        // Someone with no name to show is left out, as Web does
+        assertEquals(listOf(ChorePerson(4, "Robin")), groups.map { it.person })
+        assertTrue(groups.single().me)
+    }
+
+    @Test
+    fun `there is no shared group when every chore is someone's turn`() {
+        val chores = listOf(chore(1, null, assignee = 1, rotation = listOf(1)))
+        val groups = ChoreSchedule.byPerson(chores, listOf(sam), now, soonDays = 5, myUserId = null, locale = locale)
+        assertFalse(groups.any { it.shared })
+    }
+
+    @Test
+    fun `each person's rows are late, today and soon, soonest first, and the rest are counted`() {
+        val day = now.toLocalDate()
+        val chores = listOf(
+            chore(1, day.plusDays(2).atStartOfDay(), assignee = 1, name = "Bins"),
+            chore(2, day.minusDays(1).atStartOfDay(), assignee = 1, name = "Sheets"),
+            chore(3, day.atStartOfDay(), assignee = 1, name = "b fish"),
+            chore(4, day.atStartOfDay(), assignee = 1, name = "A dog"),
+            chore(5, day.plusDays(20).atStartOfDay(), assignee = 1, name = "Gutters"),
+            chore(6, null, assignee = 1, name = "Batteries"),
+        )
+        val sams = ChoreSchedule.byPerson(chores, listOf(sam), now, soonDays = 5, myUserId = null, locale = locale).single()
+        assertEquals(listOf(2, 4, 3, 1), sams.rows.map { it.first.id })
+        assertEquals(1, sams.late)
+        assertEquals(3, sams.dueNow)
+        // Gutters (later) and Batteries (no schedule)
+        assertEquals(2, sams.notYet)
+    }
+
+    @Test
+    fun `by person's rows say when in a word or two`() {
+        val day = now.toLocalDate()
+        fun short(c: Chore) = ChoreSchedule.shortDue(c, due(c), now, locale)
+        assertEquals("Late", short(chore(1, day.minusDays(2).atStartOfDay())))
+        assertEquals("Late", short(chore(1, now.withHour(9), dateOnly = false)))
+        assertEquals("Today", short(chore(1, day.atStartOfDay())))
+        assertEquals(ChoreSchedule.timeText(now.withHour(18), locale), short(chore(1, now.withHour(18), dateOnly = false)))
+        assertEquals("Tomorrow", short(chore(1, day.plusDays(1).atStartOfDay())))
+        assertEquals("Sat", short(chore(1, day.plusDays(3).atStartOfDay())))
+        assertEquals("Dec 30", short(chore(1, day.plusDays(14).atStartOfDay())))
+    }
+
+    @Test
+    fun `who takes turns comes from the chore's assignment`() {
+        assertEquals(listOf(1, 2), ChoreMapper.rotationOf(GrocyChoreDto(id = 1, assignmentType = "in-alphabetical-order", assignmentConfig = "1, 2,2")))
+        assertEquals(emptyList<Int>(), ChoreMapper.rotationOf(GrocyChoreDto(id = 1, assignmentType = "no-assignment", assignmentConfig = "1,2")))
+        assertEquals(emptyList<Int>(), ChoreMapper.rotationOf(GrocyChoreDto(id = 1)))
+        assertEquals(emptyList<Int>(), ChoreMapper.rotationOf(null))
+        val people = ChoreMapper.toPeople(listOf(GrocyUserDto(id = 1, username = "sam", firstName = "Sam"), GrocyUserDto(id = 2)))
+        assertEquals(listOf(ChorePerson(1, "Sam")), people)
     }
 }
