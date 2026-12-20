@@ -96,22 +96,40 @@ class LowStockCheckWorker(
         val notifier = LowStockNotifier(applicationContext)
         if (settings.notificationsEnabled) {
             val lowItems = items.filter { it.isLowStock }.distinctBy { it.productKey }
-            if (lowItems.isNotEmpty()) {
+            // Like the expiring alert: only when a product runs low or runs out since the last one
+            val keys = lowItems.map { ExpiringAlertMemory.lowStockKey(it.productKey, it.isOutOfStock) }.toSet()
+            val prefs = applicationContext.getSharedPreferences(ALERT_PREFS, Context.MODE_PRIVATE)
+            val previous = prefs.getStringSet(SENT_LOW_STOCK, emptySet()).orEmpty()
+            if (lowItems.isNotEmpty() && ExpiringAlertMemory.shouldAlert(previous, keys)) {
                 notifier.notifyLowStockSummary(lowItems)
             }
+            prefs.edit().putStringSet(SENT_LOW_STOCK, keys).apply()
         }
         if (settings.expiringAlertsEnabled) {
             val expiringItems = items.filter {
                 ExpirationHelper.isExpiringSoon(it, settings.expiringSoonDays)
             }
-            if (expiringItems.isNotEmpty()) {
+            // Alert only when something comes due or moves on a stage since the last alert
+            val keys = expiringItems.mapNotNull { item ->
+                ExpirationHelper.daysUntilExpiration(item.bestBeforeDate)?.let { days ->
+                    ExpiringAlertMemory.key(item.id, item.bestBeforeDate, days)
+                }
+            }.toSet()
+            val prefs = applicationContext.getSharedPreferences(ALERT_PREFS, Context.MODE_PRIVATE)
+            val previous = prefs.getStringSet(SENT_EXPIRING, emptySet()).orEmpty()
+            if (expiringItems.isNotEmpty() && ExpiringAlertMemory.shouldAlert(previous, keys)) {
                 notifier.notifyExpiringSoonSummary(expiringItems, settings.expiringSoonDays)
             }
+            // What's no longer due drops out, so it alerts again if it comes back
+            prefs.edit().putStringSet(SENT_EXPIRING, keys).apply()
         }
     }
 
     companion object {
         private const val UNIQUE_WORK_NAME = "basil_low_stock_periodic_check"
+        private const val ALERT_PREFS = "basil_alerts"
+        private const val SENT_EXPIRING = "sent_expiring"
+        private const val SENT_LOW_STOCK = "sent_low_stock"
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<LowStockCheckWorker>(

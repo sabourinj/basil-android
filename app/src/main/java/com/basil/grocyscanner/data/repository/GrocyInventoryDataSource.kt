@@ -173,7 +173,7 @@ class GrocyInventoryDataSource(
                 }
                 val cleanKey = rawApiKey.trim()
                 if (cleanKey.isEmpty()) {
-                    return@withContext Result.failure(IllegalArgumentException("Enter your Grocy API key."))
+                    return@withContext Result.failure(IllegalArgumentException("Enter your API key."))
                 }
 
                 val api = GrocyClientFactory.create(valid.normalizedBaseUrl, cleanKey)
@@ -258,7 +258,7 @@ class GrocyInventoryDataSource(
                                 product = existingProduct,
                             )
                         }
-                        ensureWriteSuccess(outcome, "Failed to purchase stock in Grocy")
+                        ensureWriteSuccess(outcome, "Failed to purchase stock")
                     } else if (existingItem.quantity > 0) {
                         val outcome = withContext(Dispatchers.IO) {
                             consumeStockWithLocationFallback(
@@ -268,7 +268,7 @@ class GrocyInventoryDataSource(
                                 locationId = targetLocId,
                             )
                         }
-                        ensureWriteSuccess(outcome, "Failed to consume stock in Grocy")
+                        ensureWriteSuccess(outcome, "Failed to consume stock")
                     }
 
                     val refreshed = syncMutex.withLock {
@@ -452,7 +452,7 @@ class GrocyInventoryDataSource(
                 lowStockThreshold = 0,
                 notes = "PLU $plu",
                 productGroupId = groupId?.toString(),
-            ).mapCatching { item -> requireNotNull(grocyProductIdFromItemId(item.id)) { "Grocy didn't say which product $name is" } }
+            ).mapCatching { item -> requireNotNull(grocyProductIdFromItemId(item.id)) { "The server didn't say which product $name is" } }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -580,7 +580,7 @@ class GrocyInventoryDataSource(
                                 product = null,
                             )
                         }
-                        ensureWriteSuccess(addOutcome, "Failed to set initial stock in Grocy")
+                        ensureWriteSuccess(addOutcome, "Failed to set initial stock")
                     }
                     eventDelta = clampedQty
                 } else if (existingByBarcodeId != null) {
@@ -595,7 +595,7 @@ class GrocyInventoryDataSource(
                                 product = existingProduct,
                             )
                         }
-                        ensureWriteSuccess(addOutcome, "Failed to purchase stock in Grocy")
+                        ensureWriteSuccess(addOutcome, "Failed to purchase stock")
                     }
                     eventDelta = clampedQty
                 } else {
@@ -629,7 +629,7 @@ class GrocyInventoryDataSource(
                             brand = cleanBrand,
                         )
                     }
-                    ensureWriteSuccess(updateOutcome, "Failed to update product in Grocy")
+                    ensureWriteSuccess(updateOutcome, "Failed to update the product")
 
                     if (clampedQty != currentQty) {
                         val qtyDelta = clampedQty - currentQty
@@ -645,7 +645,7 @@ class GrocyInventoryDataSource(
                                         product = existingProduct,
                                     )
                                 }
-                                ensureWriteSuccess(addOutcome, "Failed to purchase stock in Grocy")
+                                ensureWriteSuccess(addOutcome, "Failed to purchase stock")
                             } else {
                                 val consumeOutcome = withContext(Dispatchers.IO) {
                                     consumeStockWithLocationFallback(
@@ -655,7 +655,7 @@ class GrocyInventoryDataSource(
                                         locationId = stockAdjustLocationId,
                                     )
                                 }
-                                ensureWriteSuccess(consumeOutcome, "Failed to consume stock in Grocy")
+                                ensureWriteSuccess(consumeOutcome, "Failed to consume stock")
                             }
                         } else {
                             val invOutcome = withContext(Dispatchers.IO) {
@@ -668,7 +668,7 @@ class GrocyInventoryDataSource(
                                     product = existingProduct,
                                 )
                             }
-                            ensureWriteSuccess(invOutcome, "Failed to update stock count in Grocy")
+                            ensureWriteSuccess(invOutcome, "Failed to update the stock count")
                         }
                     }
                     eventDelta = clampedQty - currentQty
@@ -725,7 +725,7 @@ class GrocyInventoryDataSource(
     suspend fun adjustQuantity(item: InventoryItem, delta: Int): Result<InventoryItem> {
         return try {
             val productId = grocyProductIdFromItemId(item.id)
-                ?: throw IllegalArgumentException("Invalid Grocy product ID.")
+                ?: throw IllegalArgumentException("Invalid product ID.")
             if (delta == 0 || (item.quantity == 0 && delta < 0)) {
                 return Result.success(item)
             }
@@ -746,7 +746,7 @@ class GrocyInventoryDataSource(
                             product = product,
                         )
                     }
-                    ensureWriteSuccess(outcome, "Failed to purchase stock in Grocy")
+                    ensureWriteSuccess(outcome, "Failed to purchase stock")
                 } else {
                     val amountToConsume = (-delta).coerceAtMost(item.quantity).coerceAtLeast(1)
                     val outcome = withContext(Dispatchers.IO) {
@@ -757,7 +757,7 @@ class GrocyInventoryDataSource(
                             locationId = targetLocationId,
                         )
                     }
-                    ensureWriteSuccess(outcome, "Failed to consume stock in Grocy")
+                    ensureWriteSuccess(outcome, "Failed to consume stock")
                 }
 
                 val refreshed = fetchAndStoreSnapshotLocked(api, settings)
@@ -795,7 +795,7 @@ class GrocyInventoryDataSource(
     suspend fun deleteItem(itemId: String): Result<Unit> {
         return try {
             val productId = grocyProductIdFromItemId(itemId)
-                ?: throw IllegalArgumentException("Invalid Grocy product ID.")
+                ?: throw IllegalArgumentException("Invalid product ID.")
             val settings = settingsStore.getCurrentSettings()
             val api = createConfiguredClient(settings)
 
@@ -803,7 +803,7 @@ class GrocyInventoryDataSource(
                 val resp = withContext(Dispatchers.IO) {
                     api.deleteProduct(productId)
                 }
-                ensureSuccess(resp, "Failed to delete product in Grocy")
+                ensureSuccess(resp, "Failed to delete the product")
                 fetchAndStoreSnapshotLocked(api, settings)
             }
             Result.success(Unit)
@@ -827,7 +827,7 @@ class GrocyInventoryDataSource(
                         GrocyShoppingListUpdateRequest(done = nextDone),
                     )
                 }
-                ensureSuccess(resp, "Failed to update shopping list item in Grocy")
+                ensureSuccess(resp, "Failed to update the shopping list item")
                 fetchAndStoreSnapshotLocked(api, settings)
             }
             Result.success(Unit)
@@ -848,7 +848,7 @@ class GrocyInventoryDataSource(
                 val resp = withContext(Dispatchers.IO) {
                     api.updateShoppingListNotes(listId, GrocyShoppingListNotesRequest(description = html))
                 }
-                ensureSuccess(resp, "Failed to save the shopping list notes in Grocy")
+                ensureSuccess(resp, "Failed to save the shopping list notes")
                 fetchAndStoreSnapshotLocked(api, settings)
             }
             Result.success(Unit)
@@ -879,7 +879,7 @@ class GrocyInventoryDataSource(
                         ),
                     )
                 }
-                ensureSuccess(resp, "Failed to update shopping list item in Grocy")
+                ensureSuccess(resp, "Failed to update the shopping list item")
                 fetchAndStoreSnapshotLocked(api, settings)
             }
             Result.success(Unit)
@@ -971,7 +971,7 @@ class GrocyInventoryDataSource(
                 )
             }
         } else {
-            ensureWriteSuccess(outcome, "Failed to add item to Grocy shopping list")
+            ensureWriteSuccess(outcome, "Failed to add the item to the shopping list")
         }
     }
 
@@ -1015,7 +1015,7 @@ class GrocyInventoryDataSource(
                 val resp = withContext(Dispatchers.IO) {
                     api.deleteShoppingListItem(shoppingListItemId)
                 }
-                ensureSuccess(resp, "Failed to remove item from Grocy shopping list")
+                ensureSuccess(resp, "Failed to remove the item from the shopping list")
                 fetchAndStoreSnapshotLocked(api, settings)
             }
             Result.success(Unit)
@@ -1050,7 +1050,7 @@ class GrocyInventoryDataSource(
                     withContext(Dispatchers.IO) {
                         doneItems.forEach { doneItem ->
                             val delResp = api.deleteShoppingListItem(doneItem.id)
-                            ensureSuccess(delResp, "Failed to clear checked item in Grocy")
+                            ensureSuccess(delResp, "Failed to clear the checked item")
                         }
                     }
                 }
@@ -1128,7 +1128,7 @@ class GrocyInventoryDataSource(
                     if (!added.isSuccessful) {
                         // No leftover without its stock: take the empty product back out
                         runCatching { api.deleteProduct(productId).isSuccessful }
-                        ensureWriteSuccess(added, "Couldn't add the leftover to Grocy")
+                        ensureWriteSuccess(added, "Couldn't add the leftover")
                     }
                     // The flag goes on last, so a product is never flagged before it has stock
                     val made = runCatching { api.getProduct(productId) }.getOrNull()
@@ -1216,6 +1216,96 @@ class GrocyInventoryDataSource(
         )
     }
 
+    /** Every barcode on the server, the quantity units, and product names from the last sync. */
+    suspend fun productBarcodes(): Result<com.basil.grocyscanner.domain.model.ProductBarcodeData> {
+        return try {
+            val api = createConfiguredClient(settingsStore.getCurrentSettings())
+            val (barcodes, units) = withContext(Dispatchers.IO) {
+                kotlinx.coroutines.coroutineScope {
+                    val b = async { api.getProductBarcodes() }
+                    val u = async { api.getQuantityUnits() }
+                    b.await() to u.await()
+                }
+            }
+            Result.success(
+                com.basil.grocyscanner.domain.model.ProductBarcodeData(
+                    barcodes = barcodes.map { row ->
+                        com.basil.grocyscanner.domain.model.ProductBarcode(
+                            id = row.id,
+                            productId = row.productId,
+                            barcode = row.barcode,
+                            amount = row.amount,
+                            unitId = row.quId?.takeIf { it > 0 },
+                            note = row.note.orEmpty(),
+                            autoPrint = row.autoPrintLabel,
+                        )
+                    },
+                    units = units.map { com.basil.grocyscanner.domain.model.BarcodeUnit(it.id, it.name, it.namePlural) }
+                        .sortedBy { it.name.lowercase() },
+                    productNames = lastSnapshot?.productsById?.mapValues { it.value.name }.orEmpty(),
+                ),
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    /** Adds a barcode to [productId] ([id] null) or changes barcode [id]. */
+    suspend fun saveProductBarcode(
+        productId: Int,
+        id: Int?,
+        edit: com.basil.grocyscanner.domain.model.BarcodeEdit,
+    ): Result<Unit> {
+        return try {
+            val api = createConfiguredClient(settingsStore.getCurrentSettings())
+            withContext(Dispatchers.IO) {
+                val body = jsonFields(
+                    mapOf(
+                        "product_id" to productId,
+                        "barcode" to edit.barcode.trim(),
+                        "amount" to edit.amount?.takeIf { it > 0 },
+                        "qu_id" to edit.unitId,
+                        "note" to edit.note.trim(),
+                    ),
+                    keepNulls = true,
+                )
+                val savedId = if (id != null) {
+                    ensureSuccess(api.updateProductBarcode(id, body), "Couldn't save the barcode")
+                    id
+                } else {
+                    val reply = api.createProductBarcodeRaw(body)
+                    ensureSuccess(reply, "Couldn't add the barcode")
+                    reply.decode<GrocyCreatedObjectResponse>().createdObjectId
+                }
+                if (savedId != null) {
+                    val before = id?.let { api.getProductBarcode(it).autoPrintLabel } ?: false
+                    if (before != edit.autoPrint) {
+                        ensureSuccess(api.setBarcodeAutoPrint(savedId, edit.autoPrint), "Couldn't change Auto print label")
+                    }
+                }
+            }
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    suspend fun deleteProductBarcode(id: Int): Result<Unit> {
+        return try {
+            val api = createConfiguredClient(settingsStore.getCurrentSettings())
+            withContext(Dispatchers.IO) { ensureSuccess(api.deleteProductBarcode(id), "Couldn't delete the barcode") }
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
     /** Saves [rules] on [productId] in Grocy, then re-reads Grocy so Basil has them. */
     suspend fun saveProductDueRules(productId: Int, rules: ProductDueRules): Result<Unit> {
         return try {
@@ -1255,9 +1345,9 @@ class GrocyInventoryDataSource(
      */
     suspend fun writeGrocyObject(entity: GrocyEntity, id: Int?, fields: Map<String, Any?>?): Result<Unit> {
         val fallback = when {
-            fields == null -> "Couldn't delete it in Grocy"
-            id == null -> "Couldn't add it in Grocy"
-            else -> "Couldn't save it in Grocy"
+            fields == null -> "Couldn't delete it"
+            id == null -> "Couldn't add it"
+            else -> "Couldn't save it"
         }
         return try {
             val settings = settingsStore.getCurrentSettings()
@@ -1713,7 +1803,7 @@ class GrocyInventoryDataSource(
                     isSuccessful = false,
                     code = response.code,
                     contentType = contentType,
-                    errorMessage = "Server returned an HTML page instead of JSON. Check your Grocy URL or reverse proxy login.",
+                    errorMessage = "Server returned an HTML page instead of JSON. Check your server URL or reverse proxy login.",
                 )
             } else {
                 GrocyWriteOutcome(
@@ -1797,14 +1887,14 @@ class GrocyInventoryDataSource(
                     runCatching { GrocyJson.decodeFromString<GrocyCreatedObjectResponse>(raw) }.getOrNull()
                 }
                 return parsed?.createdObjectId
-                    ?: throw IllegalStateException("Grocy did not return a product ID.")
+                    ?: throw IllegalStateException("The server did not return a product ID.")
             }
             if (primaryFailure == null) primaryFailure = outcome
             lastOutcome = outcome
             if (outcome.code != 400) break
         }
-        ensureWriteSuccess(mergeFallbackFailure(primaryFailure, lastOutcome!!), "Failed to create product in Grocy")
-        throw IllegalStateException("Failed to create product in Grocy.")
+        ensureWriteSuccess(mergeFallbackFailure(primaryFailure, lastOutcome!!), "Failed to create the product")
+        throw IllegalStateException("Failed to create the product.")
     }
 
     private suspend fun updateProductWithFallback(
@@ -2191,7 +2281,7 @@ class GrocyInventoryDataSource(
             return fallbackLocationId
         }
         return snapshot.locations.firstOrNull()?.id
-            ?: throw IllegalStateException("Add a location in Grocy first, then try again.")
+            ?: throw IllegalStateException("Add a location in Settings first, then try again.")
     }
 
     private fun resolveGrocyProductGroupId(
@@ -2259,7 +2349,7 @@ class GrocyInventoryDataSource(
 
     private fun createConfiguredClient(settings: BasilSettings): GrocyApi {
         if (!settings.isGrocyConfigured) {
-            throw IllegalStateException("Grocy server URL and API key are not configured.")
+            throw IllegalStateException("The server URL and API key are not set up.")
         }
         return GrocyClientFactory.create(settings.grocyServerUrl, settings.grocyApiKey)
     }
@@ -2299,18 +2389,18 @@ class GrocyInventoryDataSource(
         return when (error) {
             is GrocyHttpException -> {
                 val serverError = GrocyClientFactory.extractErrorMessage(error.body)
-                formatHttpCodeMessage(error.code, "Grocy request failed", serverError)
+                formatHttpCodeMessage(error.code, "The server request failed", serverError)
             }
-            is IOException -> "Could not reach Grocy server (${error.localizedMessage ?: "network error"})."
-            else -> error.localizedMessage ?: "Grocy sync failed."
+            is IOException -> "Could not reach the server (${error.localizedMessage ?: "network error"})."
+            else -> error.localizedMessage ?: "Sync failed."
         }
     }
 
     private fun formatHttpCodeMessage(code: Int, fallback: String, serverError: String? = null): String {
         return when (code) {
-            401, 403 -> "Grocy rejected the API key (HTTP $code). Check your GROCY-API-KEY."
-            404 -> "Grocy API endpoint not found (HTTP 404). Verify the server base URL."
-            405 -> "Grocy rejected the HTTP method (HTTP 405). Check your server URL or reverse proxy redirect rules."
+            401, 403 -> "The server rejected the API key (HTTP $code). Check the API key."
+            404 -> "API endpoint not found (HTTP 404). Verify the server base URL."
+            405 -> "The server rejected the HTTP method (HTTP 405). Check your server URL or reverse proxy redirect rules."
             else -> if (!serverError.isNullOrBlank()) {
                 "$fallback (HTTP $code): $serverError"
             } else {

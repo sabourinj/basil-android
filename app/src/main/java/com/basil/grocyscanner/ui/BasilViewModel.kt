@@ -710,7 +710,7 @@ class BasilViewModel(
                 unit = cat.suggestedUnit,
                 lowStockThreshold = cat.suggestedThreshold,
                 categorizationReason = if (suggestedGroup != null) {
-                    "Matched Grocy group: ${suggestedGroup.name}"
+                    "Matched product group: ${suggestedGroup.name}"
                 } else {
                     cat.reason
                 },
@@ -758,9 +758,9 @@ class BasilViewModel(
                     productGroupId = group?.id ?: UNGROUPED_CATEGORY_ID,
                     productGroupName = group?.name,
                     categorizationReason = if (group != null) {
-                        "Grocy group: ${group.name}"
+                        "Product group: ${group.name}"
                     } else {
-                        "Grocy group: Ungrouped"
+                        "Product group: Ungrouped"
                     },
                 ),
                 manualCategoryOverride = true,
@@ -874,6 +874,14 @@ class BasilViewModel(
         val name = uiState.value.locations.firstOrNull { it.id == defaultId.toString() }?.name ?: item.locationName
         return item.copy(locationId = defaultId.toString(), locationName = name)
     }
+
+    // Edit product's Barcodes section reads and writes these itself
+    suspend fun productBarcodes() = repository.productBarcodes()
+
+    suspend fun saveProductBarcode(productId: Int, id: Int?, edit: com.basil.grocyscanner.domain.model.BarcodeEdit) =
+        repository.saveProductBarcode(productId, id, edit)
+
+    suspend fun deleteProductBarcode(id: Int) = repository.deleteProductBarcode(id)
 
     fun productDueRules(item: InventoryItem): ProductDueRules? =
         item.productKey.toIntOrNull()?.let(repository::productDueRules)
@@ -1047,7 +1055,7 @@ class BasilViewModel(
     fun saveShoppingListNotes(listId: Int, text: String) {
         viewModelScope.launch {
             repository.updateShoppingListNotes(listId, text)
-                .onSuccess { sheetState.update { it.copy(snackbarMessage = "Notes saved to Grocy") } }
+                .onSuccess { sheetState.update { it.copy(snackbarMessage = "Notes saved") } }
                 .onFailure { error ->
                     sheetState.update {
                         it.copy(snackbarMessage = "Couldn't save the notes: ${error.localizedMessage ?: "Error"}")
@@ -1068,7 +1076,7 @@ class BasilViewModel(
             repository.addProductToShoppingList(productId = productId, amount = needed)
                 .onSuccess {
                     sheetState.update {
-                        it.copy(snackbarMessage = "Added ${item.name} to Grocy shopping list")
+                        it.copy(snackbarMessage = "Added ${item.name} to the shopping list")
                     }
                 }
                 .onFailure { error ->
@@ -1083,7 +1091,7 @@ class BasilViewModel(
         viewModelScope.launch {
             repository.addProductToShoppingList(productId = productId, amount = amount, note = note)
                 .onSuccess {
-                    sheetState.update { it.copy(snackbarMessage = "Added to Grocy shopping list") }
+                    sheetState.update { it.copy(snackbarMessage = "Added to the shopping list") }
                 }
                 .onFailure { error ->
                     sheetState.update {
@@ -1103,14 +1111,14 @@ class BasilViewModel(
                 .firstOrNull { it.barcode?.trim() == plu }
                 ?.id?.substringBefore('@')?.toIntOrNull()
             val productId = known ?: repository.createProduceProduct(plu, name).getOrElse { error ->
-                sheetState.update { it.copy(snackbarMessage = "Couldn't add $name to Grocy: ${error.localizedMessage ?: "Error"}") }
+                sheetState.update { it.copy(snackbarMessage = "Couldn't add $name: ${error.localizedMessage ?: "Error"}") }
                 return@launch
             }.also { id ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pictureQueue.enqueueEmojiPicture(id, emoji) }
             }
             repository.addProductToShoppingList(productId = productId, amount = amount)
                 .onSuccess {
-                    sheetState.update { it.copy(snackbarMessage = "Added $name to Grocy shopping list") }
+                    sheetState.update { it.copy(snackbarMessage = "Added $name to the shopping list") }
                 }
                 .onFailure { error ->
                     sheetState.update {
@@ -1124,7 +1132,7 @@ class BasilViewModel(
         viewModelScope.launch {
             repository.addNoteToShoppingList(note = note, amount = amount)
                 .onSuccess {
-                    sheetState.update { it.copy(snackbarMessage = "Added \"$note\" to Grocy shopping list") }
+                    sheetState.update { it.copy(snackbarMessage = "Added \"$note\" to the shopping list") }
                 }
                 .onFailure { error ->
                     sheetState.update {
@@ -1245,6 +1253,11 @@ class BasilViewModel(
         viewModelScope.launch { repository.updateStockSort(sort) }
     }
 
+    /** A custom entity's view (List, Grid or Tiles), remembered on this device. */
+    fun setEntityView(entityId: Int, view: com.basil.grocyscanner.domain.model.EntityView) {
+        viewModelScope.launch { repository.updateEntityView(entityId, view) }
+    }
+
     // ---- Grocy's own lists, edited from Settings ----
 
     /**
@@ -1283,7 +1296,7 @@ class BasilViewModel(
             repository.writeGrocyObject(entity, id, fields)
                 .onSuccess { sheetState.update { it.copy(snackbarMessage = doneMessage) } }
                 .onFailure { error ->
-                    sheetState.update { it.copy(snackbarMessage = error.localizedMessage ?: "Grocy refused the change") }
+                    sheetState.update { it.copy(snackbarMessage = error.localizedMessage ?: "The server refused the change") }
                 }
             if (entity == GrocyEntity.MEAL_PLAN_SECTIONS) loadMealPlan()
         }
@@ -1601,7 +1614,7 @@ class BasilViewModel(
                 .onFailure { error ->
                     _audit.update { it.copy(isApplying = false) }
                     sheetState.update {
-                        it.copy(snackbarMessage = "Failed to update Grocy: ${error.localizedMessage ?: "Error"}")
+                        it.copy(snackbarMessage = "Failed to update: ${error.localizedMessage ?: "Error"}")
                     }
                 }
         }
@@ -1650,7 +1663,7 @@ class BasilViewModel(
                     _mealPlan.update { it.copy(isLoading = false) }
                     if (announce) {
                         val message = if (stockError == null) {
-                            "Meal plan synced with Grocy"
+                            "Meal plan synced"
                         } else {
                             "Meal plan synced, but stock didn't: ${stockError.localizedMessage ?: "Error"}"
                         }
@@ -1808,7 +1821,7 @@ class BasilViewModel(
                     sheetState.update {
                         it.copy(
                             isRefreshingBackend = false,
-                            snackbarMessage = if (silent) null else what?.let { "$it synced with Grocy" } ?: "Synced with Grocy",
+                            snackbarMessage = if (silent) null else what?.let { "$it synced" } ?: "Synced",
                         )
                     }
                 }
@@ -1816,7 +1829,7 @@ class BasilViewModel(
                     sheetState.update {
                         it.copy(
                             isRefreshingBackend = false,
-                            snackbarMessage = error.localizedMessage ?: "Failed to sync with Grocy",
+                            snackbarMessage = error.localizedMessage ?: "Failed to sync",
                         )
                     }
                 }
@@ -1838,7 +1851,7 @@ class BasilViewModel(
         result.onSuccess {
             filterState.update { it.copy(selectedLocationId = null, selectedCategoryId = null) }
             reloadTrigger.update { count -> count + 1 }
-            sheetState.update { it.copy(snackbarMessage = "Connected to Grocy server") }
+            sheetState.update { it.copy(snackbarMessage = "Connected to the server") }
         }
         return result
     }
@@ -1849,7 +1862,7 @@ class BasilViewModel(
             result.onSuccess {
                 filterState.update { it.copy(selectedLocationId = null, selectedCategoryId = null) }
                 reloadTrigger.update { count -> count + 1 }
-                sheetState.update { it.copy(snackbarMessage = "Switched database to Grocy server") }
+                sheetState.update { it.copy(snackbarMessage = "Switched to the server") }
             }.onFailure {
                 onNeedConfig()
             }
@@ -1861,7 +1874,7 @@ class BasilViewModel(
             repository.clearGrocyConfig()
             filterState.update { it.copy(selectedLocationId = null, selectedCategoryId = null) }
             reloadTrigger.update { it + 1 }
-            sheetState.update { it.copy(snackbarMessage = "Disconnected Grocy server") }
+            sheetState.update { it.copy(snackbarMessage = "Disconnected from the server") }
         }
     }
 

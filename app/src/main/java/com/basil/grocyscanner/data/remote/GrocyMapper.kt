@@ -292,14 +292,14 @@ object GrocyMapper {
                     else -> resolvedCategory.defaultUnit
                 }
                 val reason = when {
-                    group != null && group.name.isNotBlank() -> "Grocy group: ${group.name}"
-                    location != null && location.name.isNotBlank() -> "Grocy location: ${location.name}"
+                    group != null && group.name.isNotBlank() -> "Product group: ${group.name}"
+                    location != null && location.name.isNotBlank() -> "Location: ${location.name}"
                     else -> autoCat.reason
                 }
                 return InventoryItem(
                     id = itemId,
                     barcode = primaryBarcode,
-                    name = product.name.ifBlank { "Grocy Item #${product.id}" },
+                    name = product.name.ifBlank { "Item #${product.id}" },
                     category = resolvedCategory,
                     quantity = amount,
                     unit = unitName,

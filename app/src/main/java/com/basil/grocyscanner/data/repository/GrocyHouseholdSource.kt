@@ -19,6 +19,8 @@ import com.basil.grocyscanner.data.remote.GrocyUserObjectCreateRequest
 import com.basil.grocyscanner.data.remote.EntityMapper
 import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.EntityItem
+import com.basil.grocyscanner.domain.model.EntitySetup
+import com.basil.grocyscanner.domain.model.FieldDraft
 import com.basil.grocyscanner.domain.model.UserEntity
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.Semaphore
@@ -35,7 +37,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
@@ -70,8 +74,11 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
     suspend fun features(): Result<GrocyFeatures> = call { api ->
         val flags = GrocyFeatures.from(api.getSystemConfig())
         // Basil Server: this user's level for each module (grocy has none, and allows everything)
-        val modules = if (runCatchingIo { api.getSystemInfo() }?.moduleAccess == true) runCatchingIo { api.getMyModules() } else null
-        flags.withModules(modules)
+        val access = runCatchingIo { api.getSystemInfo() }?.moduleAccess == true
+        val modules = if (access) runCatchingIo { api.getMyModules() } else null
+        // Who may add a custom entity: an admin there (not known means not)
+        val admin = !access || runCatchingIo { api.getAdminMe() }?.isAdmin == true
+        flags.withModules(modules).copy(admin = admin)
     }
 
     suspend fun recipes(): Result<List<Recipe>> = call { api ->
@@ -208,6 +215,72 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
     }
 
     suspend fun deleteEntityItem(itemId: Int): Result<Unit> = call { api -> api.deleteUserObject(itemId).orThrow(); Unit }
+
+    // ------------------------------------------------------------------ the entities themselves
+
+    /** A new custom entity, under its short [name]; gives its id. */
+    suspend fun addEntity(name: String, caption: String, description: String?, inMenu: Boolean): Result<Int> = call { api ->
+        val body = entityBody(caption, description, inMenu, name)
+        requireNotNull(api.createUserEntity(body).createdObjectId) { "The server didn't say which entity it added" }
+    }
+
+    /** An entity's name, description and place in the side menu; its short name never changes. */
+    suspend fun updateEntity(id: Int, caption: String, description: String?, inMenu: Boolean): Result<Unit> = call { api ->
+        api.updateUserEntity(id, entityBody(caption, description, inMenu)).orThrow()
+        Unit
+    }
+
+    /** An entity with its items and fields, as Basil Web deletes it: the items first, then the fields. */
+    suspend fun deleteEntity(entity: UserEntity): Result<Unit> = call { api ->
+        for (item in EntityMapper.toItems(api.getUserObjects(entity.id))) api.deleteUserObject(item.id).orThrow()
+        for (field in entity.fields) runCatchingIo { api.deleteUserfield(field.id) }
+        api.deleteUserEntity(entity.id).orThrow()
+        Unit
+    }
+
+    /** A new field at the end of [entity]'s, or a change to field [fieldId]. */
+    suspend fun saveField(entity: UserEntity, fieldId: Int?, draft: FieldDraft): Result<Unit> = call { api ->
+        val common = mapOf(
+            "caption" to JsonPrimitive(draft.caption.trim()),
+            "type" to JsonPrimitive(draft.type),
+            "input_required" to JsonPrimitive(if (draft.required) 1 else 0),
+            "config" to (draft.config()?.let { JsonPrimitive(it) } ?: JsonNull),
+        )
+        if (fieldId != null) {
+            api.updateUserfield(fieldId, JsonObject(common)).orThrow()
+        } else {
+            val name = EntitySetup.fieldName(draft.caption, entity.fields.map { it.name })
+            api.createUserfieldRaw(
+                JsonObject(
+                    mapOf(
+                        "entity" to JsonPrimitive(entity.fieldEntity),
+                        "name" to JsonPrimitive(name),
+                        "sort_number" to JsonPrimitive(EntitySetup.nextSortNumber(entity.fields)),
+                        "show_as_column_in_tables" to JsonPrimitive(1),
+                    ) + common,
+                ),
+            ).orThrow()
+        }
+        Unit
+    }
+
+    /** Deletes a field, and with it each item's value for it. */
+    suspend fun deleteField(fieldId: Int): Result<Unit> = call { api -> api.deleteUserfield(fieldId).orThrow(); Unit }
+
+    /** New sort numbers by field id, as [EntitySetup.move] works them out. */
+    suspend fun sortFields(numbers: Map<Int, Int>): Result<Unit> = call { api ->
+        for ((id, number) in numbers) api.updateUserfield(id, JsonObject(mapOf("sort_number" to JsonPrimitive(number)))).orThrow()
+        Unit
+    }
+
+    private fun entityBody(caption: String, description: String?, inMenu: Boolean, name: String? = null) = JsonObject(
+        listOfNotNull(
+            name?.let { "name" to JsonPrimitive(it) },
+            "caption" to JsonPrimitive(caption.trim()),
+            "description" to (description?.trim()?.takeIf { it.isNotEmpty() }?.let { JsonPrimitive(it) } ?: JsonNull),
+            "show_in_sidebar_menu" to JsonPrimitive(if (inMenu) 1 else 0),
+        ).toMap(),
+    )
 
     /**
      * [bytes] into Grocy's userfiles; gives the value an image userfield holds for it: the base64

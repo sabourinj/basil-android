@@ -90,7 +90,6 @@ import java.util.Locale
 @Composable
 fun RecipesScreen(
     state: RecipesUiState,
-    onBack: () -> Unit,
     onRetry: () -> Unit,
     onQueryChange: (String) -> Unit,
     onFilterChange: (RecipeFilter) -> Unit,
@@ -100,10 +99,10 @@ fun RecipesScreen(
     val focusManager = LocalFocusManager.current
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("recipes_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        // No way back to More here, for the room: system Back and the More tab both go there
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { BackToMore(onBack) }
         item {
             OutlinedTextField(
                 value = state.query,
@@ -146,7 +145,7 @@ fun RecipesScreen(
                 MoreEmpty(
                     Icons.AutoMirrored.Filled.MenuBook,
                     "No recipes yet",
-                    "Add recipes with their ingredients in Basil Web or Grocy, and Basil shows when you have everything to cook them.",
+                    "Add recipes with their ingredients in Basil Web, and Basil shows when you have everything to cook them.",
                 )
             }
         }
@@ -324,7 +323,7 @@ fun RecipeSheet(
                 state.ingredientsError != null -> Text(state.ingredientsError, color = MaterialTheme.colorScheme.error)
                 ingredients == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 ingredients.all.isEmpty() -> Text(
-                    "No ingredients yet. Add them in Basil Web or Grocy, and Basil checks them against your stock.",
+                    "No ingredients yet. Add them in Basil Web, and Basil checks them against your stock.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

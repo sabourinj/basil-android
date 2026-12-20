@@ -111,24 +111,24 @@ fun AuditScreen(
             when {
                 outcome != null -> DoneView(
                     icon = if (outcome.failed.isEmpty()) Icons.Default.CheckCircle else Icons.Default.Close,
-                    title = if (outcome.removed == 1) "Removed 1 item from Grocy" else "Removed ${outcome.removed} items from Grocy",
+                    title = if (outcome.removed == 1) "Removed 1 item from stock" else "Removed ${outcome.removed} items from stock",
                     body = if (outcome.failed.isEmpty()) {
                         "Your stock now matches the shelves. ${session.keptCount} confirmed still here."
                     } else {
-                        "Grocy didn't take: ${outcome.failed.joinToString()}. Check them in Grocy."
+                        "These didn't go through: ${outcome.failed.joinToString()}. Check them in Stock."
                     },
                     onDone = onClose,
                 )
                 session.deck.isEmpty() -> DoneView(
                     icon = Icons.Default.Inventory2,
                     title = "Nothing to audit",
-                    body = state.scope?.let { "Nothing is in stock in $it." } ?: "Grocy has nothing in stock yet.",
+                    body = state.scope?.let { "Nothing is in stock in $it." } ?: "Nothing is in stock yet.",
                     onDone = onClose,
                 )
                 session.isFinished && session.goneCount == 0 -> DoneView(
                     icon = Icons.Default.CheckCircle,
                     title = "All ${session.deck.size} still here",
-                    body = "Every card was swiped still here, so Grocy already matches the shelves.",
+                    body = "Every card was swiped still here, so stock already matches the shelves.",
                     onDone = onClose,
                 )
                 session.reviewing || session.isFinished -> ReviewView(
@@ -476,7 +476,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewView(
     onApply: () -> Unit,
 ) {
     val toRemove = session.toRemove.size
-    Text("Remove from Grocy?", style = MaterialTheme.typography.headlineSmall)
+    Text("Remove from stock?", style = MaterialTheme.typography.headlineSmall)
     Spacer(modifier = Modifier.height(4.dp))
     Text(
         if (session.isFinished) {
@@ -529,7 +529,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewView(
         }
     }
     Text(
-        "Each is consumed in Grocy at its location, so it stays in Grocy's history.",
+        "Each is consumed at its location, so it stays in the stock history.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = 8.dp),

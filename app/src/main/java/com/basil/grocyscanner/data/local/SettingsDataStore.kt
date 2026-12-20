@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.basil.grocyscanner.domain.model.EntityView
 import com.basil.grocyscanner.domain.model.StockSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -44,6 +45,8 @@ data class BasilSettings(
     val stockSort: StockSort = StockSort.DEFAULT,
     // Chores grouped by person rather than by when they're due
     val choresByPerson: Boolean = false,
+    // Each custom entity's view (List, Grid or Tiles) by entity id, as last chosen on this device
+    val entityViews: Map<Int, EntityView> = emptyMap(),
     val backendMode: DatabaseBackendMode = DatabaseBackendMode.GROCY,
     val grocyServerUrl: String = "",
     val grocyApiKey: String = "",
@@ -64,6 +67,7 @@ class SettingsDataStore(private val context: Context) {
         val STOCK_SORT = stringPreferencesKey("stock_sort")
         // "person" or "due", like Basil Web's choresView
         val CHORES_VIEW = stringPreferencesKey("chores_view")
+        val ENTITY_VIEWS = stringPreferencesKey("entity_views")
         val BACKEND_MODE = stringPreferencesKey("database_backend_mode")
         val GROCY_SERVER_URL = stringPreferencesKey("grocy_server_url")
         val GROCY_API_KEY = stringPreferencesKey("grocy_api_key")
@@ -83,6 +87,7 @@ class SettingsDataStore(private val context: Context) {
             productBrand = prefs[Keys.PRODUCT_BRAND] ?: false,
             stockSort = StockSort.fromName(prefs[Keys.STOCK_SORT]),
             choresByPerson = prefs[Keys.CHORES_VIEW] == "person",
+            entityViews = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
             backendMode = DatabaseBackendMode.GROCY,
             grocyServerUrl = serverUrl,
             grocyApiKey = apiKey,
@@ -117,6 +122,12 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setChoresByPerson(on: Boolean) {
         context.basilSettingsStore.edit { it[Keys.CHORES_VIEW] = if (on) "person" else "due" }
+    }
+
+    suspend fun setEntityView(entityId: Int, view: EntityView) {
+        context.basilSettingsStore.edit {
+            it[Keys.ENTITY_VIEWS] = EntityView.encode(EntityView.decode(it[Keys.ENTITY_VIEWS]) + (entityId to view))
+        }
     }
 
     suspend fun setBackendMode(mode: DatabaseBackendMode) {

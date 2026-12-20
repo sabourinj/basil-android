@@ -192,36 +192,36 @@ fun RestockScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        // One row: what it's for on the left, Enable tucked on the right
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.NotificationsActive,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
+                            Icon(
+                                Icons.Default.NotificationsActive,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.notification_permission_title),
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                Text(
+                                    text = stringResource(R.string.notification_permission_rationale),
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 )
                             }
-                            Text(
-                                text = stringResource(R.string.notification_permission_rationale),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
                             Button(
                                 onClick = {
                                     notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 },
+                                contentPadding = PaddingValues(horizontal = 16.dp),
                                 modifier = Modifier
-                                    .height(48.dp)
+                                    .height(40.dp)
                                     .testTag("enable_notifications_permission_button"),
                             ) {
                                 Text(stringResource(R.string.enable_notifications))
@@ -360,7 +360,7 @@ fun RestockScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Your Grocy shopping list is empty",
+                                        text = "Your shopping list is empty",
                                         style = MaterialTheme.typography.titleMedium,
                                     )
                                     Text(
@@ -751,7 +751,7 @@ private fun AddShoppingListItemSheet(
         ) {
             Text("Add to Shopping List", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                if (produceEnabled) "A product from Grocy, produce, or a note" else "A product from Grocy, or a note",
+                if (produceEnabled) "A product, produce, or a note" else "A product or a note",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -790,7 +790,7 @@ private fun AddShoppingListItemSheet(
             }
             Text(
                 when {
-                    match != null -> "The Grocy product: it comes off the list once it's bought"
+                    match != null -> "A product: it comes off the list once it's bought"
                     note.isNotBlank() -> "Goes on the list as a note"
                     else -> ""
                 },
@@ -1181,7 +1181,7 @@ private fun ShoppingNotesEditor(
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(
-                "Saved to ${note.listName.ifBlank { "the shopping list" }} in Grocy",
+                "Saved to ${note.listName.ifBlank { "the shopping list" }}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1266,7 +1266,7 @@ private fun ClearNotesPrompt(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "This empties the Notes on ${listName.ifBlank { "the shopping list" }} in Grocy. It can't be undone.",
+                text = "This empties the Notes on ${listName.ifBlank { "the shopping list" }}. It can't be undone.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

@@ -6,6 +6,8 @@ import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreLogEntry
 import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.EntityItem
+import com.basil.grocyscanner.domain.model.EntitySetup
+import com.basil.grocyscanner.domain.model.FieldDraft
 import com.basil.grocyscanner.domain.model.EntityValues
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.ChoreSchedule
@@ -82,9 +84,26 @@ data class EntitiesUiState(
     val isSaving: Boolean = false,
     // For the items' pictures
     val serverUrl: String = "",
+    // An entity being added or changed, with its fields, in its sheet
+    val setup: EntitySetupOpen? = null,
+    // One of its fields, in its dialog
+    val field: FieldOpen? = null,
+    // A change to an entity or its fields is being saved
+    val isSettingUp: Boolean = false,
+    // A page for the shell to go to, once: a new entity's, or More's list when one is deleted
+    val navigate: EntityNavigation? = null,
 ) {
     fun entity(id: Int?): UserEntity? = id?.let { entities.firstOrNull { e -> e.id == it } }
 }
+
+/** The entity sheet: a new entity when [entityId] is null. */
+data class EntitySetupOpen(val entityId: Int?)
+
+/** The field dialog: a new field of [entityId] when [fieldId] is null. */
+data class FieldOpen(val entityId: Int, val fieldId: Int?)
+
+/** Go to entity [to]'s page, or More's list when null; with [from], only from that entity's page. */
+data class EntityNavigation(val to: Int?, val from: Int? = null)
 
 /** An item of [entityId] open in its sheet: [itemId] null for a new one, and its values as first read. */
 data class EntityEdit(val entityId: Int, val itemId: Int?, val values: Map<String, String>)
@@ -417,6 +436,116 @@ class MoreController(
                 }
                 .onFailure { e -> message("Couldn't delete it: ${e.message}") }
             _entities.update { it.copy(isSaving = false) }
+        }
+    }
+
+    // ------------------------------------------------------------------ setting entities up
+
+    /** Opens the sheet that adds an entity ([entityId] null) or changes one and its fields. */
+    fun openSetup(entityId: Int?) {
+        _entities.update { it.copy(setup = EntitySetupOpen(entityId), field = null) }
+        // Deleting it says how many items go with it
+        if (entityId != null && _entities.value.items[entityId] == null) loadItems(entityId)
+    }
+
+    fun closeSetup() = _entities.update { it.copy(setup = null, field = null) }
+
+    fun consumeNavigate() = _entities.update { it.copy(navigate = null) }
+
+    /** Adds the entity or saves its name, description and side menu; a new one opens to get fields. */
+    fun saveEntity(caption: String, description: String, inMenu: Boolean) {
+        val state = _entities.value
+        val open = state.setup ?: return
+        if (caption.isBlank()) {
+            message("Give it a name.")
+            return
+        }
+        if (state.isSettingUp) return
+        _entities.update { it.copy(isSettingUp = true) }
+        scope.launch {
+            val id = open.entityId
+            if (id == null) {
+                val name = EntitySetup.entityName(caption, state.entities.map { it.name })
+                source.addEntity(name, caption, description, inMenu)
+                    .onSuccess { newId ->
+                        loadEntities()
+                        message("Added ${caption.trim()}: now give it fields")
+                        _entities.update { it.copy(setup = EntitySetupOpen(newId), navigate = EntityNavigation(newId)) }
+                    }
+                    .onFailure { e -> message("Couldn't add it: ${e.message}") }
+            } else {
+                source.updateEntity(id, caption, description, inMenu)
+                    .onSuccess {
+                        loadEntities()
+                        message("Saved ${caption.trim()}")
+                        _entities.update { it.copy(setup = null) }
+                    }
+                    .onFailure { e -> message("Couldn't save it: ${e.message}") }
+            }
+            _entities.update { it.copy(isSettingUp = false) }
+        }
+    }
+
+    /** Deletes the open entity with its items and fields. */
+    fun deleteEntity() {
+        val entity = _entities.value.entity(_entities.value.setup?.entityId) ?: return
+        if (_entities.value.isSettingUp) return
+        _entities.update { it.copy(isSettingUp = true) }
+        scope.launch {
+            source.deleteEntity(entity)
+                .onSuccess {
+                    message("Deleted ${entity.label}")
+                    _entities.update {
+                        it.copy(setup = null, field = null, items = it.items - entity.id, navigate = EntityNavigation(null, from = entity.id))
+                    }
+                    loadEntities()
+                }
+                .onFailure { e ->
+                    message("Couldn't delete it: ${e.message}")
+                    // Some of its items may have gone
+                    loadItems(entity.id)
+                }
+            _entities.update { it.copy(isSettingUp = false) }
+        }
+    }
+
+    fun openField(entityId: Int, fieldId: Int?) = _entities.update { it.copy(field = FieldOpen(entityId, fieldId)) }
+
+    fun closeField() = _entities.update { it.copy(field = null) }
+
+    /** Adds the open field or saves its changes. */
+    fun saveField(draft: FieldDraft) {
+        val open = _entities.value.field ?: return
+        val entity = _entities.value.entity(open.entityId) ?: return
+        draft.problem()?.let {
+            message(it)
+            return
+        }
+        changeFields("Couldn't save the field") { source.saveField(entity, open.fieldId, draft) }
+    }
+
+    /** Deletes the open field, and each item's value for it. */
+    fun deleteField() {
+        val fieldId = _entities.value.field?.fieldId ?: return
+        changeFields("Couldn't delete the field") { source.deleteField(fieldId) }
+    }
+
+    /** Moves a field up ([by] -1) or down (1) among its entity's. */
+    fun moveField(entityId: Int, fieldId: Int, by: Int) {
+        val entity = _entities.value.entity(entityId) ?: return
+        val numbers = EntitySetup.move(entity.fields, fieldId, by).takeIf { it.isNotEmpty() } ?: return
+        changeFields("Couldn't move the field", keepDialog = true) { source.sortFields(numbers) }
+    }
+
+    private fun changeFields(failure: String, keepDialog: Boolean = false, change: suspend () -> Result<Unit>) {
+        if (_entities.value.isSettingUp) return
+        _entities.update { it.copy(isSettingUp = true) }
+        scope.launch {
+            change()
+                .onSuccess { if (!keepDialog) _entities.update { it.copy(field = null) } }
+                .onFailure { e -> message("$failure: ${e.message}") }
+            loadEntities()
+            _entities.update { it.copy(isSettingUp = false) }
         }
     }
 

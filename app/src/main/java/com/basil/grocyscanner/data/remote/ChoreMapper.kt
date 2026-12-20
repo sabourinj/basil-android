@@ -21,6 +21,8 @@ data class GrocyFeatures(
     val chores: Boolean = true,
     val mealPlan: Boolean = true,
     val modules: Map<String, String>? = null,
+    // An admin on Basil Server; grocy has no such check, so anyone there counts
+    val admin: Boolean = true,
 ) {
     /** Whether this user has at least [level] ("view", "edit" or "manage") in [module]. */
     fun can(module: String, level: String): Boolean {
@@ -35,6 +37,9 @@ data class GrocyFeatures(
 
     /** A custom entity's level key. */
     fun canEntity(id: Int, level: String): Boolean = can("entity:$id", level)
+
+    /** A new custom entity is an admin's to add on Basil Server; changing one needs its Manage. */
+    val canAddEntity: Boolean get() = admin
 
     /** The flags with this user's levels folded in: a module that is None is off. */
     fun withModules(levels: Map<String, String>?): GrocyFeatures {

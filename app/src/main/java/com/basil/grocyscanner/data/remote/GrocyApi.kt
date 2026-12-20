@@ -47,6 +47,9 @@ data class GrocySystemInfoDto(
     /** Basil Server says what an admin set for this user (/basil/me): scan-only, AI allowed. */
     val userOptions: Boolean get() = server?.features.orEmpty().contains("user_options")
 
+    /** Each user's menu order, kept by the server so it follows them (Basil Server's /basil/me/nav). */
+    val navOrder: Boolean get() = server?.features.orEmpty().contains("nav_order")
+
     /** A phone names its own API key after pairing (Basil Server's PUT /basil/me/key). */
     val keyNames: Boolean get() = server?.features.orEmpty().contains("key_names")
 
@@ -83,6 +86,10 @@ data class BasilMeDto(
     @SerialName("scan_only") val scanOnly: Boolean = false,
     @SerialName("ai_allowed") val aiAllowed: Boolean = true,
 )
+
+/** Basil Server's /api/basil/me/nav: this user's menu order, [] for the default. */
+@Serializable
+data class BasilNavDto(val items: List<String> = emptyList())
 
 @Serializable
 data class BasilServerInfoDto(
@@ -200,6 +207,8 @@ data class GrocyProductBarcodeDto(
     val barcode: String = "",
     val amount: GrocyDoubleOrNull = null,
     val note: String? = null,
+    // The unit [amount] is in; null for the product's stock unit
+    @SerialName("qu_id") val quId: GrocyIntOrNull = null,
     // Basil's auto_print_label userfield lives here on grocy (one barcode read on its own carries them)
     val userfields: GrocyFieldsOrNull = null,
     // Basil Server's own column for it
@@ -408,6 +417,13 @@ data class GrocyUserEntityDto(
     val name: String = "",
     val caption: String? = null,
     val description: String? = null,
+    @SerialName("show_in_sidebar_menu") val showInSidebarMenu: GrocyIntOrNull = null,
+)
+
+/** Who is signed in to Basil Server; [isAdmin] may add custom entities. */
+@Serializable
+data class BasilAdminMeDto(
+    @SerialName("is_admin") val isAdmin: Boolean = false,
 )
 
 @Serializable
@@ -655,8 +671,17 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun nameMyKey(name: String): GrocyReply =
         send(HttpMethod.Put, "basil/me/key", json(JsonObject(mapOf("name" to JsonPrimitive(name)))))
 
+    /** This user's menu order (Basil Server). */
+    suspend fun getMyNav(): BasilNavDto = get("basil/me/nav")
+
+    suspend fun setMyNav(items: List<String>): GrocyReply =
+        send(HttpMethod.Put, "basil/me/nav", json(BasilNavDto(items)))
+
     /** This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil Server). */
     suspend fun getMyModules(): Map<String, String> = get("basil/me/modules")
+
+    /** Whether the signed-in user is an admin (Basil Server): only an admin adds a custom entity. */
+    suspend fun getAdminMe(): BasilAdminMeDto = get("admin/me")
 
     suspend fun getCurrentStock(): List<GrocyStockEntryDto> = get("stock")
 
@@ -713,6 +738,17 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         send(HttpMethod.Post, "objects/product_barcodes", json(body)).orThrow().decode()
 
     suspend fun deleteProductBarcode(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/product_barcodes/$id")
+
+    suspend fun createProductBarcodeRaw(body: JsonObject): GrocyReply =
+        send(HttpMethod.Post, "objects/product_barcodes", json(body))
+
+    /** Turns Auto print label on or off for barcode [id]: its column on Basil Server, its userfield on grocy. */
+    suspend fun setBarcodeAutoPrint(id: Int, on: Boolean): GrocyReply =
+        if (getProductBarcode(id).autoPrintLabelColumn != null) {
+            updateProductBarcode(id, buildJsonObject { put(GrocyProductBarcodeDto.AUTO_PRINT_LABEL, if (on) 1 else 0) })
+        } else {
+            setUserfields("product_barcodes", id, mapOf(GrocyProductBarcodeDto.AUTO_PRINT_LABEL to if (on) "1" else "0"))
+        }
 
     suspend fun createProductRaw(body: JsonObject): GrocyReply = send(HttpMethod.Post, "objects/products", json(body))
 
@@ -872,6 +908,18 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     suspend fun deleteUserObject(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/userobjects/$id")
 
+    // The entities themselves and their fields, as Basil Web's Custom entities page changes them
+    suspend fun createUserEntity(body: JsonObject): GrocyCreatedObjectResponse =
+        send(HttpMethod.Post, "objects/userentities", json(body)).orThrow().decode()
+
+    suspend fun updateUserEntity(id: Int, body: JsonObject): GrocyReply = send(HttpMethod.Put, "objects/userentities/$id", json(body))
+
+    suspend fun deleteUserEntity(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/userentities/$id")
+
+    suspend fun updateUserfield(id: Int, body: JsonObject): GrocyReply = send(HttpMethod.Put, "objects/userfields/$id", json(body))
+
+    suspend fun deleteUserfield(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/userfields/$id")
+
     // Needs Grocy's user admin permission; without it, chores still carry their assignee's name
     suspend fun getUsers(): List<GrocyUserDto> = get("users")
 
@@ -938,7 +986,7 @@ object GrocyClientFactory {
             is GrocyUrlValidator.ValidationResult.Invalid -> throw IllegalArgumentException(validated.reason)
         }
         val cleanKey = apiKey.trim()
-        require(cleanKey.isNotEmpty()) { "Grocy API key is required." }
+        require(cleanKey.isNotEmpty()) { "An API key is required." }
         return GrocyApi(baseUrl, cleanKey)
     }
 

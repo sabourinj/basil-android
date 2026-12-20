@@ -25,6 +25,7 @@ object EntityMapper {
                     name = e.name,
                     caption = e.caption?.trim()?.takeIf { it.isNotEmpty() },
                     description = e.description?.trim()?.takeIf { it.isNotEmpty() },
+                    showInMenu = e.showInSidebarMenu == 1,
                     fields = byEntity["userentity-${e.name}"].orEmpty()
                         .sortedWith(compareBy<GrocyUserfieldDto>({ it.sortNumber ?: 0 }, { (it.caption ?: it.name).lowercase() }))
                         .map { f ->
@@ -35,6 +36,8 @@ object EntityMapper {
                                 required = f.inputRequired == 1,
                                 defaultValue = f.defaultValue,
                                 options = UserField.optionsOf(f.config),
+                                id = f.id,
+                                sortNumber = f.sortNumber ?: 0,
                             )
                         },
                 )
