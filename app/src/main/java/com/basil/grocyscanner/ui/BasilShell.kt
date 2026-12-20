@@ -247,6 +247,10 @@ fun BasilShell(
     // Each entity has a search of its own
     LaunchedEffect(entityId) { viewModel.more.setEntityQuery("") }
     BackHandler(enabled = selectedTab == BasilTab.MORE && morePage != MorePage.HUB) { morePage = MorePage.HUB }
+    // The More tab tapped again from one of its pages goes back to its list, like Back
+    val reselectOrSelect: (BasilTab) -> Unit = { tab ->
+        if (tab == BasilTab.MORE && selectedTab == BasilTab.MORE) morePage = MorePage.HUB else onSelectTab(tab)
+    }
 
     // Basil on screen or not: meal ideas notify only while it isn't
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -358,7 +362,7 @@ fun BasilShell(
                                 val selected = tab == selectedTab
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { onSelectTab(tab) },
+                                    onClick = { reselectOrSelect(tab) },
                                     icon = { TabIcon(tab, selected) },
                                     label = { Text(stringResource(tab.labelRes)) },
                                     modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
@@ -381,7 +385,7 @@ fun BasilShell(
                                 val selected = tab == selectedTab
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { onSelectTab(tab) },
+                                    onClick = { reselectOrSelect(tab) },
                                     icon = { TabIcon(tab, selected) },
                                     label = { Text(stringResource(tab.labelRes)) },
                                 )
@@ -561,7 +565,6 @@ fun BasilShell(
                                             EntityScreen(
                                                 entity = entity,
                                                 state = entities,
-                                                onBack = { morePage = MorePage.HUB },
                                                 onRetry = { viewModel.more.loadItems(entity.id) },
                                                 onQueryChange = viewModel.more::setEntityQuery,
                                                 onOpen = { itemId -> viewModel.more.openItem(entity.id, itemId) },

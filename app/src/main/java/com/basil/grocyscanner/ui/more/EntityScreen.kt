@@ -129,7 +129,6 @@ import java.time.ZoneOffset
 fun EntityScreen(
     entity: UserEntity,
     state: EntitiesUiState,
-    onBack: () -> Unit,
     onRetry: () -> Unit,
     onQueryChange: (String) -> Unit,
     onOpen: (itemId: Int?) -> Unit,
@@ -147,9 +146,9 @@ fun EntityScreen(
     val columns = EntityView.columns(view, width)
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("entity_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        // No way back to More here, for the room: system Back and the More tab both go there
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
     ) {
-        item { Box(Modifier.padding(bottom = 10.dp)) { BackToMore(onBack) } }
         entity.description?.let { description ->
             item { Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp)) }
         }
