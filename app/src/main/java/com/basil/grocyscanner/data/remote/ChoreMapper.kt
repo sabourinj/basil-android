@@ -26,6 +26,10 @@ data class GrocyFeatures(
     // Basil Server: custom fields that scan a barcode, and that look their code up (grocy has neither)
     val fieldScan: Boolean = false,
     val fieldLookup: Boolean = false,
+    // Basil Server: custom entities' items have codes of their own and print labels (item_labels)
+    val itemLabels: Boolean = false,
+    // Grocy's label printer is turned on (FEATURE_FLAG_LABEL_PRINTER), so Print label shows
+    val labelPrinter: Boolean = true,
 ) {
     /** Whether this user has at least [level] ("view", "edit" or "manage") in [module]. */
     fun can(module: String, level: String): Boolean {
@@ -72,6 +76,7 @@ data class GrocyFeatures(
                 recipes = flag("FEATURE_FLAG_RECIPES"),
                 chores = flag("FEATURE_FLAG_CHORES"),
                 mealPlan = flag("FEATURE_FLAG_RECIPES_MEALPLAN"),
+                labelPrinter = flag("FEATURE_FLAG_LABEL_PRINTER"),
             )
         }
     }

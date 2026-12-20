@@ -54,6 +54,10 @@ class GrocyScanApi(private val api: GrocyApi) {
     suspend fun getProductByBarcode(barcode: String): ProductResponse =
         api.getProductByBarcode(barcode).orThrow().decode<GrocyStockProductDetailsDto>().toScanModel()
 
+    /** The custom entity item whose label holds [code] (Basil Server's item_labels); null when none does. */
+    suspend fun itemByCode(code: String): com.basil.grocyscanner.domain.model.FoundItem? =
+        com.basil.grocyscanner.data.repository.GrocyHouseholdSource.findItemByCode(api, code)
+
     suspend fun getProductById(productId: Int): ProductResponse = api.getProductDetails(productId).toScanModel()
 
     suspend fun getProducts(): List<ProductDetails> = api.getProducts().map { it.toScanModel() }

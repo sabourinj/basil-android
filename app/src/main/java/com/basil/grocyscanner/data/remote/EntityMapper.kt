@@ -8,7 +8,9 @@ import com.basil.grocyscanner.domain.model.UserField
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import com.basil.grocyscanner.domain.model.FoundItem
 
 /** Turns Grocy's custom entities, their userfields and items into what their pages show. */
 object EntityMapper {
@@ -27,6 +29,8 @@ object EntityMapper {
                     caption = e.caption?.trim()?.takeIf { it.isNotEmpty() },
                     description = e.description?.trim()?.takeIf { it.isNotEmpty() },
                     showInMenu = e.showInSidebarMenu == 1,
+                    codePrefix = e.codePrefix?.trim()?.takeIf { it.isNotEmpty() },
+                    codeNext = e.codeNext?.takeIf { it >= 1 } ?: 1,
                     fields = byEntity["userentity-${e.name}"].orEmpty()
                         .sortedWith(compareBy<GrocyUserfieldDto>({ it.sortNumber ?: 0 }, { (it.caption ?: it.name).lowercase() }))
                         .map { f ->
@@ -41,6 +45,7 @@ object EntityMapper {
                                 sortNumber = f.sortNumber ?: 0,
                                 scanBarcode = f.scanBarcode == 1,
                                 lookup = FieldLookupSetting.parse(f.lookup),
+                                onLabel = f.onLabel == 1,
                             )
                         },
                 )
@@ -56,8 +61,23 @@ object EntityMapper {
         val obj = row as? JsonObject ?: return@mapNotNull null
         val id = (obj["id"] as? JsonPrimitive)?.let { it.intOrNull ?: it.content.toIntOrNull() } ?: return@mapNotNull null
         val values = (obj["userfields"] as? JsonObject)?.toFields().orEmpty().mapValues { EntityValues.textOf(it.value) }
-        EntityItem(id, values)
+        // Basil Server (item_labels): the item's label code, or null
+        val code = (obj["basil_code"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        EntityItem(id, values, code)
     }
+
+    /** Basil Server's /basil/items/by-code/{code}: {entity: {id, name, caption}, object}; null when it doesn't read. */
+    fun toFoundItem(reply: JsonObject): FoundItem? {
+        val entity = reply["entity"] as? JsonObject ?: return null
+        val entityId = (entity["id"] as? JsonPrimitive)?.let { it.intOrNull ?: it.content.toIntOrNull() } ?: return null
+        val item = toItems(JsonArray(listOfNotNull(reply["object"]))).firstOrNull() ?: return null
+        fun text(name: String) = (entity[name] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        return FoundItem(entityId, text("caption") ?: text("name") ?: "List", item)
+    }
+
+    /** The code a printed label carries (the server numbers an item without one first); null if it doesn't say. */
+    fun printedCode(reply: JsonObject): String? =
+        listOf("grocycode", "code_text").firstNotNullOfOrNull { (reply[it] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { c -> c.isNotEmpty() } }
 
     /** Whether every row came with its values, so no item needs asking for them. */
     fun hasValues(rows: JsonArray): Boolean = rows.all { (it as? JsonObject)?.get("userfields") is JsonObject }

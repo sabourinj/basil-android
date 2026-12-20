@@ -22,7 +22,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.basil.grocyscanner.domain.model.EntityView
@@ -354,7 +356,7 @@ private fun ItemRow(entity: UserEntity, item: EntityItem, serverUrl: String, fir
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (meta.isNotEmpty() || ticks.isNotEmpty()) {
+            if (meta.isNotEmpty() || ticks.isNotEmpty() || item.code != null) {
                 Row(
                     modifier = Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.45f).dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -372,10 +374,25 @@ private fun ItemRow(entity: UserEntity, item: EntityItem, serverUrl: String, fir
                         )
                     }
                     ticks.forEach { Tag(it, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, Icons.Default.Check) }
+                    item.code?.let { ItemCode(it) }
                 }
             }
         }
     }
+}
+
+/** An item's label code, small and muted, on its row, card or tile. */
+@Composable
+private fun ItemCode(code: String, modifier: Modifier = Modifier) {
+    Text(
+        code,
+        style = MaterialTheme.typography.labelSmall,
+        fontFamily = FontFamily.Monospace,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier.testTag("entity_item_code_${code}"),
+    )
 }
 
 /** Tiles: the picture first, like covers on a shelf, or the title's first letter on its own colour. */
@@ -435,6 +452,7 @@ private fun ItemTile(entity: UserEntity, item: EntityItem, serverUrl: String, on
         meta.firstOrNull()?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        item.code?.let { ItemCode(it) }
     }
 }
 
@@ -473,6 +491,7 @@ private fun ItemCard(entity: UserEntity, item: EntityItem, serverUrl: String, on
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                item.code?.let { ItemCode(it) }
                 if (meta.isNotEmpty()) {
                     Text(
                         meta.joinToString(" • "),
@@ -512,6 +531,11 @@ fun EntityItemSheet(
     canScan: Boolean = false,
     onLookUp: (suspend (source: String, code: String) -> Result<LookupResult>)? = null,
     onDownloadPicture: suspend (url: String) -> Result<ByteArray> = { Result.failure(UnsupportedOperationException()) },
+    // Basil Server's item_labels: the item's label code and what can be done with it (null hides it)
+    code: String? = null,
+    labelActions: ItemLabelActions? = null,
+    // A new item's Add & print label, with the label printer on; null hides it
+    onSaveAndPrint: ((values: Map<String, String>, pictures: Map<String, ByteArray>) -> Unit)? = null,
 ) {
     val values = remember(edit) { mutableStateMapOf<String, String>().apply { putAll(edit.values) } }
     // New pictures by field, waiting to be uploaded with the item
@@ -536,13 +560,27 @@ fun EntityItemSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         PinnedFooterBox(footer = {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onDismiss, colors = PinnedFooterDefaults.outlinedButtonColors(), modifier = Modifier.weight(1f).height(52.dp)) { Text(if (canEdit) "Cancel" else "Close") }
-                if (canEdit) Button(
-                    onClick = { onSave(values.toMap(), pictures.toMap()) },
-                    enabled = !isSaving,
-                    modifier = Modifier.weight(1f).height(52.dp).testTag("entity_item_save"),
-                ) { Text(if (edit.itemId == null) "Add" else "Save changes") }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val addAndPrint = onSaveAndPrint?.takeIf { canEdit && edit.itemId == null }
+                if (addAndPrint != null) {
+                    OutlinedButton(
+                        onClick = { addAndPrint(values.toMap(), pictures.toMap()) },
+                        enabled = !isSaving,
+                        colors = PinnedFooterDefaults.outlinedButtonColors(),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("entity_item_save_print"),
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Add & print label", modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onDismiss, colors = PinnedFooterDefaults.outlinedButtonColors(), modifier = Modifier.weight(1f).height(52.dp)) { Text(if (canEdit) "Cancel" else "Close") }
+                    if (canEdit) Button(
+                        onClick = { onSave(values.toMap(), pictures.toMap()) },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f).height(52.dp).testTag("entity_item_save"),
+                    ) { Text(if (edit.itemId == null) "Add" else "Save changes") }
+                }
             }
         }) { footerSpace ->
             Column(
@@ -562,6 +600,7 @@ fun EntityItemSheet(
                     deleteEnabled = !isSaving,
                     onDelete = if (edit.itemId != null && canEdit) ({ confirmDelete = true }) else null,
                 )
+                if (edit.itemId != null && labelActions != null) ItemLabelSection(code, labelActions)
                 FieldLookup.formOrder(entity.fields, canScan).forEach { field ->
                     val scans = canEdit && canScan && hasCamera && field.scanBarcode && FieldLookup.holdsCode(field.type)
                     FieldInput(

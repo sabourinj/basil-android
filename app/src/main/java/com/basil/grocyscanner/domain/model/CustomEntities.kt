@@ -22,6 +22,10 @@ data class UserEntity(
     val fields: List<UserField>,
     // Grocy's show_in_sidebar_menu: in Grocy's and Basil Web's side menu (it's always under More)
     val showInMenu: Boolean = false,
+    // Basil Server only (item_labels): new items are numbered PREFIX-0001 on, the next being codeNext;
+    // no prefix, no numbering
+    val codePrefix: String? = null,
+    val codeNext: Int = 1,
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
 
@@ -45,6 +49,8 @@ data class UserField(
     // Basil Server only: a scan button fills it, and its code is looked up to fill the others
     val scanBarcode: Boolean = false,
     val lookup: FieldLookupSetting? = null,
+    // Basil Server only (item_labels): it prints on the item's label
+    val onLabel: Boolean = false,
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
 
@@ -70,8 +76,11 @@ data class UserField(
     }
 }
 
-/** One item of a custom entity (a Grocy userobject) and its values by field name, as text. */
-data class EntityItem(val id: Int, val values: Map<String, String>)
+/**
+ * One item of a custom entity (a Grocy userobject) and its values by field name, as text. [code]
+ * is its label's code on Basil Server (item_labels): a sticker's, or its entity's next number.
+ */
+data class EntityItem(val id: Int, val values: Map<String, String>, val code: String? = null)
 
 /** A link-with-title value: Grocy keeps it as {"title": ..., "link": ...}. */
 data class TitledLink(val title: String, val link: String)
@@ -124,7 +133,7 @@ object EntityValues {
 
     /**
      * The items to show, by title (numbers in order), keeping those with every word of [query]
-     * somewhere in their title or values.
+     * somewhere in their title, values or label code.
      */
     fun search(entity: UserEntity, items: List<EntityItem>, query: String, locale: Locale = Locale.getDefault()): List<EntityItem> {
         val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -132,7 +141,7 @@ object EntityValues {
             .map { it to titleOf(entity, it, locale) }
             .filter { (item, title) ->
                 if (words.isEmpty()) return@filter true
-                val hay = (listOf(title) + entity.fields.map { shown(it, item.values[it.name], locale) }).joinToString(" ").lowercase()
+                val hay = (listOf(title, item.code.orEmpty()) + entity.fields.map { shown(it, item.values[it.name], locale) }).joinToString(" ").lowercase()
                 words.all { it in hay }
             }
             .sortedWith { a, b -> naturalCompare(a.second, b.second) }
