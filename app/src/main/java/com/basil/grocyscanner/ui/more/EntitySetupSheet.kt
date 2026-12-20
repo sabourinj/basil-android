@@ -180,21 +180,38 @@ fun EntitySetupSheet(
             1 -> "Its 1 item and fields go"
             else -> "Its $itemCount items and fields go"
         }
+        // Typing its name exactly (case and all) is what turns Delete on, as on Basil Web
+        var typed by remember(entity.id) { mutableStateOf("") }
+        val named = typed == entity.label
         AlertDialog(
-            onDismissRequest = { confirmDelete = false },
+            onDismissRequest = { confirmDelete = false; typed = "" },
             icon = { Icon(Icons.Default.Delete, contentDescription = null) },
             title = { Text("Delete ${entity.label}?") },
-            text = { Text("$goes from the server too. This can't be undone.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("$goes from the server too. This can't be undone.")
+                    OutlinedTextField(
+                        value = typed,
+                        onValueChange = { typed = it },
+                        label = { Text("Type ${entity.label} to confirm") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth().testTag("entity_setup_delete_name"),
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmDelete = false
+                        typed = ""
                         onDelete()
                     },
+                    enabled = named,
                     modifier = Modifier.testTag("entity_setup_delete_confirm"),
-                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                ) { Text("Delete", color = if (named) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false; typed = "" }) { Text("Cancel") } },
         )
     }
 }

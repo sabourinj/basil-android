@@ -137,6 +137,10 @@ class MoreController(
     private val _entities = MutableStateFlow(EntitiesUiState())
     val entities: StateFlow<EntitiesUiState> = _entities.asStateFlow()
 
+    // The first load() is done: features and entities are what the server says, not defaults
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
     private var recipesJob: Job? = null
     private var choresJob: Job? = null
 
@@ -146,6 +150,7 @@ class MoreController(
             source.features().onSuccess { _features.value = it }
             if (_features.value.chores) loadChores() else _chores.value = ChoresUiState()
             loadEntities()
+            _loaded.value = true
         }
     }
 
@@ -360,6 +365,10 @@ class MoreController(
     // ------------------------------------------------------------------ custom entities
 
     /** The custom entities and their fields; a Grocy without them (or refusing) shows none. */
+    private suspend fun refreshFeatures() {
+        source.features().onSuccess { _features.value = it }
+    }
+
     suspend fun loadEntities() {
         source.entities()
             .onSuccess { list -> _entities.update { it.copy(entities = list, error = null, serverUrl = source.serverUrl()) } }
@@ -468,6 +477,8 @@ class MoreController(
                 val name = EntitySetup.entityName(caption, state.entities.map { it.name })
                 source.addEntity(name, caption, description, inMenu)
                     .onSuccess { newId ->
+                        // The new entity's Manage comes with module access: re-read it, or Fields stays hidden
+                        refreshFeatures()
                         loadEntities()
                         message("Added ${caption.trim()}: now give it fields")
                         _entities.update { it.copy(setup = EntitySetupOpen(newId), navigate = EntityNavigation(newId)) }
@@ -498,6 +509,7 @@ class MoreController(
                     _entities.update {
                         it.copy(setup = null, field = null, items = it.items - entity.id, navigate = EntityNavigation(null, from = entity.id))
                     }
+                    refreshFeatures()
                     loadEntities()
                 }
                 .onFailure { e ->

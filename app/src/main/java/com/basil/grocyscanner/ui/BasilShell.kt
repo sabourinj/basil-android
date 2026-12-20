@@ -63,6 +63,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import kotlinx.coroutines.launch
 import com.basil.grocyscanner.data.NavOrder
+import com.basil.grocyscanner.data.StartScreen
 import com.basil.grocyscanner.data.SecurePrefs
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
@@ -309,6 +310,30 @@ fun BasilShell(
         onSelectTab(item.tab)
     }
     val moreOn = selectedTab == BasilTab.MORE && barItems.none { isOn(it) }
+
+    // On launch, the user's start screen (StartScreen), once the server has said what it is and what
+    // this user may open. Only from Scan, where Basil starts: a notification that opened Shop or Plan
+    // wins, and so does a tab tapped while waiting. Too slow, and Basil stays where it is.
+    val startId by StartScreen.id.collectAsStateWithLifecycle()
+    val startReady by StartScreen.ready.collectAsStateWithLifecycle()
+    val moreLoaded by viewModel.more.loaded.collectAsStateWithLifecycle()
+    var startDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(8_000)
+        startDone = true
+    }
+    LaunchedEffect(startReady, moreLoaded) {
+        if (startDone || !startReady || !moreLoaded) return@LaunchedEffect
+        startDone = true
+        if (selectedTab != BasilTab.SCAN) return@LaunchedEffect
+        StartScreen.choose(
+            saved = startId,
+            items = arranged,
+            id = { it.id },
+            canOpen = { item -> item.entityId?.let { features.canEntity(it, "view") } ?: (item.page != null || features.shows(item.tab)) },
+            scanOnly = deviceSettings.isScanOnly,
+        )?.let { open(it) }
+    }
     var arranging by remember { mutableStateOf(false) }
     val navScope = rememberCoroutineScope()
     val navContext = LocalContext.current
@@ -379,10 +404,13 @@ fun BasilShell(
         ArrangeMenuDialog(
             items = arranged,
             followsYou = NavOrder.serverSave != null,
-            onSave = { ids ->
+            startId = startId,
+            onSave = { ids, start ->
                 arranging = false
                 navScope.launch {
-                    if (!NavOrder.save(SecurePrefs.get(navContext), ids)) showMessage("Couldn't save the menu order to Basil Server", true)
+                    val prefs = SecurePrefs.get(navContext)
+                    if (ids != navOrder && !NavOrder.save(prefs, ids)) showMessage("Couldn't save the menu order to Basil Server", true)
+                    if (start != startId && !StartScreen.save(prefs, start)) showMessage("Couldn't save the start screen to Basil Server", true)
                 }
             },
             onDismiss = { arranging = false },

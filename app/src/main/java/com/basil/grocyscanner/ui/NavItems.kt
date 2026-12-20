@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -99,15 +100,21 @@ fun Modifier.onHold(action: () -> Unit): Modifier = pointerInput(Unit) {
     }
 }
 
-/** Arrange the menu: drag a row by its handle. The first [NavOrder.BAR] are the tab bar's; the rest are on More. */
+/**
+ * Arrange the menu: drag a row by its handle. The first [NavOrder.BAR] are the tab bar's; the rest
+ * are on More. Each row's home icon makes it the screen Basil opens on ([startId]); the chosen one's
+ * icon again clears it. Save hands back the order and the start screen (null for the default).
+ */
 @Composable
 fun ArrangeMenuDialog(
     items: List<NavItem>,
     followsYou: Boolean,
-    onSave: (List<String>) -> Unit,
+    startId: String?,
+    onSave: (order: List<String>, start: String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var order by remember { mutableStateOf(items) }
+    var start by remember { mutableStateOf(startId) }
     var dragging by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     val rowHeight = 52.dp
@@ -119,8 +126,9 @@ fun ArrangeMenuDialog(
             // Scrolls under Save and Cancel, which the dialog keeps in sight
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Drag to reorder. The first ${NavOrder.BAR} are in the tab bar; the rest are on More." +
-                        if (followsYou) " This order follows you to every device." else "",
+                    "Drag to reorder. The first ${NavOrder.BAR} are in the tab bar; the rest are on More. " +
+                        "Tap a home to open Basil there." +
+                        if (followsYou) " Both follow you to every device." else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -176,18 +184,30 @@ fun ArrangeMenuDialog(
                                     },
                             )
                             Icon(item.unselectedIcon, contentDescription = null)
-                            Text(item.label, style = MaterialTheme.typography.bodyLarge)
+                            Text(item.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            val isStart = start == item.id
+                            IconButton(
+                                onClick = { start = if (isStart) null else item.id },
+                                modifier = Modifier.testTag("arrange_start_${item.id}"),
+                            ) {
+                                Icon(
+                                    if (isStart) Icons.Filled.Home else Icons.Outlined.Home,
+                                    contentDescription = if (isStart) "Basil opens on ${item.label}; tap for the default" else "Open Basil on ${item.label}",
+                                    tint = if (isStart) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                )
+                            }
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(order.map { it.id }) }, modifier = Modifier.testTag("arrange_save")) { Text("Save") }
+            TextButton(onClick = { onSave(order.map { it.id }, start) }, modifier = Modifier.testTag("arrange_save")) { Text("Save") }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { onSave(emptyList()) }) { Text("Default") }
+                TextButton(onClick = { onSave(emptyList(), start) }) { Text("Default") }
                 Spacer(Modifier.width(4.dp))
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
