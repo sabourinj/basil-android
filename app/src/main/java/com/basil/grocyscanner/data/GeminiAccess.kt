@@ -32,9 +32,13 @@ sealed interface GeminiAccess {
         // Set from /api/system/info each time Basil connects
         const val PREF_SERVER = "SERVER_GEMINI"
         const val FEATURE = "gemini"
+        // From Basil Server's /api/basil/me: false when an admin turned AI off for this user
+        const val PREF_ALLOWED = "AI_ALLOWED"
 
         /** This device's own key, else the server's, whether or not AI is switched on. */
         fun available(prefs: SharedPreferences): GeminiAccess? {
+            // Not allowed: no key works, this device's own included
+            if (!prefs.getBoolean(PREF_ALLOWED, true)) return null
             prefs.getString(PREF_OWN_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }?.let { return OwnKey(it) }
             if (!prefs.getBoolean(PREF_SERVER, false)) return null
             val url = prefs.getString("API_URL", null)?.takeIf { it.isNotBlank() } ?: return null

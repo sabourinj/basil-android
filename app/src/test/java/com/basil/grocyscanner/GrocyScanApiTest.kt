@@ -9,6 +9,7 @@ import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
 import com.basil.grocyscanner.data.remote.GrocyStockAddRequest
 import com.basil.grocyscanner.data.remote.GrocyStockConsumeRequest
 import com.basil.grocyscanner.data.remote.GrocyStockOpenRequest
+import com.basil.grocyscanner.data.remote.ProductFlag
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -190,9 +191,50 @@ class GrocyScanApiTest {
         assertEquals("1", fields["do_not_buy"])
         assertNull(fields["leftover"])
 
-        reply("[]") // PHP's empty object
-        assertEquals(emptyMap<String, Any?>(), api.getBarcodeUserfields(10))
-        assertEquals("/api/userfields/product_barcodes/10", taken().path)
+        // Basil Server: the group's own column, over the userfield the migration left behind
+        reply("""[{"id":"3","name":"Bread","expiration_strategy":"not_required","userfields":{"expiration_strategy":"user_entry"}}]""")
+        assertEquals("not_required", api.getProductGroups()[0].userfields?.expiration_strategy)
+        assertEquals("/api/objects/product_groups", taken().path)
+    }
+
+    @Test
+    fun `auto print label, from one barcode read on its own`() = runBlocking {
+        // grocy: the userfield, which comes with the barcode
+        reply("""{"id":"10","product_id":"7","barcode":"012","userfields":{"auto_print_label":"1"}}""")
+        assertTrue(api.isBarcodeAutoPrint(10))
+        assertEquals("/api/objects/product_barcodes/10", taken().path)
+
+        reply("""{"id":"10","product_id":"7","barcode":"012","userfields":null}""")
+        assertFalse(api.isBarcodeAutoPrint(10))
+        taken()
+
+        // Basil Server: the column, over the userfield
+        reply("""{"id":"10","product_id":"7","barcode":"012","auto_print_label":0,"userfields":{"auto_print_label":"1"}}""")
+        assertFalse(api.isBarcodeAutoPrint(10))
+        assertEquals("/api/objects/product_barcodes/10", taken().path)
+    }
+
+    @Test
+    fun `a new parent is flagged in its column, or its userfield on grocy`() = runBlocking {
+        // Basil Server with product_fields: the product has the column, so it's set there
+        reply("""{"id":"5","name":"Ketchup","parent_product":0,"leftover":0,"do_not_buy":0}""")
+        noContent()
+        api.setProductFlag(5, ProductFlag.PARENT_PRODUCT, true)
+        assertEquals("/api/objects/products/5", taken().path)
+        val put = taken()
+        assertEquals("PUT", put.method)
+        assertEquals("/api/objects/products/5", put.path)
+        assertEquals("""{"parent_product":1}""", put.body.readUtf8())
+
+        // grocy, or a Basil Server from before the column: the userfield, as before
+        reply("""{"id":"5","name":"Ketchup","leftover":0,"do_not_buy":0,"userfields":null}""")
+        noContent()
+        api.setProductFlag(5, ProductFlag.PARENT_PRODUCT, true)
+        taken()
+        val userfield = taken()
+        assertEquals("PUT", userfield.method)
+        assertEquals("/api/userfields/products/5", userfield.path)
+        assertEquals("""{"parent_product":"1"}""", userfield.body.readUtf8())
     }
 
     @Test

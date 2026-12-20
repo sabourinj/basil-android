@@ -368,12 +368,16 @@ fun SetupExtrasSheet(
     defaultScanOnly: Boolean = false,
     // Basil Server offers its own Gemini key, so this device needn't have one
     serverGemini: Boolean = false,
+    // An admin set Scan only for this user on Basil Server, so it isn't asked
+    scanOnlyLocked: Boolean = false,
+    // An admin turned Gemini off for this user: no key is asked for
+    aiAllowed: Boolean = true,
 ) {
     var useServerGemini by rememberSaveable { mutableStateOf(true) }
     var useCamera by rememberSaveable { mutableStateOf(defaultUseCamera) }
     var scanOnly by rememberSaveable { mutableStateOf(defaultScanOnly) }
     // Scan only suits a dedicated scanner, so it's asked once the camera is out of the picture
-    val askScanOnly = inSetup && (!hasCamera || (askScanner && !useCamera))
+    val askScanOnly = inSetup && !scanOnlyLocked && (!hasCamera || (askScanner && !useCamera))
     var geminiKey by rememberSaveable { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
@@ -391,6 +395,12 @@ fun SetupExtrasSheet(
             if (askScanOnly) scanOnly else if (inSetup) false else null,
             serverGemini && useServerGemini && !skipGemini,
         )
+    }
+
+    // Nothing left to ask
+    if (!aiAllowed && !askScanner && !askScanOnly) {
+        LaunchedEffect(Unit) { finish(skipGemini = true) }
+        return
     }
 
     BasilSheet(onDismiss = { finish(skipGemini = true) }) {
@@ -435,6 +445,13 @@ fun SetupExtrasSheet(
                 onClick = { scanOnly = false },
             )
             Spacer(modifier = Modifier.height(4.dp))
+        }
+
+        if (!aiAllowed) {
+            Button(onClick = { finish(skipGemini = true) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("Start scanning")
+            }
+            return@BasilSheet
         }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

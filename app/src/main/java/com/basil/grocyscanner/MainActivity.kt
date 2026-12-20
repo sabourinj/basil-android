@@ -83,6 +83,10 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     private var grocyKeyUser by mutableStateOf<String?>(null)
     // Basil Server holds a Gemini key this device may use: checked each time Basil connects
     private var serverGemini by mutableStateOf(false)
+    // Set for this user by an admin on Basil Server (/api/basil/me): Scan only, which the device
+    // can't turn off, and whether AI is allowed at all. Kept, so they hold offline too.
+    private var userScanOnly by mutableStateOf(false)
+    private var aiAllowed by mutableStateOf(true)
 
     // Set when a low-stock or expiring notification is tapped: open the Shop tab
     private var openRestockRequest by mutableStateOf(false)
@@ -251,6 +255,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         val savedUrl = sharedPrefs.getString("API_URL", null)
         val savedToken = sharedPrefs.getString("API_TOKEN", null)
         serverGemini = sharedPrefs.getBoolean(GeminiAccess.PREF_SERVER, false)
+        userScanOnly = sharedPrefs.getBoolean(USER_SCAN_ONLY, false)
+        aiAllowed = sharedPrefs.getBoolean(GeminiAccess.PREF_ALLOWED, true)
 
         // Turning the device doesn't restart Basil (see configChanges in the manifest),
         // so scans, results and open prompts survive it
@@ -272,7 +278,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 // The tab Settings returns to: the last one from the tab bar
                 var lastBarTab by rememberSaveable { mutableStateOf(BasilTab.SCAN) }
                 // Scan only, for a dedicated scanner: no tab bar, so nothing but Scan and Settings
-                var scanOnly by remember { mutableStateOf(sharedPrefs.getBoolean(SCAN_ONLY, false)) }
+                var deviceScanOnly by remember { mutableStateOf(sharedPrefs.getBoolean(SCAN_ONLY, false)) }
+                // This device's Scan only, or the user's on Basil Server, which the device can't turn off
+                val scanOnly = deviceScanOnly || userScanOnly
                 if (openRestockRequest) {
                     // A notification opens Shop, except where there are no tabs to leave it by
                     if (!scanOnly) shellTab = BasilTab.RESTOCK
@@ -351,7 +359,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     }
                     if (scanOnlyChoice != null) {
                         sharedPrefs.edit { putBoolean(SCAN_ONLY, scanOnlyChoice) }
-                        scanOnly = scanOnlyChoice
+                        deviceScanOnly = scanOnlyChoice
                         if (scanOnlyChoice) lastBarTab = BasilTab.SCAN
                     }
                     saveGemini(geminiKey, useServer = geminiKey == null && useServerGemini)
@@ -472,6 +480,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                             .onSuccess { result ->
                                                 serverGemini = result.serverGemini
                                                 sharedPrefs.edit { putBoolean(GeminiAccess.PREF_SERVER, result.serverGemini) }
+                                                // Setup's next sheet leaves out what an admin set for this user
+                                                runCatching { GrocyClientFactory.create(url, key).getSystemInfo() }
+                                                    .onSuccess { loadUserOptions(url, key, it.userOptions, sharedPrefs) }
                                             }
                                     },
                                     onConnected = { url, key ->
@@ -503,6 +514,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     serverGemini = serverGemini,
                                     // A scan from a built-in scanner during setup suggests a dedicated one
                                     defaultScanOnly = scanOnly || sawHardwareScan,
+                                    scanOnlyLocked = userScanOnly,
+                                    aiAllowed = aiAllowed,
                                 )
                             }
                         }
@@ -525,7 +538,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                             }
                             val vmLocations by it.locations.collectAsState()
                             val deviceSettings = DeviceSettings(
-                                isAiEnabled = aiEnabledState,
+                                isAiEnabled = aiEnabledState && aiAllowed,
                                 onToggleAi = { enabled ->
                                     aiEnabledState = enabled
                                     sharedPrefs.edit { putBoolean("AI_ENABLED", enabled) }
@@ -615,8 +628,10 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     sharedPrefs.edit { putBoolean(PRODUCE_ENABLED, enabled) }
                                 },
                                 isScanOnly = scanOnly,
+                                scanOnlyLocked = userScanOnly,
+                                aiAllowed = aiAllowed,
                                 onToggleScanOnly = { enabled ->
-                                    scanOnly = enabled
+                                    deviceScanOnly = enabled
                                     sharedPrefs.edit { putBoolean(SCAN_ONLY, enabled) }
                                     // Scan is the one screen left
                                     if (enabled) {
@@ -662,8 +677,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                         // scanner, aren't about the account; keep them
                                         putString(ScreenOrientation.PREF_KEY, screenOrientation.prefValue)
                                         putString(ScreenTimeout.PREF_KEY, screenTimeoutState.prefValue)
-                                        putBoolean(SCAN_ONLY, scanOnly)
+                                        putBoolean(SCAN_ONLY, deviceScanOnly)
                                     }
+                                    // The admin's settings were for that account
+                                    userScanOnly = false
+                                    aiAllowed = true
                                     // Queued lookups read the server at run time, so one left
                                     // waiting could write into the next Grocy connected
                                     WorkManager.getInstance(applicationContext).cancelAllWork()
@@ -756,8 +774,23 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         const val PURCHASE_LOCATION_ID = "PURCHASE_LOCATION_ID"
         const val PURCHASE_LOCATION_NAME = "PURCHASE_LOCATION_NAME"
         const val SCAN_ONLY = "SCAN_ONLY"
+        // Scan only set for this user on Basil Server (/api/basil/me)
+        const val USER_SCAN_ONLY = "USER_SCAN_ONLY"
         // The produce button on Scan; on unless turned off in Settings
         const val PRODUCE_ENABLED = "PRODUCE_ENABLED"
+    }
+
+    // What an admin set for this user on Basil Server; a server without it allows everything.
+    // Unreachable, the last answer stands.
+    private suspend fun loadUserOptions(url: String, token: String, offered: Boolean, prefs: android.content.SharedPreferences) {
+        val me = if (offered) runCatching { GrocyClientFactory.create(url, token).getMe() }.getOrNull() else null
+        if (me == null && offered) return
+        userScanOnly = me?.scanOnly ?: false
+        aiAllowed = me?.aiAllowed ?: true
+        prefs.edit {
+            putBoolean(USER_SCAN_ONLY, userScanOnly)
+            putBoolean(GeminiAccess.PREF_ALLOWED, aiAllowed)
+        }
     }
 
     // Gemini calls use this device's key, or Basil Server's when it offers one (see GeminiAccess)
@@ -778,10 +811,15 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
                     (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
+                    loadUserOptions(url, token, info.userOptions, prefs)
                 }
                 .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
             try {
-                runInitialSetup(grocyApi, flagColumns = systemInfo.getOrNull()?.productFlags == true)
+                runInitialSetup(
+                    grocyApi,
+                    flagColumns = systemInfo.getOrNull()?.productFlags == true,
+                    fieldColumns = systemInfo.getOrNull()?.productFields == true,
+                )
             } catch (e: Exception) {
                 Log.e("BasilDebug", "Schema setup failed, but continuing: ${e.message}")
             }
@@ -804,15 +842,16 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     }
 
     // flagColumns: the server keeps Leftover and Do Not Buy in product columns (Basil Server),
-    // so their userfields aren't made
-    private suspend fun runInitialSetup(api: GrocyScanApi, flagColumns: Boolean) {
+    // so their userfields aren't made. fieldColumns: the same for Parent Product, a group's
+    // Expiration Strategy and a barcode's Auto Print Label.
+    private suspend fun runInitialSetup(api: GrocyScanApi, flagColumns: Boolean, fieldColumns: Boolean) {
         val existingFields = api.getUserfieldDefinitions()
 
         // 1. Expiration Strategy for Product Groups
         val expStrategyExists = existingFields.any {
             it.name == "expiration_strategy" && it.entity == "product_groups"
         }
-        if (!expStrategyExists) {
+        if (!expStrategyExists && !fieldColumns) {
             Log.d("BasilDebug", "Injecting expiration_strategy field...")
             api.createUserfield(UserfieldCreateRequest())
         }
@@ -821,7 +860,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         val autoPrintExists = existingFields.any {
             it.name == "auto_print_label" && it.entity == "product_barcodes"
         }
-        if (!autoPrintExists) {
+        if (!autoPrintExists && !fieldColumns) {
             Log.d("BasilDebug", "Injecting auto_print_label field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "auto_print_label",
@@ -851,7 +890,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         val parentProductExists = existingFields.any {
             it.name == "parent_product" && it.entity == "products"
         }
-        if (!parentProductExists) {
+        if (!parentProductExists && !fieldColumns) {
             Log.d("BasilDebug", "Injecting parent_product field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "parent_product",

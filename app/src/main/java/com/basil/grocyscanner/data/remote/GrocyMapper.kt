@@ -240,7 +240,7 @@ object GrocyMapper {
                 .toMap()
 
         return products
-            .filterNot { product -> parseBooleanUserfield(product.userfields, USERFIELD_PARENT_PRODUCT) }
+            .filterNot { product -> product.isFlagged(ProductFlag.PARENT_PRODUCT) }
             .flatMap { product ->
             val stockEntry = stockByProductId[product.id]
             val summaryRawAmount = when {

@@ -172,6 +172,10 @@ class DeviceSettings(
     // A dedicated scanner (PDA): only the Scan screen, without the tab bar
     val isScanOnly: Boolean,
     val onToggleScanOnly: (Boolean) -> Unit,
+    // Scan only is set for this user on Basil Server, so the device can't turn it off
+    val scanOnlyLocked: Boolean = false,
+    // False: an admin turned AI off for this user on Basil Server, a key of their own included
+    val aiAllowed: Boolean = true,
     val locations: List<GrocyLocation>,
     // Null id is "Item defaults"; the name is what was saved, for showing a location
     // that has since been deleted in Grocy
@@ -296,9 +300,11 @@ fun SettingsSheet(
                 SwitchRow(
                     icon = Icons.Default.Apps,
                     title = "Scan only",
-                    subtitle = "For a dedicated PDA: just the Scan screen, with no tab bar.",
+                    subtitle = if (device.scanOnlyLocked) "Set for your account by an admin on Basil Server."
+                        else "For a dedicated PDA: just the Scan screen, with no tab bar.",
                     checked = device.isScanOnly,
                     onCheckedChange = device.onToggleScanOnly,
+                    enabled = !device.scanOnlyLocked,
                     testTag = "settings_scan_only_switch",
                 )
             })
@@ -491,13 +497,16 @@ fun SettingsSheet(
                 SwitchRow(
                     icon = Icons.Default.Psychology,
                     title = "Gemini AI",
-                    subtitle = if (device.serverGemini && !device.hasGeminiKey) {
+                    subtitle = if (!device.aiAllowed) {
+                        "Turned off for your account by an admin on Basil Server"
+                    } else if (device.serverGemini && !device.hasGeminiKey) {
                         "Names products, reads expiry dates and estimates prices, with Basil Server's key"
                     } else {
                         "Names products, reads expiry dates and estimates prices"
                     },
                     checked = device.isAiEnabled,
                     onCheckedChange = device.onToggleAi,
+                    enabled = device.aiAllowed,
                 )
             })
             if (device.isAiEnabled) {
@@ -1012,12 +1021,14 @@ private fun SwitchRow(
     testTag: String? = null,
     // Drawn in place of [icon], for an icon that isn't a vector
     leading: (@Composable () -> Unit)? = null,
+    // False: shown, but set elsewhere (by an admin on Basil Server)
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1027,6 +1038,7 @@ private fun SwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
         )
     }

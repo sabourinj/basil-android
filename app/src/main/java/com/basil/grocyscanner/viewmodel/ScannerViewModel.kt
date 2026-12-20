@@ -716,7 +716,7 @@ class ScannerViewModel(
     private suspend fun isAutoPrint(barcodeId: Int?): Boolean {
         if (barcodeId == null) return false
         return try {
-            (api.getBarcodeUserfields(barcodeId)["auto_print_label"]?.toString() ?: "0") == "1"
+            api.isBarcodeAutoPrint(barcodeId)
         } catch (_: Exception) {
             false
         }

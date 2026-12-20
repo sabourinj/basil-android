@@ -10,13 +10,45 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import java.util.Locale
 
-/** What Grocy has turned on: its feature flags, as /system/config gives them. */
+/**
+ * What Grocy has turned on (its feature flags, as /system/config gives them), and on Basil Server
+ * what this user may do in each module: None, View, Edit or Manage ([modules], from
+ * /basil/me/modules). Null [modules] means everything is allowed, as on grocy.
+ */
 data class GrocyFeatures(
     val recipes: Boolean = true,
     val chores: Boolean = true,
     val mealPlan: Boolean = true,
+    val modules: Map<String, String>? = null,
 ) {
+    /** Whether this user has at least [level] ("view", "edit" or "manage") in [module]. */
+    fun can(module: String, level: String): Boolean {
+        val have = modules ?: return true
+        return rank(have[module] ?: "edit") >= rank(level)
+    }
+
+    /** Stock and the shopping list show unless they're None; Scan adds and consumes, so needs Edit. */
+    val stock: Boolean get() = can("stock", "view")
+    val scan: Boolean get() = can("stock", "edit")
+    val shoppingList: Boolean get() = can("shopping_list", "view")
+
+    /** A custom entity's level key. */
+    fun canEntity(id: Int, level: String): Boolean = can("entity:$id", level)
+
+    /** The flags with this user's levels folded in: a module that is None is off. */
+    fun withModules(levels: Map<String, String>?): GrocyFeatures {
+        val with = copy(modules = levels)
+        return with.copy(
+            recipes = recipes && with.can("recipes", "view"),
+            chores = chores && with.can("chores", "view"),
+            mealPlan = mealPlan && with.can("meal_plan", "view"),
+        )
+    }
+
     companion object {
+        private val LEVELS = listOf("none", "view", "edit", "manage")
+        private fun rank(level: String): Int = LEVELS.indexOf(level).let { if (it < 0) 2 else it }
+
         /** Grocy's flags; one it doesn't send is on, as on a Grocy too old to have it. */
         fun from(config: JsonObject): GrocyFeatures {
             fun flag(name: String): Boolean {
