@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.ui.more
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EditCalendar
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SkipNext
@@ -55,6 +57,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreDue
 import com.basil.grocyscanner.domain.model.ChoreGroup
+import com.basil.grocyscanner.domain.model.ChorePersonGroup
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.ui.components.ChoiceChip
 import com.basil.grocyscanner.ui.components.ChoiceChips
@@ -75,20 +84,28 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Grocy's chores by when they're due, each marked done with a tap, and whose turn it is. */
+/**
+ * Grocy's chores by when they're due, each marked done with a tap, and whose turn it is. Once
+ * anyone is assigned a chore, By person groups them under each person instead, like Basil Web.
+ */
 @Composable
 fun ChoresScreen(
     state: ChoresUiState,
     onRetry: () -> Unit,
     onOnlyMine: (Boolean) -> Unit,
+    onByPerson: (Boolean) -> Unit,
     onDone: (Int) -> Unit,
     onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val now = LocalDateTime.now()
-    val onlyMine = state.onlyMine && state.hasAssignments && state.myUserId != null
+    val byPerson = state.byPerson && state.hasAssignments
+    val onlyMine = state.onlyMine && state.hasAssignments && state.myUserId != null && !byPerson
     val groups = remember(state.chores, state.soonDays, onlyMine, state.myUserId) {
         ChoreSchedule.grouped(state.chores, now, state.soonDays, if (onlyMine) state.myUserId else null)
+    }
+    val people = remember(state.chores, state.people, state.soonDays, state.myUserId) {
+        ChoreSchedule.byPerson(state.chores, state.people, now, state.soonDays, state.myUserId)
     }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("chores_list"),
@@ -96,7 +113,20 @@ fun ChoresScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (state.hasAssignments && state.myUserId != null) {
+        if (state.hasAssignments) {
+            item {
+                ChoiceChips(
+                    options = listOf(
+                        ChoiceChip(false, "By when", Icons.Default.CalendarMonth),
+                        ChoiceChip(true, "By person", Icons.Default.Groups),
+                    ),
+                    selected = byPerson,
+                    onSelect = onByPerson,
+                    testTagPrefix = "chores_view",
+                )
+            }
+        }
+        if (state.hasAssignments && state.myUserId != null && !byPerson) {
             item {
                 ChoiceChips(
                     options = listOf(ChoiceChip(false, "Everyone's"), ChoiceChip(true, "My turn", Icons.Default.Person)),
@@ -108,6 +138,19 @@ fun ChoresScreen(
         }
         state.error?.let { error -> item { MoreErrorCard(error, onRetry) } }
         when {
+            byPerson -> people.forEach { group ->
+                if (group.shared && people.size > 1) item(key = "shared_divider") { SharedDivider() }
+                item(key = "person_${group.person?.id ?: "anyone"}") {
+                    PersonCard(
+                        group = group,
+                        now = now,
+                        enabled = !state.isBusy,
+                        onDone = onDone,
+                        onOpen = onOpen,
+                        onMore = { onByPerson(false) },
+                    )
+                }
+            }
             groups.isNotEmpty() -> groups.forEach { (group, rows) ->
                 item(key = "group_${group.name}") {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) {
@@ -201,6 +244,181 @@ private fun ChoreTags(chore: Chore, due: ChoreDue, mine: Boolean) {
             } else {
                 Tag("$name's turn", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, Icons.Default.Person)
             }
+        }
+    }
+}
+
+// By person: the line that sets the shared chores apart from the people above them
+@Composable
+private fun SharedDivider() {
+    val line = MaterialTheme.colorScheme.outline
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp).testTag("chores_shared_divider"),
+    ) {
+        Text(
+            "SHARED · ANYONE CAN DO THESE",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Canvas(Modifier.weight(1f).height(1.dp)) {
+            drawLine(
+                color = line,
+                start = Offset(0f, size.height / 2),
+                end = Offset(size.width, size.height / 2),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+            )
+        }
+    }
+}
+
+/**
+ * One person's card in By person: what's late, due today and due soon, or All done. The shared
+ * chores nobody is assigned to get a sunken card with a dashed edge and a group icon, so they read
+ * as a pool anyone can take rather than as one more person.
+ */
+@Composable
+private fun PersonCard(
+    group: ChorePersonGroup,
+    now: LocalDateTime,
+    enabled: Boolean,
+    onDone: (Int) -> Unit,
+    onOpen: (Int) -> Unit,
+    onMore: () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val hairline = MaterialTheme.colorScheme.outline
+    val (accent, accentContainer) = when {
+        group.late > 0 -> RedContent to RedContainer
+        group.dueNow > 0 -> AmberContent to AmberContainer
+        else -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
+    }
+    val frame = if (group.shared) {
+        Modifier.drawBehind {
+            val stroke = 1.dp.toPx()
+            drawRoundRect(
+                color = if (group.late > 0) RedContent.copy(alpha = 0.6f) else hairline,
+                topLeft = Offset(stroke / 2, stroke / 2),
+                size = Size(size.width - stroke, size.height - stroke),
+                cornerRadius = CornerRadius(18.dp.toPx()),
+                style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+            )
+        }
+    } else {
+        Modifier
+    }
+    Card(
+        shape = shape,
+        colors = CardDefaults.cardColors(
+            containerColor = if (group.shared) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+        ),
+        border = if (group.shared) {
+            null
+        } else {
+            BorderStroke(1.dp, if (group.late > 0) RedContent.copy(alpha = 0.5f) else hairline.copy(alpha = 0.35f))
+        },
+        modifier = Modifier.fillMaxWidth().then(frame).testTag(if (group.shared) "chores_anyone" else "chores_person_${group.person?.id}"),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
+            ) {
+                if (group.shared) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface),
+                    ) {
+                        Icon(Icons.Default.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(32.dp).clip(CircleShape).background(accentContainer),
+                    ) {
+                        Text(group.person?.name?.take(1)?.uppercase().orEmpty(), fontWeight = FontWeight.Bold, color = accent)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            group.person?.name ?: "Anyone",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (group.me) {
+                            Text(" (you)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (group.shared) {
+                        Text("Whoever gets to it first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                val status = when {
+                    group.late > 0 -> "${group.late} late"
+                    group.dueNow > 0 -> "${group.dueNow} today"
+                    else -> null
+                }
+                status?.let { Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accent) }
+            }
+            if (group.dueNow == 0) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
+                    }
+                    Text("All done!", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                }
+            }
+            group.rows.forEach { (chore, due) ->
+                PersonChoreRow(chore, due, now, enabled, onDone = { onDone(chore.id) }, onClick = { onOpen(chore.id) })
+            }
+            if (group.notYet > 0) {
+                TextButton(onClick = onMore, modifier = Modifier.testTag("chores_more_${group.person?.id ?: "anyone"}")) {
+                    Text("+${group.notYet} more not due yet", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonChoreRow(chore: Chore, due: ChoreDue, now: LocalDateTime, enabled: Boolean, onDone: () -> Unit, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .testTag("chore_${chore.id}"),
+    ) {
+        DoneButton(enabled = enabled, onClick = onDone, testTag = "chore_done_${chore.id}")
+        Column(modifier = Modifier.weight(1f)) {
+            Text(chore.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            chore.listed?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val label = ChoreSchedule.shortDue(chore, due, now)
+        when (due.group) {
+            ChoreGroup.OVERDUE -> Tag(label, RedContainer, RedContent)
+            ChoreGroup.TODAY -> Tag(label, AmberContainer, AmberContent)
+            else -> Tag(label, MaterialTheme.colorScheme.background.copy(alpha = 0.6f), MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

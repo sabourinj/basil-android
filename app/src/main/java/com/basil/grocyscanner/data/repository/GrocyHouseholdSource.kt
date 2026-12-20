@@ -17,6 +17,7 @@ import com.basil.grocyscanner.data.remote.GrocyUnitConversionDto
 import com.basil.grocyscanner.data.remote.GrocyUserDto
 import com.basil.grocyscanner.data.remote.GrocyUserObjectCreateRequest
 import com.basil.grocyscanner.data.remote.EntityMapper
+import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.FieldDraft
@@ -52,6 +53,8 @@ data class ChoresSnapshot(
     val soonDays: Int,
     // The user the API key belongs to, for My turn
     val myUserId: Int?,
+    // Grocy's users, for By person; empty when Grocy won't list them (it needs user admin)
+    val people: List<ChorePerson> = emptyList(),
 )
 
 /**
@@ -131,9 +134,15 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
                 chores = ChoreMapper.toChores(current.await(), definitions.await(), users.orEmpty()),
                 soonDays = soonDays.await(),
                 myUserId = myUserId,
+                people = ChoreMapper.toPeople(users.orEmpty()),
             )
         }
     }
+
+    /** Whether Chores shows By person rather than By when, as last chosen on this device. */
+    suspend fun choresByPerson(): Boolean = settingsStore.getCurrentSettings().choresByPerson
+
+    suspend fun setChoresByPerson(on: Boolean) = settingsStore.setChoresByPerson(on)
 
     suspend fun choreLog(choreId: Int): Result<List<ChoreLogEntry>> = call { api ->
         ChoreMapper.toLog(api.getChoreLog(choreId), users.orEmpty())

@@ -43,6 +43,8 @@ data class BasilSettings(
     val productBrand: Boolean = false,
     // The Stock list's order
     val stockSort: StockSort = StockSort.DEFAULT,
+    // Chores grouped by person rather than by when they're due
+    val choresByPerson: Boolean = false,
     // Each custom entity's view (List, Grid or Tiles) by entity id, as last chosen on this device
     val entityViews: Map<Int, EntityView> = emptyMap(),
     val backendMode: DatabaseBackendMode = DatabaseBackendMode.GROCY,
@@ -63,6 +65,8 @@ class SettingsDataStore(private val context: Context) {
         val UNKNOWN_BARCODE_LOOKUP = stringPreferencesKey("unknown_barcode_lookup")
         val PRODUCT_BRAND = booleanPreferencesKey("product_brand")
         val STOCK_SORT = stringPreferencesKey("stock_sort")
+        // "person" or "due", like Basil Web's choresView
+        val CHORES_VIEW = stringPreferencesKey("chores_view")
         val ENTITY_VIEWS = stringPreferencesKey("entity_views")
         val BACKEND_MODE = stringPreferencesKey("database_backend_mode")
         val GROCY_SERVER_URL = stringPreferencesKey("grocy_server_url")
@@ -82,6 +86,7 @@ class SettingsDataStore(private val context: Context) {
                 ?: if (prefs[Keys.AUTO_LOOKUP_UNKNOWN] == false) UnknownBarcodeLookup.OFF else UnknownBarcodeLookup.GROCY,
             productBrand = prefs[Keys.PRODUCT_BRAND] ?: false,
             stockSort = StockSort.fromName(prefs[Keys.STOCK_SORT]),
+            choresByPerson = prefs[Keys.CHORES_VIEW] == "person",
             entityViews = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
             backendMode = DatabaseBackendMode.GROCY,
             grocyServerUrl = serverUrl,
@@ -113,6 +118,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setStockSort(sort: StockSort) {
         context.basilSettingsStore.edit { it[Keys.STOCK_SORT] = sort.name }
+    }
+
+    suspend fun setChoresByPerson(on: Boolean) {
+        context.basilSettingsStore.edit { it[Keys.CHORES_VIEW] = if (on) "person" else "due" }
     }
 
     suspend fun setEntityView(entityId: Int, view: EntityView) {
