@@ -1,5 +1,7 @@
 package com.basil.grocyscanner.ui.more
 
+import com.basil.grocyscanner.ui.components.PinnedFooter
+import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,88 +93,82 @@ fun EntitySetupSheet(
         scrimColor = SheetScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
-                .testTag("entity_setup_sheet"),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        if (entity == null) "Add a list" else "Change ${entity.label}",
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        if (entity == null) "A list of your own, with the fields you choose" else "Its name, and the fields each item has",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                    .testTag("entity_setup_sheet"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                EditTitleRow(
+                    title = if (entity == null) "Add a list" else "Change ${entity.label}",
+                    subtitle = if (entity == null) "A list of your own, with the fields you choose" else "Its name, and the fields each item has",
+                    titleStyle = MaterialTheme.typography.titleLarge,
+                    deleteDescription = "Delete ${entity?.label.orEmpty()}",
+                    deleteTag = "entity_setup_delete",
+                    deleteEnabled = !isSaving,
+                    onDelete = if (entity != null) ({ confirmDelete = true }) else null,
+                )
+                OutlinedTextField(
+                    value = caption,
+                    onValueChange = { caption = it.take(100) },
+                    label = { Text("Name") },
+                    placeholder = { Text("Warranties") },
+                    supportingText = {
+                        Text(
+                            if (entity == null) "It also gets a short name from this, which can't change later" else "Its short name is ${entity.name}",
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("entity_setup_name"),
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it.take(200) },
+                    label = { Text("Description") },
+                    placeholder = { Text("What goes in it") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().testTag("entity_setup_description"),
+                )
                 if (entity != null) {
-                    IconButton(onClick = { confirmDelete = true }, enabled = !isSaving, modifier = Modifier.testTag("entity_setup_delete")) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete ${entity.label}", tint = MaterialTheme.colorScheme.error)
+                    Text("Fields", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+                    if (entity.fields.isEmpty()) {
+                        Text("None yet: add the first", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    entity.fields.forEachIndexed { i, field ->
+                        FieldRow(
+                            field = field,
+                            canUp = i > 0,
+                            canDown = i < entity.fields.lastIndex,
+                            enabled = !isSaving,
+                            onOpen = { onOpenField(field.id) },
+                            onMove = { by -> onMoveField(field.id, by) },
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onOpenField(null) },
+                        enabled = !isSaving,
+                        modifier = Modifier.fillMaxWidth().testTag("entity_setup_add_field"),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Add field", modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }
-            OutlinedTextField(
-                value = caption,
-                onValueChange = { caption = it.take(100) },
-                label = { Text("Name") },
-                placeholder = { Text("Warranties") },
-                supportingText = {
-                    Text(
-                        if (entity == null) "It also gets a short name from this, which can't change later" else "Its short name is ${entity.name}",
-                    )
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("entity_setup_name"),
-            )
-            OutlinedTextField(
-                value = description,
-                onValueChange = { description = it.take(200) },
-                label = { Text("Description") },
-                placeholder = { Text("What goes in it") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth().testTag("entity_setup_description"),
-            )
-            if (entity != null) {
-                Text("Fields", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
-                if (entity.fields.isEmpty()) {
-                    Text("None yet: add the first", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PinnedFooter {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
+                    Button(
+                        onClick = { onSave(caption, description, inMenu) },
+                        enabled = !isSaving && caption.isNotBlank(),
+                        modifier = Modifier.weight(1f).height(52.dp).testTag("entity_setup_save"),
+                    ) { Text(if (entity == null) "Next: fields" else "Save changes") }
                 }
-                entity.fields.forEachIndexed { i, field ->
-                    FieldRow(
-                        field = field,
-                        canUp = i > 0,
-                        canDown = i < entity.fields.lastIndex,
-                        enabled = !isSaving,
-                        onOpen = { onOpenField(field.id) },
-                        onMove = { by -> onMoveField(field.id, by) },
-                    )
-                }
-                OutlinedButton(
-                    onClick = { onOpenField(null) },
-                    enabled = !isSaving,
-                    modifier = Modifier.fillMaxWidth().testTag("entity_setup_add_field"),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Add field", modifier = Modifier.padding(start = 6.dp))
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
-                Button(
-                    onClick = { onSave(caption, description, inMenu) },
-                    enabled = !isSaving && caption.isNotBlank(),
-                    modifier = Modifier.weight(1f).height(52.dp).testTag("entity_setup_save"),
-                ) { Text(if (entity == null) "Next: fields" else "Save changes") }
             }
         }
     }
@@ -256,7 +252,15 @@ fun FieldDialog(
     LaunchedEffect(field?.id) { if (field == null) runCatching { focus.requestFocus() } }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (field == null) "Add field" else "Change field") },
+        title = {
+            EditTitleRow(
+                title = if (field == null) "Add field" else "Change field",
+                deleteDescription = "Delete ${field?.label.orEmpty()}",
+                deleteTag = "entity_field_delete",
+                deleteEnabled = !isSaving,
+                onDelete = if (field != null) ({ confirmDelete = true }) else null,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()).testTag("entity_field_dialog"),
@@ -294,12 +298,6 @@ fun FieldDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Required", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Switch(checked = draft.required, onCheckedChange = { draft = draft.copy(required = it) }, modifier = Modifier.testTag("entity_field_required"))
-                }
-                if (field != null) {
-                    TextButton(onClick = { confirmDelete = true }, enabled = !isSaving, modifier = Modifier.testTag("entity_field_delete")) {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        Text("Delete field", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 6.dp))
-                    }
                 }
             }
         },

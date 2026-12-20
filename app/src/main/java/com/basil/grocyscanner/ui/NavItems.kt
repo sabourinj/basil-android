@@ -1,5 +1,7 @@
 package com.basil.grocyscanner.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -114,7 +116,8 @@ fun ArrangeMenuDialog(
         onDismissRequest = onDismiss,
         title = { Text("Arrange the menu") },
         text = {
-            Column {
+            // Scrolls under Save and Cancel, which the dialog keeps in sight
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "Drag to reorder. The first ${NavOrder.BAR} are in the tab bar; the rest are on More." +
                         if (followsYou) " This order follows you to every device." else "",

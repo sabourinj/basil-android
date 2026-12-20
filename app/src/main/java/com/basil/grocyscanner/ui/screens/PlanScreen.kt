@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.screens
 
+import com.basil.grocyscanner.ui.components.PinnedFooter
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
@@ -583,55 +584,60 @@ internal fun MealSlotSheet(
         scrimColor = SheetScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text("Day", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { weekStart = weekStart.minusWeeks(1) }, modifier = Modifier.testTag("move_prev_week")) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous week")
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text("Day", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { weekStart = weekStart.minusWeeks(1) }, modifier = Modifier.testTag("move_prev_week")) {
+                        Icon(Icons.Default.ChevronLeft, contentDescription = "Previous week")
+                    }
+                    Text(
+                        weekStart.format(rangeFormat) + " – " + weekStart.plusDays(6).format(rangeFormat),
+                        style = MaterialTheme.typography.titleSmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { weekStart = weekStart.plusWeeks(1) }, modifier = Modifier.testTag("move_next_week")) {
+                        Icon(Icons.Default.ChevronRight, contentDescription = "Next week")
+                    }
                 }
-                Text(
-                    weekStart.format(rangeFormat) + " – " + weekStart.plusDays(6).format(rangeFormat),
-                    style = MaterialTheme.typography.titleSmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { weekStart = weekStart.plusWeeks(1) }, modifier = Modifier.testTag("move_next_week")) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Next week")
-                }
-            }
-            ChoiceChips(
-                options = (0L..6L).map { offset ->
-                    val date = weekStart.plusDays(offset)
-                    ChoiceChip(date, if (date == today) "Today" else date.format(dayFormat))
-                },
-                selected = day,
-                onSelect = { day = it },
-                testTagPrefix = "move_day",
-            )
-            if (sections.isNotEmpty()) {
-                Text("Meal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ChoiceChips(
-                    options = sections.map { ChoiceChip<Int?>(it.id, it.name) },
-                    selected = sectionId,
-                    onSelect = { sectionId = it },
-                    testTagPrefix = "move_section",
+                    options = (0L..6L).map { offset ->
+                        val date = weekStart.plusDays(offset)
+                        ChoiceChip(date, if (date == today) "Today" else date.format(dayFormat))
+                    },
+                    selected = day,
+                    onSelect = { day = it },
+                    testTagPrefix = "move_day",
                 )
+                if (sections.isNotEmpty()) {
+                    Text("Meal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ChoiceChips(
+                        options = sections.map { ChoiceChip<Int?>(it.id, it.name) },
+                        selected = sectionId,
+                        onSelect = { sectionId = it },
+                        testTagPrefix = "move_section",
+                    )
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
-                Button(
-                    onClick = { onPick(day, sectionId) },
-                    enabled = isChange(day, sectionId),
-                    modifier = Modifier.weight(1f).height(52.dp).testTag("move_save"),
-                ) { Text(actionLabel) }
+            PinnedFooter {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
+                    Button(
+                        onClick = { onPick(day, sectionId) },
+                        enabled = isChange(day, sectionId),
+                        modifier = Modifier.weight(1f).height(52.dp).testTag("move_save"),
+                    ) { Text(actionLabel) }
+                }
             }
         }
     }

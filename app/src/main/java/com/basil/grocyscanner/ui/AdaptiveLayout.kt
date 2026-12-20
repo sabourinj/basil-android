@@ -3,6 +3,7 @@ package com.basil.grocyscanner.ui
 import com.basil.grocyscanner.ui.theme.SheetPurple
 import com.basil.grocyscanner.ui.theme.SheetScrim
 import com.basil.grocyscanner.ui.components.ForwardScannerKeys
+import com.basil.grocyscanner.ui.components.PinnedFooter
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
@@ -139,6 +140,8 @@ private fun Pane(modifier: Modifier, scrolls: Boolean, content: @Composable Colu
  *
  * Styled like Basil's other sheets and dialogs. [highlight], when set, colours the sheet's
  * handle (or the dialog's edge), as the date prompt does to flash a scan it can't use.
+ *
+ * [footer] holds Save and Cancel: it is pinned under the rest, which scrolls behind it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,7 +150,8 @@ fun PromptDialog(
     padding: Dp,
     highlight: Color? = null,
     top: @Composable ColumnScope.(sideBySide: Boolean) -> Unit,
-    bottom: @Composable ColumnScope.(sideBySide: Boolean) -> Unit
+    bottom: @Composable ColumnScope.(sideBySide: Boolean) -> Unit = {},
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val config = LocalConfiguration.current
     val sideBySide = config.screenHeightDp.dp < ScreenLayout.COMPACT_HEIGHT &&
@@ -169,16 +173,20 @@ fun PromptDialog(
             }
         ) {
             ForwardScannerKeys()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(padding)
-                    .navigationBarsPadding(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                top(false)
-                bottom(false)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(padding)
+                        .then(if (footer == null) Modifier.navigationBarsPadding() else Modifier),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    top(false)
+                    bottom(false)
+                }
+                if (footer != null) PinnedFooter(horizontalPadding = padding, content = footer)
             }
         }
     } else {
@@ -190,13 +198,16 @@ fun PromptDialog(
                 border = highlight?.let { BorderStroke(2.dp, it) },
                 modifier = Modifier.widthIn(max = 680.dp).padding(horizontal = 24.dp, vertical = 8.dp)
             ) {
-                Row(
-                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(padding),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { top(true) }
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { bottom(true) }
+                Column {
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(padding),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { top(true) }
+                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { bottom(true) }
+                    }
+                    if (footer != null) PinnedFooter(horizontalPadding = padding, content = footer)
                 }
             }
         }

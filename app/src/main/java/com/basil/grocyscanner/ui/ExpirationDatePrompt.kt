@@ -132,8 +132,7 @@ fun ExpirationDatePrompt(
             testTagPrefix = "date_shortcut",
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
-
+    }, footer = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
