@@ -97,6 +97,7 @@ import com.basil.grocyscanner.ui.theme.SuccessGreen
 import com.basil.grocyscanner.ui.components.AiSparkle
 import com.basil.grocyscanner.ui.components.PhotoViewerHost
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
@@ -180,6 +181,12 @@ fun BasilShell(
     searchCameraOpens: Flow<Unit>? = null,
     // Scans in Scan only's Stock mode: they open the product's stock sheet, on any tab
     stockScans: Flow<String>? = null,
+    // Scans while a custom entity's screen is up (More › Books): they search it
+    listScans: Flow<String>? = null,
+    // Volume presses there: each opens its search camera
+    listCameraOpens: Flow<Unit>? = null,
+    // Told whether a custom entity's screen is up, so scans go to it rather than to Scan
+    onListShown: (Boolean) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var productTarget by remember { mutableStateOf<ProductTarget?>(null) }
@@ -260,6 +267,19 @@ fun BasilShell(
     }
     // Each entity has a search of its own
     LaunchedEffect(entityId) { viewModel.more.setEntityQuery("") }
+    // The custom entity whose screen is up, if one is: a scan searches it, never buys it as groceries
+    val listOnScreen = entityId.takeIf { selectedTab == BasilTab.MORE && morePage == MorePage.ENTITY }
+    val currentListOnScreen by rememberUpdatedState(listOnScreen)
+    SideEffect { onListShown(listOnScreen != null) }
+    DisposableEffect(Unit) { onDispose { onListShown(false) } }
+    fun scanIntoList(code: String) {
+        currentListOnScreen?.let { viewModel.more.scanIntoList(it, code) }
+    }
+    LaunchedEffect(listScans) { listScans?.collect { scanIntoList(it) } }
+    val openListCamera = rememberCameraScanner(onScan = { scanIntoList(it) }, closeOnVolumeKeys = listCameraOpens != null)
+    LaunchedEffect(listCameraOpens, cameraSearch) {
+        if (cameraSearch) listCameraOpens?.collect { openListCamera() }
+    }
     BackHandler(enabled = selectedTab == BasilTab.MORE && morePage != MorePage.HUB) { morePage = MorePage.HUB }
     // The More tab tapped again from one of its pages goes back to its list, like Back
     val reselectOrSelect: (BasilTab) -> Unit = { tab ->
@@ -704,6 +724,9 @@ fun BasilShell(
                                                 onFields = if (features.canEntity(entity.id, "manage")) ({ viewModel.more.openSetup(entity.id) }) else null,
                                                 view = com.basil.grocyscanner.domain.model.EntityView.of(uiState.settings.entityViews, entity.id),
                                                 onViewChange = { viewModel.setEntityView(entity.id, it) },
+                                                onScanSearch = if (cameraSearch) openListCamera else null,
+                                                onFind = { viewModel.more.findInList(entity.id, it) },
+                                                onAddWithCode = if (features.canEntity(entity.id, "edit")) ({ code -> viewModel.more.openItem(entity.id, null, code) }) else null,
                                             )
                                         }
                                     }
@@ -906,6 +929,7 @@ fun BasilShell(
                 onSaveAndPrint = if (features.itemLabels && features.labelPrinter) ({ values, pictures ->
                     viewModel.more.saveItem(values, pictures, print = true)
                 }) else null,
+                scans = viewModel.more.sheetScans,
             )
         }
     }

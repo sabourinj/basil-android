@@ -135,6 +135,12 @@ class FieldLookups internal constructor(
         }
     }
 
+    /** Looks [field]'s code up now, even one it opened with: a new item added from a scan. */
+    fun lookUpNow(field: UserField) {
+        lookedUp.remove(field.name)
+        run(field, values[field.name].orEmpty(), typed = false)
+    }
+
     private fun keyOf(source: String, code: String): String = FieldCodes.clean(source, code) ?: code.trim()
 }
 
@@ -168,6 +174,10 @@ fun rememberFieldLookups(
         )
     }
     if (onLookUp != null) {
+        // Added from a scan: the code it opened with is looked up straight away
+        LaunchedEffect(lookups) {
+            edit.lookUp?.let { name -> entity.fields.firstOrNull { it.name == name }?.let(lookups::lookUpNow) }
+        }
         entity.fields.filter { it.lookup != null }.forEach { field ->
             val value = values[field.name].orEmpty()
             key(field.name) {

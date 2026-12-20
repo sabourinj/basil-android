@@ -340,6 +340,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 val extrasScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
                 val inventoryScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
                 val stockScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
+                // A custom entity's screen (More › Books) is up: scans search it (BasilShell says)
+                var listShown by remember { mutableStateOf(false) }
+                val listScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
 
                 // AI goes on with a key for this device, or with Basil Server's (useServer)
                 fun saveGemini(key: String?, useServer: Boolean = false) {
@@ -373,28 +376,33 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 // Every scan lands here, from the hardware scanner's broadcast, a USB or
                 // Bluetooth scanner typing like a keyboard, or the camera
                 fun handleScan(scannedText: String, fromHardware: Boolean) {
-                    when (currentScreen) {
-                        "welcome" -> {
-                            if (fromHardware) sawHardwareScan = true
+                    val route = ScanRouting.route(
+                        screen = currentScreen,
+                        tab = shellTab,
+                        geminiSheetOpen = showGeminiSheet,
+                        listShown = listShown,
+                        scanOnlyStock = scanOnly && viewModel?.currentMode?.value == AppMode.INVENTORY,
+                    )
+                    // A hardware scan during setup suggests that's how this device scans
+                    if (fromHardware && currentScreen != "scanner") sawHardwareScan = true
+                    when (route) {
+                        ScanRoute.GROCY_SETUP -> {
                             showGrocySheet = true
                             grocySetupScans.tryEmit(scannedText)
                         }
-                        "extras" -> {
-                            if (fromHardware) sawHardwareScan = true
-                            extrasScans.tryEmit(scannedText)
-                        }
-                        "scanner" -> if (showGeminiSheet) {
-                            extrasScans.tryEmit(scannedText)
-                        } else if (shellTab == BasilTab.INVENTORY) {
-                            // On Inventory a scan looks the product up instead
-                            inventoryScans.tryEmit(scannedText)
-                        } else if (shellTab == BasilTab.AUDIT) {
-                            // Mid-audit a stray scan mustn't jump away and buy or consume
-                        } else if (scanOnly && viewModel?.currentMode?.value == AppMode.INVENTORY) {
+                        ScanRoute.EXTRAS_SHEET -> extrasScans.tryEmit(scannedText)
+                        // On Inventory a scan looks the product up instead
+                        ScanRoute.STOCK_SEARCH -> inventoryScans.tryEmit(scannedText)
+                        // On a list's screen it searches the list
+                        ScanRoute.LIST_SEARCH -> listScans.tryEmit(scannedText)
+                        // Mid-audit a stray scan mustn't jump away and buy or consume
+                        ScanRoute.IGNORE -> Unit
+                        ScanRoute.STOCK_SHEET -> {
                             // Scan only's Stock mode: the product's stock sheet, with its quick buttons
                             shellTab = BasilTab.SCAN
                             stockScans.tryEmit(scannedText)
-                        } else {
+                        }
+                        ScanRoute.SCAN -> {
                             // A scan shows its result, so bring the scanner forward
                             shellTab = BasilTab.SCAN
                             viewModel?.onBarcodeScanned(scannedText)
@@ -417,12 +425,15 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     // screen with no scanner) over to Scan with its camera starting
                     val scanCameraToggles = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
                     val searchCameraOpens = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+                    val listCameraOpens = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
                     var startScanCamera by remember { mutableStateOf(false) }
                     LaunchedEffect(Unit) {
                         cameraTriggers.collect {
-                            when (shellTab) {
-                                BasilTab.SCAN -> scanCameraToggles.tryEmit(Unit)
-                                BasilTab.INVENTORY -> searchCameraOpens.tryEmit(Unit)
+                            when {
+                                shellTab == BasilTab.SCAN -> scanCameraToggles.tryEmit(Unit)
+                                shellTab == BasilTab.INVENTORY -> searchCameraOpens.tryEmit(Unit)
+                                // A list's screen: its own search camera, like Stock's
+                                shellTab == BasilTab.MORE && listShown -> listCameraOpens.tryEmit(Unit)
                                 else -> {
                                     if (shellTab.inBar) lastBarTab = shellTab
                                     shellTab = BasilTab.SCAN
@@ -742,6 +753,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     stockScans = stockScans,
                                     cameraSearch = cameraScanEnabled,
                                     searchCameraOpens = if (volumeKeysActive) searchCameraOpens else null,
+                                    listScans = listScans,
+                                    listCameraOpens = if (volumeKeysActive) listCameraOpens else null,
+                                    onListShown = { listShown = it },
                                     scanContent = {
                                         ScanScreen(
                                             viewModel = it,
