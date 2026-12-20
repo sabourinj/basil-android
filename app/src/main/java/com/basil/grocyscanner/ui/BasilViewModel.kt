@@ -1343,7 +1343,7 @@ class BasilViewModel(
 
     /**
      * The next time [meal] can go on the plan: the first open one of Grocy's sections by
-     * that name (today's, if its time hasn't passed), else the next day's even if it has
+     * that name (today's, if it isn't over), else the next day's even if it has
      * something. Null when the plan has no such section, so the ideas ask where.
      */
     private fun slotForMeal(meal: String): com.basil.grocyscanner.domain.model.MealSlot? {
@@ -1352,8 +1352,8 @@ class BasilViewModel(
         val today = LocalDate.now()
         val now = java.time.LocalTime.now()
         week.openMeals(today, now).firstOrNull { it.section?.id == section.id }?.let { return it }
-        val time = section.timeInfo?.let { com.basil.grocyscanner.domain.model.parseMealTime(it) }
-        val day = if (time != null && now.isAfter(time)) today.plusDays(1) else today
+        val over = com.basil.grocyscanner.domain.model.mealIsOver(today, section.timeInfo, today, now, week.sections)
+        val day = if (over) today.plusDays(1) else today
         return com.basil.grocyscanner.domain.model.MealSlot(day, section)
     }
 
