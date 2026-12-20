@@ -44,6 +44,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -149,10 +151,13 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
         }
     }
 
-    /** Whether Chores shows By person rather than By when, as last chosen on this device. */
-    suspend fun choresByPerson(): Boolean = settingsStore.getCurrentSettings().choresByPerson
+    /** Chores' view, By person (first) and My turn (second): the user's on Basil Server, else this device's. */
+    fun choresViews(): kotlinx.coroutines.flow.Flow<Pair<Boolean, Boolean>> =
+        settingsStore.settingsFlow.map { it.choresByPerson to it.choresMine }.distinctUntilChanged()
 
     suspend fun setChoresByPerson(on: Boolean) = settingsStore.setChoresByPerson(on)
+
+    suspend fun setChoresMine(on: Boolean) = settingsStore.setChoresMine(on)
 
     suspend fun choreLog(choreId: Int): Result<List<ChoreLogEntry>> = call { api ->
         ChoreMapper.toLog(api.getChoreLog(choreId), users.orEmpty())

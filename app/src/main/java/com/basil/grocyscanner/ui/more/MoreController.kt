@@ -58,9 +58,10 @@ data class ChoresUiState(
     val myUserId: Int? = null,
     // Grocy's users, for By person
     val people: List<ChorePerson> = emptyList(),
-    // Just the chores whose turn is yours
+    // Just the chores whose turn is yours; in By person, just your own group
     val onlyMine: Boolean = false,
-    // Grouped by person rather than by when they're due; remembered on the device
+    // Grouped by person rather than by when they're due
+
     val byPerson: Boolean = false,
     // The chore open in its sheet, and its latest times done
     val openId: Int? = null,
@@ -156,6 +157,11 @@ class MoreController(
 
     private var recipesJob: Job? = null
     private var choresJob: Job? = null
+
+    init {
+        // Chores' view and My turn as kept (and synced from Basil Server, which may change them)
+        scope.launch { source.choresViews().collect { (byPerson, mine) -> _chores.update { it.copy(byPerson = byPerson, onlyMine = mine) } } }
+    }
 
     /** Grocy's feature flags, and what's due among the chores for the More tab's badge. */
     fun load() {
@@ -292,10 +298,6 @@ class MoreController(
         choresJob?.cancel()
         _chores.update { it.copy(isLoading = true, error = null) }
         choresJob = scope.launch {
-            if (!_chores.value.loaded) {
-                val byPerson = runCatching { source.choresByPerson() }.getOrDefault(false)
-                _chores.update { it.copy(byPerson = byPerson) }
-            }
             source.chores()
                 .onSuccess { snap ->
                     _chores.update {
@@ -307,7 +309,10 @@ class MoreController(
         }
     }
 
-    fun setOnlyMine(on: Boolean) = _chores.update { it.copy(onlyMine = on) }
+    fun setOnlyMine(on: Boolean) {
+        _chores.update { it.copy(onlyMine = on) }
+        scope.launch { runCatching { source.setChoresMine(on) } }
+    }
 
     fun setByPerson(on: Boolean) {
         _chores.update { it.copy(byPerson = on) }

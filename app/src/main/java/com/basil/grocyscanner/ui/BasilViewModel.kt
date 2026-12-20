@@ -1277,7 +1277,7 @@ class BasilViewModel(
         viewModelScope.launch { repository.updateStockSort(sort) }
     }
 
-    /** A custom entity's view (List, Grid or Tiles), remembered on this device. */
+    /** A custom entity's view (List, Grid or Tiles); it follows the user on Basil Server (ViewPrefs). */
     fun setEntityView(entityId: Int, view: com.basil.grocyscanner.domain.model.EntityView) {
         viewModelScope.launch { repository.updateEntityView(entityId, view) }
     }
@@ -1957,6 +1957,8 @@ class BasilViewModel(
                 return@launch
             }
             sheetState.update { it.copy(isRefreshingBackend = true) }
+            // The user's views, in case they changed them on another device
+            launch { com.basil.grocyscanner.data.ViewPrefs.resync?.invoke() }
             repository.refreshFromBackend()
                 .onSuccess {
                     sheetState.update {
