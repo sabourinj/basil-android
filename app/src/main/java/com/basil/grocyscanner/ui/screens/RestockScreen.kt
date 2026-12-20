@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.screens
 
+import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.basil.grocyscanner.ui.PromptDialog
@@ -1176,9 +1177,14 @@ private fun ShoppingNotesEditor(
         onDismissRequest = onDismiss,
         padding = 20.dp,
         top = {
-            Text(
-                if (note.isEmpty) "Add notes" else "Edit notes",
-                style = MaterialTheme.typography.headlineSmall,
+            // Clearing saves straight to Grocy, so it only shows when there's something saved to clear
+            EditTitleRow(
+                title = if (note.isEmpty) "Add notes" else "Edit notes",
+                modifier = Modifier.fillMaxWidth(),
+                titleStyle = MaterialTheme.typography.headlineSmall,
+                deleteDescription = "Clear notes",
+                deleteTag = "shopping_note_clear",
+                onDelete = if (!note.isEmpty) ({ confirmClear = true }) else null,
             )
             Text(
                 "Saved to ${note.listName.ifBlank { "the shopping list" }}",
@@ -1197,20 +1203,6 @@ private fun ShoppingNotesEditor(
                     .fillMaxWidth()
                     .testTag("shopping_note_editor"),
             )
-            // Clearing saves straight to Grocy, so it only shows when there's something saved to clear
-            if (!note.isEmpty) {
-                TextButton(
-                    onClick = { confirmClear = true },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .testTag("shopping_note_clear"),
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Clear notes")
-                }
-            }
         },
         bottom = { sideBySide ->
             if (!sideBySide) Spacer(Modifier.height(16.dp))

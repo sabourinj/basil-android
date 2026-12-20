@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.more
 
+import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -527,17 +528,15 @@ fun EntityItemSheet(
                 .testTag("entity_item_sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(entity.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (edit.itemId != null && canEdit) {
-                    IconButton(onClick = { confirmDelete = true }, enabled = !isSaving, modifier = Modifier.testTag("entity_item_delete")) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
+            EditTitleRow(
+                title = title,
+                subtitle = entity.label,
+                titleStyle = MaterialTheme.typography.titleLarge,
+                deleteDescription = "Delete $title",
+                deleteTag = "entity_item_delete",
+                deleteEnabled = !isSaving,
+                onDelete = if (edit.itemId != null && canEdit) ({ confirmDelete = true }) else null,
+            )
             entity.fields.forEach { field ->
                 FieldInput(
                     field = field,

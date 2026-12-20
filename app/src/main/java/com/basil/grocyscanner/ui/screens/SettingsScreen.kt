@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.screens
 
+import com.basil.grocyscanner.ui.components.EditTitleRow
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.background
@@ -1325,7 +1326,14 @@ private fun ListEditDialog(
     var time by remember(edit) { mutableStateOf(edit.timeInfo) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (edit.id == null) "Add ${edit.what}" else "Edit ${edit.what}") },
+        title = {
+            EditTitleRow(
+                title = if (edit.id == null) "Add ${edit.what}" else "Edit ${edit.what}",
+                deleteDescription = "Delete ${edit.what}",
+                deleteTag = "settings_edit_delete",
+                onDelete = if (edit.id != null) onDelete else null,
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -1366,17 +1374,6 @@ private fun ListEditDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                }
-                if (edit.id != null) {
-                    TextButton(
-                        onClick = onDelete,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.testTag("settings_edit_delete"),
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Delete ${edit.what}")
-                    }
                 }
             }
         },

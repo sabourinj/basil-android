@@ -254,10 +254,15 @@ private fun BarcodeDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                Text(
-                    if (isNew) "Add barcode" else "Edit barcode",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+                EditTitleRow(
+                    title = if (isNew) "Add barcode" else "Edit barcode",
+                    modifier = Modifier.fillMaxWidth(),
+                    titleStyle = MaterialTheme.typography.headlineSmall,
+                    titleWeight = FontWeight.Bold,
+                    deleteDescription = "Delete barcode",
+                    deleteTag = "barcode_delete",
+                    deleteEnabled = !busy,
+                    onDelete = if (!isNew) ({ confirmDelete = true }) else null,
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
@@ -332,16 +337,6 @@ private fun BarcodeDialog(
                         )
                     }
                     Switch(checked = autoPrint, onCheckedChange = { autoPrint = it })
-                }
-                if (!isNew) {
-                    TextButton(
-                        onClick = { confirmDelete = true },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Delete barcode")
-                    }
                 }
             }
             error?.let {

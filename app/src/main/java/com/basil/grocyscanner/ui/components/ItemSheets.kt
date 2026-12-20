@@ -700,17 +700,12 @@ fun EditItemSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(
+                    DeleteIconButton(
+                        description = "Delete product",
                         onClick = { confirmDelete = true },
                         enabled = !isSaving,
                         modifier = Modifier.testTag("edit_delete_button"),
-                    ) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = stringResource(R.string.delete_action),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    }
+                    )
                 }
 
                 if (item.doNotBuy) {

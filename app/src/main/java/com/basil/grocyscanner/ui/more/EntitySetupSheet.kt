@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.more
 
+import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -99,26 +100,15 @@ fun EntitySetupSheet(
                 .testTag("entity_setup_sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        if (entity == null) "Add a list" else "Change ${entity.label}",
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        if (entity == null) "A list of your own, with the fields you choose" else "Its name, and the fields each item has",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (entity != null) {
-                    IconButton(onClick = { confirmDelete = true }, enabled = !isSaving, modifier = Modifier.testTag("entity_setup_delete")) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete ${entity.label}", tint = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
+            EditTitleRow(
+                title = if (entity == null) "Add a list" else "Change ${entity.label}",
+                subtitle = if (entity == null) "A list of your own, with the fields you choose" else "Its name, and the fields each item has",
+                titleStyle = MaterialTheme.typography.titleLarge,
+                deleteDescription = "Delete ${entity?.label.orEmpty()}",
+                deleteTag = "entity_setup_delete",
+                deleteEnabled = !isSaving,
+                onDelete = if (entity != null) ({ confirmDelete = true }) else null,
+            )
             OutlinedTextField(
                 value = caption,
                 onValueChange = { caption = it.take(100) },
@@ -256,7 +246,15 @@ fun FieldDialog(
     LaunchedEffect(field?.id) { if (field == null) runCatching { focus.requestFocus() } }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (field == null) "Add field" else "Change field") },
+        title = {
+            EditTitleRow(
+                title = if (field == null) "Add field" else "Change field",
+                deleteDescription = "Delete ${field?.label.orEmpty()}",
+                deleteTag = "entity_field_delete",
+                deleteEnabled = !isSaving,
+                onDelete = if (field != null) ({ confirmDelete = true }) else null,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()).testTag("entity_field_dialog"),
@@ -294,12 +292,6 @@ fun FieldDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Required", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Switch(checked = draft.required, onCheckedChange = { draft = draft.copy(required = it) }, modifier = Modifier.testTag("entity_field_required"))
-                }
-                if (field != null) {
-                    TextButton(onClick = { confirmDelete = true }, enabled = !isSaving, modifier = Modifier.testTag("entity_field_delete")) {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        Text("Delete field", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 6.dp))
-                    }
                 }
             }
         },
