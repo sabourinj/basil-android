@@ -7,7 +7,11 @@ import com.basil.grocyscanner.domain.model.ChoreLogEntry
 import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntitySetup
+import com.basil.grocyscanner.domain.model.EntityNumbering
 import com.basil.grocyscanner.domain.model.FieldDraft
+import com.basil.grocyscanner.domain.model.FoundItem
+import com.basil.grocyscanner.domain.model.ItemCodeChange
+import com.basil.grocyscanner.domain.model.ItemLabels
 import com.basil.grocyscanner.domain.model.EntityValues
 import com.basil.grocyscanner.domain.model.LookupResult
 import com.basil.grocyscanner.domain.model.FieldLookupSource
@@ -99,8 +103,13 @@ data class EntitiesUiState(
     val navigate: EntityNavigation? = null,
     // The databases a field's code can be looked up in (Basil Server), once read; null before
     val lookupSources: List<FieldLookupSource>? = null,
+    // The open item's label is being printed (Basil Server's item_labels)
+    val isPrinting: Boolean = false,
 ) {
     fun entity(id: Int?): UserEntity? = id?.let { entities.firstOrNull { e -> e.id == it } }
+
+    /** An item as last read, with its label code. */
+    fun item(entityId: Int, itemId: Int?): EntityItem? = itemId?.let { id -> items[entityId]?.firstOrNull { it.id == id } }
 }
 
 /** The entity sheet: a new entity when [entityId] is null. */
@@ -109,8 +118,11 @@ data class EntitySetupOpen(val entityId: Int?)
 /** The field dialog: a new field of [entityId] when [fieldId] is null. */
 data class FieldOpen(val entityId: Int, val fieldId: Int?)
 
-/** Go to entity [to]'s page, or More's list when null; with [from], only from that entity's page. */
-data class EntityNavigation(val to: Int?, val from: Int? = null)
+/**
+ * Go to entity [to]'s page, or More's list when null; with [from], only from that entity's page.
+ * [toMore] switches to the More tab first: an item a scan found, from Scan.
+ */
+data class EntityNavigation(val to: Int?, val from: Int? = null, val toMore: Boolean = false)
 
 /** An item of [entityId] open in its sheet: [itemId] null for a new one, and its values as first read. */
 data class EntityEdit(val entityId: Int, val itemId: Int?, val values: Map<String, String>)
@@ -429,8 +441,11 @@ class MoreController(
 
     fun closeItem() = _entities.update { it.copy(editing = null) }
 
-    /** Saves the open item with [values] and any new [pictures] (JPEG bytes by field). */
-    fun saveItem(values: Map<String, String>, pictures: Map<String, ByteArray>) {
+    /**
+     * Saves the open item with [values] and any new [pictures] (JPEG bytes by field); with [print]
+     * (Add & print label), its label prints once it's added.
+     */
+    fun saveItem(values: Map<String, String>, pictures: Map<String, ByteArray>, print: Boolean = false) {
         if (needsServer("Saving")) return
         val edit = _entities.value.editing ?: return
         val entity = _entities.value.entity(edit.entityId) ?: return
@@ -442,8 +457,17 @@ class MoreController(
         _entities.update { it.copy(isSaving = true) }
         scope.launch {
             source.saveEntityItem(entity, edit.itemId, values, pictures)
-                .onSuccess {
-                    message(if (edit.itemId == null) "Added to ${entity.label}" else "Saved")
+                .onSuccess { id ->
+                    val done = if (edit.itemId == null) "Added to ${entity.label}" else "Saved"
+                    if (print) {
+                        source.printItemLabel(id)
+                            .onSuccess { message("$done, label printing") }
+                            .onFailure { e -> message("$done, but the label didn't print: ${e.message}") }
+                        // Printing numbers an item without a code, and moves its entity's next number on
+                        loadEntities()
+                    } else {
+                        message(done)
+                    }
                     _entities.update { it.copy(editing = null) }
                     loadItems(entity.id)
                 }
@@ -473,6 +497,94 @@ class MoreController(
         }
     }
 
+    // ------------------------------------------------------------------ item labels (Basil Server)
+
+    /**
+     * Gives the open item a sticker's code, its entity's next number, or none. [onError] gets the
+     * server's reason (a code another item has is a 409 that says which); [onDone] runs once it's saved.
+     */
+    fun setItemCode(change: ItemCodeChange, onDone: () -> Unit = {}, onError: (String) -> Unit = message) {
+        if (needsServer("Changing an item's code")) return
+        val edit = _entities.value.editing ?: return
+        val itemId = edit.itemId ?: return
+        if (change is ItemCodeChange.Sticker) ItemLabels.stickerProblem(change.code)?.let { onError(it); return }
+        if (_entities.value.isSaving) return
+        _entities.update { it.copy(isSaving = true) }
+        scope.launch {
+            source.setItemCode(itemId, change)
+                .onSuccess { code ->
+                    setCodeLocally(edit.entityId, itemId, code)
+                    message(
+                        when (change) {
+                            is ItemCodeChange.Sticker -> "Its code is $code"
+                            ItemCodeChange.Number -> "Numbered $code"
+                            ItemCodeChange.Remove -> "Code removed"
+                        },
+                    )
+                    // Its entity's next number moved on
+                    if (change == ItemCodeChange.Number) loadEntities()
+                    onDone()
+                }
+                .onFailure { e -> onError(e.message ?: "Couldn't change its code.") }
+            _entities.update { it.copy(isSaving = false) }
+        }
+    }
+
+    /** Prints the open item's label; the server numbers it first when it has no code, so it's read again after. */
+    fun printItemLabel() {
+        if (needsServer("Printing labels")) return
+        val edit = _entities.value.editing ?: return
+        val itemId = edit.itemId ?: return
+        if (_entities.value.isPrinting) return
+        val hadCode = !_entities.value.item(edit.entityId, itemId)?.code.isNullOrBlank()
+        _entities.update { it.copy(isPrinting = true) }
+        scope.launch {
+            source.printItemLabel(itemId)
+                .onSuccess { code ->
+                    if (code != null) setCodeLocally(edit.entityId, itemId, code)
+                    message("Label printing")
+                    if (!hadCode) loadEntities()
+                    loadItems(edit.entityId)
+                }
+                .onFailure { e -> message("Couldn't print the label: ${e.message}") }
+            _entities.update { it.copy(isPrinting = false) }
+        }
+    }
+
+    /**
+     * An item a scanned code found (from Scan): its entity's page opens on the More tab, with the
+     * item in its sheet.
+     */
+    fun showFoundItem(found: FoundItem) {
+        scope.launch {
+            if (_entities.value.entity(found.entityId) == null) loadEntities()
+            if (_entities.value.entity(found.entityId) == null) {
+                message("Found it in ${found.entityLabel}, which this app can't show yet.")
+                return@launch
+            }
+            _entities.update { state ->
+                val items = state.items[found.entityId]
+                val merged = when {
+                    items == null -> listOf(found.item)
+                    items.any { it.id == found.item.id } -> items.map { if (it.id == found.item.id) found.item else it }
+                    else -> items + found.item
+                }
+                state.copy(
+                    items = state.items + (found.entityId to merged),
+                    editing = EntityEdit(found.entityId, found.item.id, found.item.values),
+                    setup = null,
+                    field = null,
+                    navigate = EntityNavigation(found.entityId, toMore = true),
+                )
+            }
+        }
+    }
+
+    private fun setCodeLocally(entityId: Int, itemId: Int, code: String?) = _entities.update { state ->
+        val items = state.items[entityId] ?: return@update state
+        state.copy(items = state.items + (entityId to items.map { if (it.id == itemId) it.copy(code = code) else it }))
+    }
+
     // ------------------------------------------------------------------ setting entities up
 
     /** Opens the sheet that adds an entity ([entityId] null) or changes one and its fields. */
@@ -487,13 +599,21 @@ class MoreController(
 
     fun consumeNavigate() = _entities.update { it.copy(navigate = null) }
 
-    /** Adds the entity or saves its name, description and side menu; a new one opens to get fields. */
-    fun saveEntity(caption: String, description: String, inMenu: Boolean) {
+    /**
+     * Adds the entity or saves its name, description and side menu; a new one opens to get fields.
+     * [numbering] is its code prefix and next number (Basil Server's item_labels), for one that exists.
+     */
+    fun saveEntity(caption: String, description: String, inMenu: Boolean, numbering: EntityNumbering? = null) {
         if (needsServer("Setting up lists")) return
         val state = _entities.value
         val open = state.setup ?: return
         if (caption.isBlank()) {
             message("Give it a name.")
+            return
+        }
+        val labels = numbering?.takeIf { _features.value.itemLabels }
+        labels?.problem()?.let {
+            message(it)
             return
         }
         if (state.isSettingUp) return
@@ -512,7 +632,7 @@ class MoreController(
                     }
                     .onFailure { e -> message("Couldn't add it: ${e.message}") }
             } else {
-                source.updateEntity(id, caption, description, inMenu)
+                source.updateEntity(id, caption, description, inMenu, labels)
                     .onSuccess {
                         loadEntities()
                         message("Saved ${caption.trim()}")

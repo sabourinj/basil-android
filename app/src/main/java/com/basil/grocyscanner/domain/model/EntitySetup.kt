@@ -16,9 +16,14 @@ data class FieldDraft(
     // Basil Server only (features field_scan and field_lookup)
     val scanBarcode: Boolean = false,
     val lookup: FieldLookupSetting? = null,
+    // Basil Server only (item_labels): it prints on the item's label
+    val onLabel: Boolean = false,
 ) {
     /** Whether its kind holds a code, so it may scan one and look it up. */
     val holdsCode: Boolean get() = FieldLookup.holdsCode(type)
+
+    /** Whether its kind can print on a label: pictures and files can't. */
+    val canBeOnLabel: Boolean get() = ItemLabels.canBeOnLabel(type)
 
     val isList: Boolean get() = type.startsWith("preset")
 
@@ -36,7 +41,7 @@ data class FieldDraft(
 
     companion object {
         fun of(field: UserField?): FieldDraft = field?.let {
-            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required, it.scanBarcode, it.lookup)
+            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required, it.scanBarcode, it.lookup, it.onLabel)
         } ?: FieldDraft("")
     }
 }

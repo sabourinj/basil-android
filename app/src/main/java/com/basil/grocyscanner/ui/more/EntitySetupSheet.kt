@@ -62,6 +62,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import com.basil.grocyscanner.domain.model.EntityNumbering
+import com.basil.grocyscanner.domain.model.ItemLabels
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.domain.model.EntitySetup
@@ -83,15 +86,21 @@ fun EntitySetupSheet(
     entity: UserEntity?,
     itemCount: Int?,
     isSaving: Boolean,
-    onSave: (caption: String, description: String, inMenu: Boolean) -> Unit,
+    onSave: (caption: String, description: String, inMenu: Boolean, numbering: EntityNumbering?) -> Unit,
     onDelete: () -> Unit,
     onOpenField: (fieldId: Int?) -> Unit,
     onMoveField: (fieldId: Int, by: Int) -> Unit,
     onDismiss: () -> Unit,
+    // Basil Server's item_labels: its items are numbered from a code prefix
+    itemLabels: Boolean = false,
 ) {
     // A new entity is shown again as itself once added, so this starts over then
     var caption by remember(entity?.id) { mutableStateOf(entity?.label.orEmpty()) }
     var description by remember(entity?.id) { mutableStateOf(entity?.description.orEmpty()) }
+    var codePrefix by remember(entity?.id) { mutableStateOf(entity?.codePrefix.orEmpty()) }
+    var codeNext by remember(entity?.id) { mutableStateOf((entity?.codeNext ?: 1).toString()) }
+    val numbering = if (itemLabels && entity != null) EntityNumbering(codePrefix, codeNext) else null
+    val numberingProblem = numbering?.problem()
     // No switch for it: a new list joins the menu, and tap and hold arranges where it sits
     val inMenu = entity?.showInMenu ?: true
     var confirmDelete by remember { mutableStateOf(false) }
@@ -108,8 +117,8 @@ fun EntitySetupSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onDismiss, colors = PinnedFooterDefaults.outlinedButtonColors(), modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
                 Button(
-                    onClick = { onSave(caption, description, inMenu) },
-                    enabled = !isSaving && caption.isNotBlank(),
+                    onClick = { onSave(caption, description, inMenu, numbering) },
+                    enabled = !isSaving && caption.isNotBlank() && numberingProblem == null,
                     modifier = Modifier.weight(1f).height(52.dp).testTag("entity_setup_save"),
                 ) { Text(if (entity == null) "Next: fields" else "Save changes") }
             }
@@ -154,6 +163,36 @@ fun EntitySetupSheet(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth().testTag("entity_setup_description"),
                 )
+                if (numbering != null) {
+                    Text("Item labels", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = codePrefix,
+                            onValueChange = { codePrefix = it.take(9) },
+                            label = { Text("Code prefix") },
+                            placeholder = { Text("BK") },
+                            isError = ItemLabels.prefixProblem(codePrefix) != null,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                            modifier = Modifier.weight(1f).testTag("entity_setup_code_prefix"),
+                        )
+                        OutlinedTextField(
+                            value = codeNext,
+                            onValueChange = { typed -> codeNext = typed.filter { it.isDigit() }.take(9) },
+                            label = { Text("Next number") },
+                            isError = ItemLabels.nextProblem(codeNext) != null,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f).testTag("entity_setup_code_next"),
+                        )
+                    }
+                    Text(
+                        numberingProblem ?: ItemLabels.numberingHint(codePrefix, codeNext),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (numberingProblem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("entity_setup_code_hint"),
+                    )
+                }
                 if (entity != null) {
                     Text("Fields", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
                     if (entity.fields.isEmpty()) {
@@ -366,7 +405,8 @@ private fun FieldRow(field: UserField, canUp: Boolean, canDown: Boolean, enabled
                 Text(
                     EntitySetup.describe(field) +
                         (if (field.scanBarcode) " · Scans a barcode" else "") +
-                        (if (field.lookup != null) " · Looks it up" else ""),
+                        (if (field.lookup != null) " · Looks it up" else "") +
+                        (if (field.onLabel && ItemLabels.canBeOnLabel(field.type)) " · On label" else ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -402,6 +442,8 @@ fun FieldDialog(
     canScan: Boolean = false,
     canLookUp: Boolean = false,
     sources: List<FieldLookupSource>? = null,
+    // Basil Server's item_labels: Print on label
+    canLabel: Boolean = false,
 ) {
     var draft by remember(field?.id) { mutableStateOf(FieldDraft.of(field)) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -455,6 +497,23 @@ fun FieldDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Required", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Switch(checked = draft.required, onCheckedChange = { draft = draft.copy(required = it) }, modifier = Modifier.testTag("entity_field_required"))
+                }
+                if (canLabel && draft.canBeOnLabel) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Print on label", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = draft.onLabel,
+                                onCheckedChange = { draft = draft.copy(onLabel = it) },
+                                modifier = Modifier.testTag("entity_field_on_label"),
+                            )
+                        }
+                        Text(
+                            "The first ticked field is the label's name; the rest print under it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (draft.holdsCode && (canScan || canLookUp)) {
                     CodeSettings(

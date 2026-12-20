@@ -29,6 +29,8 @@ import com.basil.grocyscanner.ui.more.ChoresScreen
 import com.basil.grocyscanner.ui.more.EntityItemSheet
 import com.basil.grocyscanner.ui.more.EntitySetupSheet
 import com.basil.grocyscanner.ui.more.FieldDialog
+import com.basil.grocyscanner.ui.more.ItemLabelActions
+import com.basil.grocyscanner.domain.model.ItemLabels
 import com.basil.grocyscanner.ui.more.EntityScreen
 import com.basil.grocyscanner.ui.more.MoreHub
 import com.basil.grocyscanner.ui.more.MorePage
@@ -822,6 +824,8 @@ fun BasilShell(
     // A new entity's page once it's added; More's list once the one on screen is deleted
     LaunchedEffect(entities.navigate) {
         val go = entities.navigate ?: return@LaunchedEffect
+        // An item a scan found, from Scan: its entity's page, on the More tab
+        if (go.toMore && selectedTab != BasilTab.MORE) onSelectTab(BasilTab.MORE)
         if (go.from == null || (morePage == MorePage.ENTITY && entityId == go.from)) {
             entityId = go.to
             morePage = if (go.to == null) MorePage.HUB else MorePage.ENTITY
@@ -841,6 +845,7 @@ fun BasilShell(
                 onOpenField = { fieldId -> entity?.let { viewModel.more.openField(it.id, fieldId) } },
                 onMoveField = { fieldId, by -> entity?.let { viewModel.more.moveField(it.id, fieldId, by) } },
                 onDismiss = viewModel.more::closeSetup,
+                itemLabels = features.itemLabels,
             )
         }
     }
@@ -858,6 +863,7 @@ fun BasilShell(
                 canScan = features.fieldScan,
                 canLookUp = features.fieldLookup,
                 sources = entities.lookupSources,
+                canLabel = features.itemLabels,
             )
         }
     }
@@ -878,6 +884,26 @@ fun BasilShell(
                 canScan = features.fieldScan,
                 onLookUp = if (features.fieldLookup) viewModel.more::lookUp else null,
                 onDownloadPicture = viewModel.more::downloadPicture,
+                // Basil Server's item labels: the item's code, Print label with the label printer on
+                code = entities.item(entity.id, edit.itemId)?.code,
+                labelActions = if (!features.itemLabels) null else {
+                    val canEditItem = features.canEntity(entity.id, "edit")
+                    val item = entities.item(entity.id, edit.itemId)
+                    ItemLabelActions(
+                        // Printing an item without a code numbers it, which needs Edit
+                        onPrint = if (features.labelPrinter && (canEditItem || item?.code != null)) viewModel.more::printItemLabel else null,
+                        onChange = if (canEditItem) ({ change, done, error ->
+                            if (error != null) viewModel.more.setItemCode(change, done, error) else viewModel.more.setItemCode(change, done)
+                        }) else null,
+                        canNumber = ItemLabels.canNumber(entity, item),
+                        isPrinting = entities.isPrinting,
+                        isSaving = entities.isSaving,
+                        online = online,
+                    )
+                },
+                onSaveAndPrint = if (features.itemLabels && features.labelPrinter) ({ values, pictures ->
+                    viewModel.more.saveItem(values, pictures, print = true)
+                }) else null,
             )
         }
     }

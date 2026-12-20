@@ -25,6 +25,10 @@ import com.basil.grocyscanner.domain.model.FieldLookup
 import com.basil.grocyscanner.domain.model.LookupAttribute
 import com.basil.grocyscanner.domain.model.LookupResult
 import com.basil.grocyscanner.domain.model.FieldLookupSource
+import com.basil.grocyscanner.domain.model.EntityNumbering
+import com.basil.grocyscanner.domain.model.FoundItem
+import com.basil.grocyscanner.domain.model.ItemCodeChange
+import com.basil.grocyscanner.domain.model.ItemLabels
 import com.basil.grocyscanner.data.remote.LookupResultDto
 import com.basil.grocyscanner.work.ProductPictureWorker
 import io.ktor.client.request.get
@@ -90,7 +94,12 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
         val modules = if (access) runCatchingIo { api.getMyModules() } else null
         // Who may add a custom entity: an admin there (not known means not)
         val admin = !access || runCatchingIo { api.getAdminMe() }?.isAdmin == true
-        flags.withModules(modules).copy(admin = admin, fieldScan = info?.fieldScan == true, fieldLookup = info?.fieldLookup == true)
+        flags.withModules(modules).copy(
+            admin = admin,
+            fieldScan = info?.fieldScan == true,
+            fieldLookup = info?.fieldLookup == true,
+            itemLabels = info?.itemLabels == true,
+        )
     }
 
     suspend fun recipes(): Result<List<Recipe>> = call { api ->
@@ -239,11 +248,40 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
         requireNotNull(api.createUserEntity(body).createdObjectId) { "The server didn't say which entity it added" }
     }
 
-    /** An entity's name, description and place in the side menu; its short name never changes. */
-    suspend fun updateEntity(id: Int, caption: String, description: String?, inMenu: Boolean): Result<Unit> = call { api ->
-        api.updateUserEntity(id, entityBody(caption, description, inMenu)).orThrow()
+    /**
+     * An entity's name, description and place in the side menu; its short name never changes. With
+     * [numbering] (Basil Server's item_labels), its code prefix and next number as typed too.
+     */
+    suspend fun updateEntity(
+        id: Int,
+        caption: String,
+        description: String?,
+        inMenu: Boolean,
+        numbering: EntityNumbering? = null,
+    ): Result<Unit> = call { api ->
+        val body = entityBody(caption, description, inMenu)
+        val labels = numbering?.let { ItemLabels.entityFields(it.prefix, it.next) }.orEmpty()
+        api.updateUserEntity(id, JsonObject(body + labels)).orThrow()
         Unit
     }
+
+    // ------------------------------------------------------------------ item labels (Basil Server)
+
+    /** Gives an item a sticker's code, its entity's next number, or none; gives the code it has now. */
+    suspend fun setItemCode(itemId: Int, change: ItemCodeChange): Result<String?> = call { api ->
+        val reply = api.setItemCode(itemId, ItemLabels.codeBody(change)).orThrow()
+        (GrocyJson.parseToJsonElement(reply.text) as? JsonObject)?.get("code")
+            ?.let { it as? JsonPrimitive }?.takeUnless { it is JsonNull }?.content?.takeIf { it.isNotBlank() }
+    }
+
+    /** Prints an item's label (the server numbers it first if it has no code); gives the code it printed. */
+    suspend fun printItemLabel(itemId: Int): Result<String?> = call { api ->
+        val reply = api.printItemLabel(itemId).orThrow()
+        runCatching { GrocyJson.parseToJsonElement(reply.text) as? JsonObject }.getOrNull()?.let(EntityMapper::printedCode)
+    }
+
+    /** The item whose label holds [code], with its entity; null when none does. */
+    suspend fun itemByCode(code: String): Result<FoundItem?> = call { api -> findItemByCode(api, code) }
 
     /** An entity with its items and fields, as Basil Web deletes it: the items first, then the fields. */
     suspend fun deleteEntity(entity: UserEntity): Result<Unit> = call { api ->
@@ -263,7 +301,7 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
             "type" to JsonPrimitive(draft.type),
             "input_required" to JsonPrimitive(if (draft.required) 1 else 0),
             "config" to (draft.config()?.let { JsonPrimitive(it) } ?: JsonNull),
-        ) + FieldLookup.saved(draft, features.fieldScan, features.fieldLookup)
+        ) + FieldLookup.saved(draft, features.fieldScan, features.fieldLookup) + ItemLabels.savedOnLabel(draft, features.itemLabels)
         if (fieldId != null) {
             api.updateUserfield(fieldId, JsonObject(common)).orThrow()
         } else {
@@ -385,6 +423,17 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
     }
 
     companion object {
+        /**
+         * The item whose label holds [code] (Basil Server's item_labels), with its entity; null when
+         * none does (404). Shared with the Scan screen, which tries it once no product has the code.
+         */
+        suspend fun findItemByCode(api: GrocyApi, code: String): FoundItem? {
+            val reply = api.getItemByCode(code.trim())
+            if (reply.code == 404) return null
+            reply.orThrow()
+            return (GrocyJson.parseToJsonElement(reply.text) as? JsonObject)?.let(EntityMapper::toFoundItem)
+        }
+
         private const val CHORES_DUE_SOON_SETTING = "chores_due_soon_days"
         private const val DEFAULT_SOON_DAYS = 5
 

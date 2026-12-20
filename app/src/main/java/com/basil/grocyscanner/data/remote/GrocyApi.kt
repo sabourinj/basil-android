@@ -74,6 +74,12 @@ data class GrocySystemInfoDto(
     val fieldLookup: Boolean get() = server?.features.orEmpty().contains("field_lookup")
 
     /**
+     * A custom entity's items carry codes of their own and print labels (Basil Server's
+     * /basil/items/...: userentities.code_prefix, userfields.on_label, basil_code on each item).
+     */
+    val itemLabels: Boolean get() = server?.features.orEmpty().contains("item_labels")
+
+    /**
      * How a barcode the server doesn't know is looked up: Basil Server asks the public catalogs
      * when its admin has that on, and otherwise it's added by hand; grocy has its own lookup.
      */
@@ -457,6 +463,8 @@ data class GrocyUserfieldDto(
     // Basil Server only: 1 when a scan button fills it, and the lookup its code fills the others with
     @SerialName("scan_barcode") val scanBarcode: GrocyIntOrNull = null,
     val lookup: JsonElement? = null,
+    // Basil Server only (item_labels): 1 when it prints on the item's label
+    @SerialName("on_label") val onLabel: GrocyIntOrNull = null,
 )
 
 /** One of Grocy's custom entities: a list of your own, like a library, with userfields as its fields. */
@@ -467,6 +475,9 @@ data class GrocyUserEntityDto(
     val caption: String? = null,
     val description: String? = null,
     @SerialName("show_in_sidebar_menu") val showInSidebarMenu: GrocyIntOrNull = null,
+    // Basil Server only (item_labels): new items are numbered PREFIX-0001 on, from code_next
+    @SerialName("code_prefix") val codePrefix: String? = null,
+    @SerialName("code_next") val codeNext: GrocyIntOrNull = null,
 )
 
 /** Who is signed in to Basil Server; [isAdmin] may add custom entities. */
@@ -1033,6 +1044,17 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun updateUserfield(id: Int, body: JsonObject): GrocyReply = send(HttpMethod.Put, "objects/userfields/$id", json(body))
 
     suspend fun deleteUserfield(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/userfields/$id")
+
+    // Basil Server only (item_labels): a custom entity's items' own codes and labels
+
+    /** The item whose label holds [code]: {entity: {id, name, caption}, object}; 404 when none does. */
+    suspend fun getItemByCode(code: String): GrocyReply = send(HttpMethod.Get, "basil/items/by-code/${code.encodeURLPathPart()}")
+
+    /** {"code": "..."} a sticker's code, {} the entity's next number, {"code": null} none; answers {"code"}. */
+    suspend fun setItemCode(objectId: Int, body: JsonObject): GrocyReply = send(HttpMethod.Put, "basil/items/$objectId/code", json(body))
+
+    /** Prints the item's label, numbering it first if it has no code; answers what was sent to the printer. */
+    suspend fun printItemLabel(objectId: Int): GrocyReply = send(HttpMethod.Get, "basil/items/$objectId/printlabel")
 
     // Needs Grocy's user admin permission; without it, chores still carry their assignee's name
     suspend fun getUsers(): List<GrocyUserDto> = get("users")

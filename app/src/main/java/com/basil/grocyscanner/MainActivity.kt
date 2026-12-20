@@ -540,6 +540,13 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     reopenMealIdeas = false
                                 }
                             }
+                            // A scanned code no product has may be an item's label (Basil Server's item
+                            // labels): Scan finds it, and More opens it. Scan only has no More to open it in.
+                            val moreFeatures by basilVm.more.features.collectAsState()
+                            LaunchedEffect(it, moreFeatures.itemLabels, scanOnly) {
+                                it.findsItems = moreFeatures.itemLabels && !scanOnly
+                                it.foundItems.collect { found -> basilVm.more.showFoundItem(found) }
+                            }
                             val vmLocations by it.locations.collectAsState()
                             val deviceSettings = DeviceSettings(
                                 isAiEnabled = aiEnabledState && aiAllowed,

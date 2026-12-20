@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import com.basil.grocyscanner.data.remote.GrocyHttpException
+import com.basil.grocyscanner.domain.model.FoundItem
+import com.basil.grocyscanner.domain.model.ItemLabels
 import com.basil.grocyscanner.domain.model.ProduceCatalog
 import java.io.IOException
 import java.time.LocalDate
@@ -57,6 +59,33 @@ class ScannerViewModel(
     private val unknownProducts: UnknownProductLookup? = null,
 ) : ViewModel() {
     private val categoriesRequiringDate = listOf(3, 5, 8)
+
+    /**
+     * A code no product has may be on a custom entity item's label (Basil Server's item_labels):
+     * the app sets this when the server has them and the More tab can show the item.
+     */
+    @Volatile
+    var findsItems: Boolean = false
+
+    // Items a scan found, for the app to open in their entity under More
+    private val _foundItems = MutableSharedFlow<FoundItem>(extraBufferCapacity = 1)
+    val foundItems: SharedFlow<FoundItem> = _foundItems
+
+    /**
+     * [barcode] as an item's label code, once no product has it; null when it isn't one, or the
+     * server can't say. Products are tried first, so a product's scan never waits on this.
+     */
+    private suspend fun findItem(barcode: String): FoundItem? {
+        if (!findsItems || !ItemLabels.mayBeItemCode(barcode)) return null
+        return try {
+            api.itemByCode(barcode)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w("BasilDebug", "Couldn't look $barcode up among the items: ${e.message}")
+            null
+        }
+    }
 
     private val _photoPrompt = MutableStateFlow<PhotoPrompt?>(null)
     val photoPrompt: StateFlow<PhotoPrompt?> = _photoPrompt.asStateFlow()
@@ -510,6 +539,14 @@ class ScannerViewModel(
             scanAmount = response.barcode?.amount ?: bDetails?.amount ?: 1.0
             barcodeId = response.barcode?.id ?: bDetails?.id
         } catch (e: GrocyHttpException) {
+            // No product has it: it may be an item's label (a library book's, say), opened under More
+            if (e.code == 400 || e.code == 404) {
+                findItem(barcode)?.let { found ->
+                    _state.value = AppState.Idle
+                    _foundItems.tryEmit(found)
+                    return
+                }
+            }
             if (_currentMode.value == AppMode.INVENTORY || _currentMode.value == AppMode.CONSUME) {
                 showError("Product not found.")
                 return
