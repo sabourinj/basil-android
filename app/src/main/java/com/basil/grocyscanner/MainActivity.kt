@@ -71,6 +71,7 @@ import com.basil.grocyscanner.work.EnrichmentScheduler
 import com.basil.grocyscanner.data.GeminiAccess
 import com.basil.grocyscanner.data.KeyName
 import com.basil.grocyscanner.data.NavOrder
+import com.basil.grocyscanner.data.StartScreen
 import com.basil.grocyscanner.data.GeminiConfig
 import com.basil.grocyscanner.data.GeminiModels
 import com.basil.grocyscanner.data.SecurePrefs
@@ -804,6 +805,15 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         NavOrder.serverSave = { ids -> runCatching { api.setMyNav(ids).isSuccessful }.getOrDefault(false) }
     }
 
+    // The screen the user opens on follows them too: Basil Server keeps it
+    private suspend fun loadStartScreen(url: String, token: String, prefs: android.content.SharedPreferences) {
+        val api = GrocyClientFactory.create(url, token)
+        runCatching { api.getMyStart() }
+            .onSuccess { StartScreen.set(prefs, it.screen) }
+            .onFailure { Log.w("BasilDebug", "Couldn't read the start screen: ${it.message}") }
+        StartScreen.serverSave = { id -> runCatching { api.setMyStart(id).isSuccessful }.getOrDefault(false) }
+    }
+
     // Once per key: tell Basil Server this phone's name, so a paired key reads "Pixel 8", not "Phone · date"
     private suspend fun nameKey(url: String, token: String, prefs: android.content.SharedPreferences) {
         val marker = KeyName.marker(token)
@@ -822,6 +832,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     private fun initializeApi(url: String, token: String) {
         // The same Grocy client the tab screens use
         val grocyApi = GrocyScanApi(url, token)
+        // The start screen as last seen; the launch waits for the server's (StartScreen.ready)
+        StartScreen.load(SecurePrefs.get(this))
+        StartScreen.serverSave = null
 
         lifecycleScope.launch {
             // The tab screens read Grocy on their own; point them at the same server
@@ -842,8 +855,10 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     loadUserOptions(url, token, info.userOptions, prefs)
                     if (info.keyNames) nameKey(url, token, prefs)
                     if (info.navOrder) loadNavOrder(url, token, prefs)
+                    if (info.startScreen) loadStartScreen(url, token, prefs)
                 }
                 .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
+            StartScreen.markReady()
             try {
                 runInitialSetup(
                     grocyApi,

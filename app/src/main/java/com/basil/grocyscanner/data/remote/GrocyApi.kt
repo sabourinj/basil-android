@@ -17,6 +17,7 @@ import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -49,6 +50,9 @@ data class GrocySystemInfoDto(
 
     /** Each user's menu order, kept by the server so it follows them (Basil Server's /basil/me/nav). */
     val navOrder: Boolean get() = server?.features.orEmpty().contains("nav_order")
+
+    /** The menu item each user opens on, kept by the server (Basil Server's /basil/me/start). */
+    val startScreen: Boolean get() = server?.features.orEmpty().contains("start_screen")
 
     /** A phone names its own API key after pairing (Basil Server's PUT /basil/me/key). */
     val keyNames: Boolean get() = server?.features.orEmpty().contains("key_names")
@@ -90,6 +94,10 @@ data class BasilMeDto(
 /** Basil Server's /api/basil/me/nav: this user's menu order, [] for the default. */
 @Serializable
 data class BasilNavDto(val items: List<String> = emptyList())
+
+/** Basil Server's /api/basil/me/start: the menu item this user opens on, null for the default. */
+@Serializable
+data class BasilStartDto(val screen: String? = null)
 
 @Serializable
 data class BasilServerInfoDto(
@@ -676,6 +684,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     suspend fun setMyNav(items: List<String>): GrocyReply =
         send(HttpMethod.Put, "basil/me/nav", json(BasilNavDto(items)))
+
+    /** The menu item this user opens on (Basil Server). */
+    suspend fun getMyStart(): BasilStartDto = get("basil/me/start")
+
+    /** Saves it; null clears it, so the screen is sent even when it's null. */
+    suspend fun setMyStart(screen: String?): GrocyReply =
+        send(HttpMethod.Put, "basil/me/start", json(JsonObject(mapOf("screen" to (screen?.let { JsonPrimitive(it) } ?: JsonNull)))))
 
     /** This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil Server). */
     suspend fun getMyModules(): Map<String, String> = get("basil/me/modules")
