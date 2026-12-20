@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,7 +45,7 @@ enum class MorePage { HUB, RECIPES, CHORES, ENTITY }
 
 /**
  * More: what isn't in the tab bar, in the menu's order (a tab moved past the first four too), as
- * Basil Web has it on a phone. Settings is always there.
+ * Basil Web has it on a phone. Settings is the header's gear, not here.
  */
 @Composable
 fun MoreHub(
@@ -56,7 +55,6 @@ fun MoreHub(
     // Grocy's custom entities, for their descriptions
     entities: List<com.basil.grocyscanner.domain.model.UserEntity>,
     onOpenItem: (com.basil.grocyscanner.ui.NavItem) -> Unit,
-    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -111,13 +109,6 @@ fun MoreHub(
                 )
             }
         }
-        MoreCard(
-            icon = Icons.Default.Settings,
-            title = "Settings",
-            subtitle = "This device, meals, locations, Gemini",
-            onClick = onOpenSettings,
-            testTag = "more_settings",
-        )
     }
 }
 

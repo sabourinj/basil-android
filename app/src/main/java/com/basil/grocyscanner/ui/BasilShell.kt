@@ -124,7 +124,7 @@ enum class BasilTab(
     INVENTORY(R.string.nav_inventory, StockIcons.Filled, StockIcons.Outlined),
     PLAN(R.string.nav_plan, Icons.Filled.Restaurant, Icons.Outlined.Restaurant),
     RESTOCK(R.string.nav_restock, Icons.Filled.ShoppingCart, Icons.Outlined.ShoppingCart),
-    // Recipes, Chores and Settings, as Basil Web's More
+    // Recipes, Chores and what's moved off the bar, as Basil Web's More
     MORE(R.string.nav_more, Icons.Filled.GridView, Icons.Outlined.GridView),
     SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, inBar = false),
     // Opened from the Stock tab's header
@@ -592,7 +592,6 @@ fun BasilShell(
                                     chores = chores,
                                     entities = entities.entities,
                                     onOpenItem = { open(it) },
-                                    onOpenSettings = { settingsOpen = true },
                                 )
                                 MorePage.RECIPES -> PullToRefresh(recipes.isLoading, { viewModel.more.loadRecipes(announce = true) }) {
                                     RecipesScreen(
