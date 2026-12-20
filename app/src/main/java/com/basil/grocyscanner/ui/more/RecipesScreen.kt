@@ -145,7 +145,7 @@ fun RecipesScreen(
                 MoreEmpty(
                     Icons.AutoMirrored.Filled.MenuBook,
                     "No recipes yet",
-                    "Add recipes with their ingredients in Basil Web or Grocy, and Basil shows when you have everything to cook them.",
+                    "Add recipes with their ingredients in Basil Web, and Basil shows when you have everything to cook them.",
                 )
             }
         }
@@ -323,7 +323,7 @@ fun RecipeSheet(
                 state.ingredientsError != null -> Text(state.ingredientsError, color = MaterialTheme.colorScheme.error)
                 ingredients == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 ingredients.all.isEmpty() -> Text(
-                    "No ingredients yet. Add them in Basil Web or Grocy, and Basil checks them against your stock.",
+                    "No ingredients yet. Add them in Basil Web, and Basil checks them against your stock.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

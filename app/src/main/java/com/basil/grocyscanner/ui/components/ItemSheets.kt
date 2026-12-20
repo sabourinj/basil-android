@@ -326,7 +326,7 @@ fun NewItemDraftSheet(
                     }
 
                     CompactSmartPickerSection(
-                        title = "Grocy Location",
+                        title = "Location",
                         totalCount = availableLocations.size,
                         isTrimmed = availableLocations.size > COMPACT_CHIP_THRESHOLD,
                         visibleOptions = rankedLocations.map { loc ->
@@ -521,7 +521,7 @@ fun NewItemDraftSheet(
 
     if (showLocationPicker) {
         OptionSearchPickerDialog(
-            title = "Select Grocy Location",
+            title = "Select Location",
             searchPlaceholder = "Search locations…",
             options = availableLocations.map { loc ->
                 PickerOptionItem(
@@ -986,7 +986,7 @@ fun EditItemSheet(
 
     if (showLocationPicker) {
         OptionSearchPickerDialog(
-            title = "Select Grocy Location",
+            title = "Select Location",
             searchPlaceholder = "Search locations…",
             options = availableLocations.map { loc ->
                 PickerOptionItem(
@@ -1524,7 +1524,7 @@ private fun DeleteProductPrompt(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "This removes the product and all its stock from Grocy. It can't be undone.",
+                text = "This removes the product and all its stock. It can't be undone.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

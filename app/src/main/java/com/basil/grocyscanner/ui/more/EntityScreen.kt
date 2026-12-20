@@ -571,7 +571,7 @@ fun EntityItemSheet(
             onDismissRequest = { confirmDelete = false },
             icon = { Icon(Icons.Default.Delete, contentDescription = null) },
             title = { Text("Delete $title?") },
-            text = { Text("It goes from ${entity.label} in Grocy.") },
+            text = { Text("It goes from ${entity.label}.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -680,7 +680,7 @@ private fun FieldInput(
                 )
                 if (value.isNotBlank()) TextButton(onClick = { onChange("") }) { Text("Remove") }
             }
-            Text("Files are added in Basil Web or Grocy.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Files are added in Basil Web.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         else -> text()
     }

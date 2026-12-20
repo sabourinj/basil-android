@@ -25,7 +25,7 @@ object GrocyQrParser {
         val pipeIndex = trimmed.indexOf('|')
         if (pipeIndex <= 0 || pipeIndex >= trimmed.lastIndex) {
             return ParseResult.Error(
-                "Not a Grocy API QR code. In Grocy, open Manage API keys and tap the QR code button.",
+                "Not an API key QR code. Show one on Basil Server's admin page (or in Grocy's Manage API keys).",
             )
         }
 
@@ -34,7 +34,7 @@ object GrocyQrParser {
 
         if (rawKey.isBlank() || rawKey.contains('|') || rawKey.any { it.isWhitespace() }) {
             return ParseResult.Error(
-                "Grocy API key in QR code looks invalid. Try regenerating the key in Grocy.",
+                "The API key in this QR code looks invalid. Try creating a new key.",
             )
         }
 
