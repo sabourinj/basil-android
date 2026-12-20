@@ -61,7 +61,7 @@ import com.basil.grocyscanner.ui.theme.SheetScrim
 
 /**
  * A custom entity added ([entity] null) or changed, as Basil Web's sheet does it: its name,
- * description and place in the side menu, then, once it exists, its fields, which open one at a
+ * description, then, once it exists, its fields, which open one at a
  * time to change and move up or down. [itemCount], when known, is what deleting it takes along.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,7 +79,8 @@ fun EntitySetupSheet(
     // A new entity is shown again as itself once added, so this starts over then
     var caption by remember(entity?.id) { mutableStateOf(entity?.label.orEmpty()) }
     var description by remember(entity?.id) { mutableStateOf(entity?.description.orEmpty()) }
-    var inMenu by remember(entity?.id) { mutableStateOf(entity?.showInMenu ?: true) }
+    // No switch for it: a new list joins the menu, and tap and hold arranges where it sits
+    val inMenu = entity?.showInMenu ?: true
     var confirmDelete by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(entity?.id) { if (entity == null) runCatching { focus.requestFocus() } }
@@ -141,17 +142,6 @@ fun EntitySetupSheet(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth().testTag("entity_setup_description"),
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("In the side menu", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Grocy's and Basil Web's; it's always under More",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = inMenu, onCheckedChange = { inMenu = it }, modifier = Modifier.testTag("entity_setup_menu"))
-            }
             if (entity != null) {
                 Text("Fields", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
                 if (entity.fields.isEmpty()) {
