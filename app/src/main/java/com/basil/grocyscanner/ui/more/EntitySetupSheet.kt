@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.FieldDraft
+import com.basil.grocyscanner.domain.model.FieldProblem
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.UserField
 import com.basil.grocyscanner.ui.sheetBelowHeader
@@ -225,7 +226,10 @@ fun EntitySetupSheet(
     }
 }
 
-/** A code field's scan button and lookup: which database, and which of the other fields each thing it knows fills. */
+/**
+ * A code field's scan button and lookup: which database, and which of the other fields each thing it
+ * knows fills. The lookup shows only while scan is on, where the server has scanning.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CodeSettings(
@@ -247,7 +251,8 @@ private fun CodeSettings(
             )
         }
     }
-    if (canLookUp) {
+    val lookupShown = canLookUp && (!canScan || draft.scanBarcode)
+    if (lookupShown) {
         Text("Look up", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
         Text(
             "Fills in the item's other fields from a public database once a code is scanned or typed here",
@@ -305,7 +310,7 @@ private fun CodeSettings(
             }
         }
     }
-    if (FieldLookup.isNumber(draft.type) && (draft.scanBarcode || draft.lookup != null)) {
+    if (FieldLookup.isNumber(draft.type) && (draft.scanBarcode || (lookupShown && draft.lookup != null))) {
         Text(
             "Codes are best kept in a Text field: a Number field drops a leading 0, can't hold an ISBN's X, and shows commas.",
             style = MaterialTheme.typography.bodySmall,
@@ -402,11 +407,15 @@ fun FieldDialog(
     canScan: Boolean = false,
     canLookUp: Boolean = false,
     sources: List<FieldLookupSource>? = null,
+    // What stopped the last save: shown here, the dialog and what was typed staying
+    error: FieldProblem? = null,
+    onEdited: () -> Unit = {},
 ) {
-    var draft by remember(field?.id) { mutableStateOf(FieldDraft.of(field)) }
+    var draft by remember(field?.id) { mutableStateOf(FieldDraft.of(field, canScan)) }
     var confirmDelete by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(field?.id) { if (field == null) runCatching { focus.requestFocus() } }
+    LaunchedEffect(error) { if (error?.onName == true) runCatching { focus.requestFocus() } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -425,9 +434,14 @@ fun FieldDialog(
             ) {
                 OutlinedTextField(
                     value = draft.caption,
-                    onValueChange = { draft = draft.copy(caption = it.take(100)) },
+                    onValueChange = {
+                        draft = draft.copy(caption = it.take(100))
+                        if (error?.onName == true) onEdited()
+                    },
                     label = { Text("Name") },
                     placeholder = { Text("Expires") },
+                    isError = error?.onName == true,
+                    supportingText = error?.takeIf { it.onName }?.let { e -> { Text(e.text, modifier = Modifier.testTag("entity_field_name_error")) } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("entity_field_name"),
@@ -465,6 +479,14 @@ fun FieldDialog(
                         canScan = canScan,
                         canLookUp = canLookUp,
                         sources = sources,
+                    )
+                }
+                if (error != null && !error.onName) {
+                    Text(
+                        error.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("entity_field_error"),
                     )
                 }
             }

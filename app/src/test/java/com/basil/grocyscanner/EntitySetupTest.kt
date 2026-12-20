@@ -6,6 +6,7 @@ import com.basil.grocyscanner.data.remote.GrocyUserEntityDto
 import com.basil.grocyscanner.data.remote.GrocyUserfieldDto
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.FieldDraft
+import com.basil.grocyscanner.domain.model.FieldProblem
 import com.basil.grocyscanner.domain.model.UserField
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,6 +83,16 @@ class EntitySetupTest {
         assertEquals("Add at least one choice.", FieldDraft("Tags", UserField.CHECKLIST).problem())
         assertNull(FieldDraft("Colour", UserField.PRESET, " Red \r\nBlue\n").problem())
         assertNull(FieldDraft("Expires", UserField.DATE).problem())
+    }
+
+    @Test
+    fun `a field's name problems show on its name box, and another field's name is taken`() {
+        val others = listOf(UserField("store", "Store", UserField.TEXT), UserField("serial_no", null, UserField.TEXT))
+        assertEquals(FieldProblem("Give it a name.", onName = true), FieldDraft(" ").check(others, "Warranties"))
+        assertEquals(FieldProblem("Warranties already has a field called store.", onName = true), FieldDraft(" store ").check(others, "Warranties"))
+        assertEquals(true, FieldDraft("Serial_No").check(others)?.onName)
+        assertEquals(FieldProblem("Add at least one choice."), FieldDraft("Colour", UserField.PRESET).check(others))
+        assertNull(FieldDraft("Price", UserField.MONEY).check(others))
     }
 
     @Test

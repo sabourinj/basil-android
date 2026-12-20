@@ -229,14 +229,26 @@ object FieldLookup {
 
     /**
      * A field's scan and lookup as saved, for the server's userfields row: only what the server
-     * has ([scan], [lookup]), and off for a kind that holds no code.
+     * has ([scan], [lookup]), and off for a kind that holds no code. Where the server has scanning,
+     * a lookup needs it: a field that isn't scanned saves no lookup.
      */
     fun saved(draft: FieldDraft, scan: Boolean, lookup: Boolean): Map<String, JsonElement> = buildMap {
         if (scan) put("scan_barcode", JsonPrimitive(if (draft.holdsCode && draft.scanBarcode) 1 else 0))
         if (lookup) {
-            val setting = draft.lookup?.takeIf { draft.holdsCode }
+            val setting = draft.lookup?.takeIf { draft.holdsCode && (!scan || draft.scanBarcode) }
             put("lookup", setting?.toJson() ?: kotlinx.serialization.json.JsonNull)
         }
+    }
+
+    /**
+     * [fields] in an item's add and edit form: those a barcode is scanned into first (where the
+     * server has scanning, [canScan]), so it's easy to scan straight away, then the rest, each in
+     * the entity's own order.
+     */
+    fun formOrder(fields: List<UserField>, canScan: Boolean): List<UserField> {
+        if (!canScan) return fields
+        val (scanned, rest) = fields.partition { it.scanBarcode && holdsCode(it.type) }
+        return scanned + rest
     }
 
     /** [raw] as [field] holds it, or null when it doesn't fit there. */

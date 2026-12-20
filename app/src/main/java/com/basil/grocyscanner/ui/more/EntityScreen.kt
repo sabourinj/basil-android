@@ -562,7 +562,7 @@ fun EntityItemSheet(
                     deleteEnabled = !isSaving,
                     onDelete = if (edit.itemId != null && canEdit) ({ confirmDelete = true }) else null,
                 )
-                entity.fields.forEach { field ->
+                FieldLookup.formOrder(entity.fields, canScan).forEach { field ->
                     val scans = canEdit && canScan && hasCamera && field.scanBarcode && FieldLookup.holdsCode(field.type)
                     FieldInput(
                         field = field,
