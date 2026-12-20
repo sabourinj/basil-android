@@ -72,6 +72,7 @@ import com.basil.grocyscanner.data.GeminiAccess
 import com.basil.grocyscanner.data.KeyName
 import com.basil.grocyscanner.data.NavOrder
 import com.basil.grocyscanner.data.StartScreen
+import com.basil.grocyscanner.data.ViewPrefs
 import com.basil.grocyscanner.data.GeminiConfig
 import com.basil.grocyscanner.data.GeminiModels
 import com.basil.grocyscanner.data.SecurePrefs
@@ -781,6 +782,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         const val USER_SCAN_ONLY = "USER_SCAN_ONLY"
         // The produce button on Scan; on unless turned off in Settings
         const val PRODUCE_ENABLED = "PRODUCE_ENABLED"
+        // The server keeps each user's views (view_prefs), as last seen
+        const val PREF_VIEW_PREFS = "VIEW_PREFS_SERVER"
     }
 
     // What an admin set for this user on Basil Server; a server without it allows everything.
@@ -812,6 +815,27 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
             .onSuccess { StartScreen.set(prefs, it.screen) }
             .onFailure { Log.w("BasilDebug", "Couldn't read the start screen: ${it.message}") }
         StartScreen.serverSave = { id -> runCatching { api.setMyStart(id).isSuccessful }.getOrDefault(false) }
+    }
+
+    // Stock's sort, Chores' view and each list's view follow the user too (ViewPrefs). [offered] is the
+    // server's answer, or null when it couldn't be asked: then the last answer stands, so changes made
+    // offline wait for it.
+    private suspend fun attachViewPrefs(url: String, token: String, offered: Boolean?, prefs: android.content.SharedPreferences) {
+        val on = offered ?: prefs.getBoolean(PREF_VIEW_PREFS, false)
+        if (offered != null) prefs.edit { putBoolean(PREF_VIEW_PREFS, offered) }
+        if (!on) {
+            ViewPrefs.serverSave = null
+            ViewPrefs.resync = null
+            return
+        }
+        val api = GrocyClientFactory.create(url, token)
+        val store = (application as BasilApplication).settingsStore
+        ViewPrefs.serverSave = { patch -> runCatching { api.setMyViews(patch) }.getOrNull() }
+        ViewPrefs.resync = {
+            runCatching { store.syncViews(read = { api.getMyViews() }, write = { api.setMyViews(it) }) }
+                .onFailure { Log.w("BasilDebug", "Couldn't sync the views: ${it.message}") }
+        }
+        if (offered == true) ViewPrefs.resync?.invoke()
     }
 
     // Once per key: tell Basil Server this phone's name, so a paired key reads "Pixel 8", not "Phone · date"
@@ -856,8 +880,12 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     if (info.keyNames) nameKey(url, token, prefs)
                     if (info.navOrder) loadNavOrder(url, token, prefs)
                     if (info.startScreen) loadStartScreen(url, token, prefs)
+                    attachViewPrefs(url, token, info.viewPrefs, prefs)
                 }
-                .onFailure { Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}") }
+                .onFailure {
+                    Log.w("BasilDebug", "Couldn't read the server's features: ${it.message}")
+                    attachViewPrefs(url, token, null, prefs)
+                }
             StartScreen.markReady()
             try {
                 runInitialSetup(

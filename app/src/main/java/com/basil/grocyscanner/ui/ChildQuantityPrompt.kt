@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui
 
+import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -137,6 +138,7 @@ fun QuantityPrompt(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedButton(
+                colors = PinnedFooterDefaults.outlinedButtonColors(),
                 onClick = onCancel,
                 modifier = Modifier.weight(1f).height(48.dp)
             ) {

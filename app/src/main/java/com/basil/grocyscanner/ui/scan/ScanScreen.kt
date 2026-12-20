@@ -62,6 +62,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudOff
+import com.basil.grocyscanner.ui.components.isOfflineMessage
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddLink
@@ -870,8 +872,10 @@ private fun ResultSheet(
     onChangeQuantity: () -> Unit,
     maxHeight: androidx.compose.ui.unit.Dp,
 ) {
-    val accent = when (state) {
-        is AppState.Error -> ErrorRed
+    val accent = when {
+        // Offline is a state to wait out, not a failure: it gets the quiet look
+        state is AppState.Error && isOfflineMessage(state.error) -> MaterialTheme.colorScheme.onSurfaceVariant
+        state is AppState.Error -> ErrorRed
         else -> currentMode.accent()
     }
     Surface(
@@ -918,14 +922,19 @@ private fun ResultSheet(
                         // Centred on the close button, so a one-line message isn't left at the top
                         // of the button's 48dp with a blank line's worth of space below it
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(28.dp))
+                            Icon(
+                                if (isOfflineMessage(state.error)) Icons.Outlined.CloudOff else Icons.Filled.ErrorOutline,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(28.dp),
+                            )
                             Text(
                                 state.error,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
                                 modifier = Modifier.weight(1f),
                             )
-                            CountdownCloseButton(countdown, ErrorRed) { viewModel.resetState() }
+                            CountdownCloseButton(countdown, accent) { viewModel.resetState() }
                         }
                     }
                     else -> {}

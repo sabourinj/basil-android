@@ -1,6 +1,6 @@
 package com.basil.grocyscanner.ui.more
 
-import com.basil.grocyscanner.ui.components.PinnedFooter
+import com.basil.grocyscanner.ui.components.PinnedFooterBox
 import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -50,7 +50,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -105,6 +104,13 @@ import coil.compose.SubcomposeAsyncImage
 import com.basil.grocyscanner.data.remote.GrocyMapper
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntityValues
+import com.basil.grocyscanner.domain.model.FieldLookup
+import com.basil.grocyscanner.domain.model.LookupResult
+import com.basil.grocyscanner.ui.CameraScanning
+import com.basil.grocyscanner.ui.rememberCameraScanner
+import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.ui.focus.onFocusChanged
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.UserField
 import com.basil.grocyscanner.ui.components.ZoomablePhoto
@@ -136,7 +142,7 @@ fun EntityScreen(
     onQueryChange: (String) -> Unit,
     onOpen: (itemId: Int?) -> Unit,
     modifier: Modifier = Modifier,
-    // False for a user with View on this entity (Basil Server): no Add
+    // False for a user with View on this entity (Basil Server); the shell's + button adds
     canEdit: Boolean = true,
     // Opens the entity's own sheet: its name and fields; null for a user without Manage on it
     onFields: (() -> Unit)? = null,
@@ -152,7 +158,7 @@ fun EntityScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("entity_list"),
         // No way back to More here, for the room: system Back and the More tab both go there
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp), // room for the floating + button
     ) {
         entity.description?.let { description ->
             item { Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp)) }
@@ -198,13 +204,7 @@ fun EntityScreen(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (canEdit) {
-                        Button(onClick = { onOpen(null) }, modifier = Modifier.testTag("entity_add")) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Add", modifier = Modifier.padding(start = 6.dp))
-                        }
-                    }
-                    if (onFields != null) FieldsButton(onFields, Modifier.padding(start = if (canEdit) 8.dp else 0.dp))
+                    if (onFields != null) FieldsButton(onFields)
                     Spacer(Modifier.weight(1f))
                     ViewSwitcher(view, onViewChange)
                 }
@@ -255,7 +255,7 @@ fun EntityScreen(
                 }
             }
             !items.isNullOrEmpty() -> item { MoreEmpty(Icons.Default.Search, "Nothing matches", "Try other words.") }
-            else -> item { MoreEmpty(Icons.AutoMirrored.Filled.Notes, "Nothing in ${entity.label} yet", if (canEdit) "Add the first one with Add." else "Nothing has been added yet.") }
+            else -> item { MoreEmpty(Icons.AutoMirrored.Filled.Notes, "Nothing in ${entity.label} yet", if (canEdit) "Add the first one with the + button." else "Nothing has been added yet.") }
         }
     }
 }
@@ -508,11 +508,25 @@ fun EntityItemSheet(
     onDismiss: () -> Unit,
     // False for a user with View on this entity (Basil Server): the item is shown, not changed
     canEdit: Boolean = true,
+    // Basil Server: fields with Scan a barcode get a scan button, and a field's lookup fills the others
+    canScan: Boolean = false,
+    onLookUp: (suspend (source: String, code: String) -> Result<LookupResult>)? = null,
+    onDownloadPicture: suspend (url: String) -> Result<ByteArray> = { Result.failure(UnsupportedOperationException()) },
 ) {
     val values = remember(edit) { mutableStateMapOf<String, String>().apply { putAll(edit.values) } }
     // New pictures by field, waiting to be uploaded with the item
     val pictures = remember(edit) { mutableStateMapOf<String, ByteArray>() }
     var confirmDelete by remember { mutableStateOf(false) }
+    val lookups = rememberFieldLookups(entity, edit, values, pictures, if (canEdit) onLookUp else null, onDownloadPicture)
+    val context = LocalContext.current
+    val hasCamera = remember { CameraScanning.hasCamera(context) }
+    var scanInto by remember(edit) { mutableStateOf<UserField?>(null) }
+    val openScanner = rememberCameraScanner(onScan = { code ->
+        scanInto?.let { field ->
+            values[field.name] = code.trim()
+            lookups.run(field, code.trim(), typed = false)
+        }
+    })
     val title = edit.itemId?.let { EntityValues.titleOf(entity, EntityItem(it, edit.values)) } ?: "Add to ${entity.label}"
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -521,13 +535,21 @@ fun EntityItemSheet(
         scrimColor = SheetScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        PinnedFooterBox(footer = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onDismiss, colors = PinnedFooterDefaults.outlinedButtonColors(), modifier = Modifier.weight(1f).height(52.dp)) { Text(if (canEdit) "Cancel" else "Close") }
+                if (canEdit) Button(
+                    onClick = { onSave(values.toMap(), pictures.toMap()) },
+                    enabled = !isSaving,
+                    modifier = Modifier.weight(1f).height(52.dp).testTag("entity_item_save"),
+                ) { Text(if (edit.itemId == null) "Add" else "Save changes") }
+            }
+        }) { footerSpace ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 24.dp + footerSpace)
                     .testTag("entity_item_sheet"),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -541,10 +563,14 @@ fun EntityItemSheet(
                     onDelete = if (edit.itemId != null && canEdit) ({ confirmDelete = true }) else null,
                 )
                 entity.fields.forEach { field ->
+                    val scans = canEdit && canScan && hasCamera && field.scanBarcode && FieldLookup.holdsCode(field.type)
                     FieldInput(
                         field = field,
                         value = values[field.name].orEmpty(),
                         onChange = { values[field.name] = it },
+                        onScan = if (scans) ({ scanInto = field; openScanner() }) else null,
+                        lookingUp = field.name in lookups.busy,
+                        onLeave = { lookups.run(field, values[field.name].orEmpty(), typed = false) },
                         picture = pictures[field.name],
                         onPicture = { bytes ->
                             if (bytes == null) {
@@ -558,18 +584,10 @@ fun EntityItemSheet(
                     )
                 }
             }
-            PinnedFooter {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text(if (canEdit) "Cancel" else "Close") }
-                    if (canEdit) Button(
-                        onClick = { onSave(values.toMap(), pictures.toMap()) },
-                        enabled = !isSaving,
-                        modifier = Modifier.weight(1f).height(52.dp).testTag("entity_item_save"),
-                    ) { Text(if (edit.itemId == null) "Add" else "Save changes") }
-                }
-            }
         }
     }
+
+    lookups.asking?.let { ask -> ReplaceFilledDialog(entity, ask, onReplace = lookups::replace, onKeep = lookups::keep) }
 
     if (confirmDelete) {
         AlertDialog(
@@ -600,10 +618,17 @@ private fun FieldInput(
     picture: ByteArray?,
     onPicture: (ByteArray?) -> Unit,
     serverUrl: String,
+    // A scan button that fills it (Basil Server's Scan a barcode)
+    onScan: (() -> Unit)? = null,
+    // Its code is being looked up
+    lookingUp: Boolean = false,
+    // It lost focus: a typed code is looked up then
+    onLeave: () -> Unit = {},
 ) {
     val label = field.label + if (field.required) " *" else ""
     @Composable
     fun text(keyboard: KeyboardType = KeyboardType.Text, multiLine: Boolean = false, placeholder: String? = null) {
+        var focused by remember { mutableStateOf(false) }
         OutlinedTextField(
             value = value,
             onValueChange = onChange,
@@ -612,7 +637,22 @@ private fun FieldInput(
             singleLine = !multiLine,
             minLines = if (multiLine) 3 else 1,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-            modifier = Modifier.fillMaxWidth().testTag("entity_field_${field.name}"),
+            trailingIcon = when {
+                lookingUp -> ({ CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) })
+                onScan != null -> ({
+                    IconButton(onClick = onScan, modifier = Modifier.testTag("entity_field_scan_${field.name}")) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan a barcode into ${field.label}", tint = MaterialTheme.colorScheme.secondary)
+                    }
+                })
+                else -> null
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { state ->
+                    if (focused && !state.isFocused) onLeave()
+                    focused = state.isFocused
+                }
+                .testTag("entity_field_${field.name}"),
         )
     }
     when (field.type) {
@@ -679,11 +719,15 @@ private fun FieldInput(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 Text(
-                    if (value.isBlank()) "None" else EntityValues.fileName(value),
+                    when {
+                        picture != null -> "A picture, saved with the item"
+                        value.isBlank() -> "None"
+                        else -> EntityValues.fileName(value)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                if (value.isNotBlank()) TextButton(onClick = { onChange("") }) { Text("Remove") }
+                if (picture != null || value.isNotBlank()) TextButton(onClick = { onPicture(null) }) { Text("Remove") }
             }
             Text("Files are added in Basil Web.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

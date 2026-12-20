@@ -121,6 +121,9 @@ object MealPlanMapper {
                     aiGenerated = aiGenerated,
                     day = day,
                     sectionId = row.sectionId,
+                    productId = product.id,
+                    // Compared with stock only in the stock unit; another unit just needs some
+                    stockNeeded = if (row.productQuId == null || row.productQuId == product.quIdStock) amount ?: 1.0 else null,
                 )
             }
             "note" -> {
@@ -146,6 +149,16 @@ object MealPlanMapper {
             else -> null
         }
     }
+
+    /** The row for a product planned on [day]: linked by its id, [amount] in [unitId] (its stock unit). */
+    fun productRequest(day: LocalDate, sectionId: Int?, productId: Int, amount: Double, unitId: Int?) =
+        GrocyMealPlanProductRequest(
+            day = day.toString(),
+            productId = productId,
+            productAmount = amount,
+            productQuId = unitId,
+            sectionId = sectionId,
+        )
 
     internal fun formatAmount(value: Double): String =
         if (value % 1.0 == 0.0) value.toLong().toString() else String.format(java.util.Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')

@@ -2,6 +2,7 @@ package com.basil.grocyscanner.data.remote
 
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntityValues
+import com.basil.grocyscanner.domain.model.FieldLookupSetting
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.UserField
 import kotlinx.serialization.json.JsonArray
@@ -38,6 +39,8 @@ object EntityMapper {
                                 options = UserField.optionsOf(f.config),
                                 id = f.id,
                                 sortNumber = f.sortNumber ?: 0,
+                                scanBarcode = f.scanBarcode == 1,
+                                lookup = FieldLookupSetting.parse(f.lookup),
                             )
                         },
                 )

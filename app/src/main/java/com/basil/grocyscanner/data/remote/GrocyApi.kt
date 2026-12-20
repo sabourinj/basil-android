@@ -19,12 +19,14 @@ import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
+import com.basil.grocyscanner.data.Connectivity
 
 @Serializable
 data class GrocySystemInfoDto(
@@ -56,11 +58,20 @@ data class GrocySystemInfoDto(
     /** The menu item each user opens on, kept by the server (Basil Server's /basil/me/start). */
     val startScreen: Boolean get() = server?.features.orEmpty().contains("start_screen")
 
+    /** Each user's sort, Chores view and list views, kept by the server (Basil Server's /basil/me/views). */
+    val viewPrefs: Boolean get() = server?.features.orEmpty().contains("view_prefs")
+
     /** A phone names its own API key after pairing (Basil Server's PUT /basil/me/key). */
     val keyNames: Boolean get() = server?.features.orEmpty().contains("key_names")
 
     /** Each user has a level per module (Basil Server's /basil/me/modules). */
     val moduleAccess: Boolean get() = server?.features.orEmpty().contains("module_access")
+
+    /** A custom field can have a scan button (Basil Server's userfields.scan_barcode). */
+    val fieldScan: Boolean get() = server?.features.orEmpty().contains("field_scan")
+
+    /** A custom field's code can be looked up to fill the others (userfields.lookup, /basil/lookup). */
+    val fieldLookup: Boolean get() = server?.features.orEmpty().contains("field_lookup")
 
     /**
      * How a barcode the server doesn't know is looked up: Basil Server asks the public catalogs
@@ -84,6 +95,31 @@ data class CatalogHitDto(
     // "Package: 1 l" or "Size: 48 ct"
     val notes: String = "",
     @SerialName("image_url") val imageUrl: String = "",
+)
+
+/** Basil Server's /api/basil/lookup: the databases a custom field's code can be looked up in. */
+@Serializable
+data class LookupSourcesDto(val sources: List<LookupSourceDto> = emptyList())
+
+@Serializable
+data class LookupSourceDto(
+    val id: String = "",
+    val name: String = "",
+    val code: String = "",
+    val hint: String = "",
+    val attributes: List<LookupAttributeDto> = emptyList(),
+)
+
+@Serializable
+data class LookupAttributeDto(val id: String = "", val name: String = "", val type: String = "text")
+
+/** Basil Server's /api/basil/lookup/{source}/{code}: what the database knew, by attribute id. */
+@Serializable
+data class LookupResultDto(
+    val source: String = "",
+    val code: String = "",
+    @SerialName("found_in") val foundIn: String = "",
+    val values: Map<String, String?> = emptyMap(),
 )
 
 /** Basil Server's /api/basil/me: Scan only for this user, and whether AI is allowed at all. */
@@ -418,6 +454,9 @@ data class GrocyUserfieldDto(
     @SerialName("default_value") val defaultValue: String? = null,
     // A preset list's options, one per line
     val config: String? = null,
+    // Basil Server only: 1 when a scan button fills it, and the lookup its code fills the others with
+    @SerialName("scan_barcode") val scanBarcode: GrocyIntOrNull = null,
+    val lookup: JsonElement? = null,
 )
 
 /** One of Grocy's custom entities: a list of your own, like a library, with userfields as its fields. */
@@ -520,6 +559,17 @@ data class GrocyMealPlanRecipeRequest(
     @SerialName("recipe_id") val recipeId: GrocyInt,
     @SerialName("recipe_servings") val recipeServings: GrocyDouble,
     val type: String = "recipe",
+    @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
+)
+
+// A product on a day of the meal planner, linked to it: its amount in [productQuId]
+@Serializable
+data class GrocyMealPlanProductRequest(
+    val day: String,
+    @SerialName("product_id") val productId: GrocyInt,
+    @SerialName("product_amount") val productAmount: GrocyDouble,
+    @SerialName("product_qu_id") val productQuId: GrocyIntOrNull = null,
+    val type: String = "product",
     @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
 )
 
@@ -694,6 +744,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun setMyStart(screen: String?): GrocyReply =
         send(HttpMethod.Put, "basil/me/start", json(JsonObject(mapOf("screen" to (screen?.let { JsonPrimitive(it) } ?: JsonNull)))))
 
+    /** How this user likes their lists shown (Basil Server, view_prefs). */
+    suspend fun getMyViews(): com.basil.grocyscanner.data.BasilViewsDto = get("basil/me/views")
+
+    /** Changes the keys in [patch] (null resets one) and returns the whole object. */
+    suspend fun setMyViews(patch: JsonObject): com.basil.grocyscanner.data.BasilViewsDto =
+        send(HttpMethod.Put, "basil/me/views", json(patch)).orThrow().decode()
+
     /** This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil Server). */
     suspend fun getMyModules(): Map<String, String> = get("basil/me/modules")
 
@@ -733,6 +790,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     // Basil Server only: the public catalogs, asked by the server
     suspend fun lookUpInCatalogs(barcode: String): CatalogHitDto =
         get("basil/barcode-lookup/${barcode.encodeURLPathPart()}")
+
+    /** The databases a custom field's code can be looked up in (Basil Server). */
+    suspend fun getLookupSources(): LookupSourcesDto = get("basil/lookup")
+
+    /** [code] looked up in [source] (Basil Server); 400, 404 and 502 come back with the reason, not thrown. */
+    suspend fun lookUpCode(source: String, code: String): GrocyReply =
+        send(HttpMethod.Get, "basil/lookup/${source.encodeURLPathPart()}/${code.encodeURLPathPart()}", socketTimeoutMillis = 30_000)
 
     // One of Grocy's per-user settings, like stock_due_soon_days, which Grocy's own pages follow
     // too. Grocy answers {"value": ...}, a string or a number depending on how it was saved.
@@ -930,6 +994,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun createMealPlanRecipe(body: GrocyMealPlanRecipeRequest): GrocyReply =
         send(HttpMethod.Post, "objects/meal_plan", json(body))
 
+    suspend fun createMealPlanProduct(body: GrocyMealPlanProductRequest): GrocyReply =
+        send(HttpMethod.Post, "objects/meal_plan", json(body))
+
     // What's due, with whose turn it is
     suspend fun getChores(): List<GrocyChoreCurrentDto> = get("chores")
 
@@ -1008,19 +1075,32 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         query: List<Pair<String, String>> = emptyList(),
         socketTimeoutMillis: Long? = null,
     ): GrocyReply {
-        val response = client.request(base + path) {
-            this.method = method
-            header(GrocyHttp.API_KEY_HEADER, apiKey)
-            header(HttpHeaders.Accept, "application/json")
-            query.forEach { (name, value) -> parameter(name, value) }
-            if (body != null) setBody(body)
-            if (socketTimeoutMillis != null) timeout { this.socketTimeoutMillis = socketTimeoutMillis }
+        val url = base + path
+        // Every answer, or the lack of one, tells Basil whether it's online
+        try {
+            val response = client.request(url) {
+                this.method = method
+                header(GrocyHttp.API_KEY_HEADER, apiKey)
+                header(HttpHeaders.Accept, "application/json")
+                query.forEach { (name, value) -> parameter(name, value) }
+                if (body != null) setBody(body)
+                if (socketTimeoutMillis != null) timeout { this.socketTimeoutMillis = socketTimeoutMillis }
+            }
+            val reply = GrocyReply(
+                code = response.status.value,
+                text = response.bodyAsText(),
+                contentType = response.headers[HttpHeaders.ContentType],
+            )
+            Connectivity.answered(url, reply.code)
+            return reply
+        } catch (e: GrocyRedirectException) {
+            // The server answered, just not usefully
+            throw e
+        } catch (e: java.io.IOException) {
+            // Timeouts (Ktor's are IOExceptions too), no route, connection refused or reset
+            Connectivity.failed(url)
+            throw e
         }
-        return GrocyReply(
-            code = response.status.value,
-            text = response.bodyAsText(),
-            contentType = response.headers[HttpHeaders.ContentType],
-        )
     }
 }
 

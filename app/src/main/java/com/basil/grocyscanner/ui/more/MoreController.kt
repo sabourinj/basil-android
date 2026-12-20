@@ -9,6 +9,8 @@ import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.FieldDraft
 import com.basil.grocyscanner.domain.model.EntityValues
+import com.basil.grocyscanner.domain.model.LookupResult
+import com.basil.grocyscanner.domain.model.FieldLookupSource
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.domain.model.Recipe
@@ -22,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.basil.grocyscanner.data.Connectivity
+import com.basil.grocyscanner.ui.components.offlineMessage
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -54,9 +58,10 @@ data class ChoresUiState(
     val myUserId: Int? = null,
     // Grocy's users, for By person
     val people: List<ChorePerson> = emptyList(),
-    // Just the chores whose turn is yours
+    // Just the chores whose turn is yours; in By person, just your own group
     val onlyMine: Boolean = false,
-    // Grouped by person rather than by when they're due; remembered on the device
+    // Grouped by person rather than by when they're due
+
     val byPerson: Boolean = false,
     // The chore open in its sheet, and its latest times done
     val openId: Int? = null,
@@ -92,6 +97,8 @@ data class EntitiesUiState(
     val isSettingUp: Boolean = false,
     // A page for the shell to go to, once: a new entity's, or More's list when one is deleted
     val navigate: EntityNavigation? = null,
+    // The databases a field's code can be looked up in (Basil Server), once read; null before
+    val lookupSources: List<FieldLookupSource>? = null,
 ) {
     fun entity(id: Int?): UserEntity? = id?.let { entities.firstOrNull { e -> e.id == it } }
 }
@@ -122,6 +129,13 @@ class MoreController(
     private val message: (String) -> Unit,
     private val onStockChanged: () -> Unit,
 ) {
+    /** Offline: says [what] needs a connection, and the caller stops before asking the server. */
+    private fun needsServer(what: String): Boolean {
+        if (Connectivity.isOnline) return false
+        message(offlineMessage(what))
+        return true
+    }
+
     private val _features = MutableStateFlow(GrocyFeatures())
     val features: StateFlow<GrocyFeatures> = _features.asStateFlow()
 
@@ -143,6 +157,11 @@ class MoreController(
 
     private var recipesJob: Job? = null
     private var choresJob: Job? = null
+
+    init {
+        // Chores' view and My turn as kept (and synced from Basil Server, which may change them)
+        scope.launch { source.choresViews().collect { (byPerson, mine) -> _chores.update { it.copy(byPerson = byPerson, onlyMine = mine) } } }
+    }
 
     /** Grocy's feature flags, and what's due among the chores for the More tab's badge. */
     fun load() {
@@ -206,6 +225,7 @@ class MoreController(
     }
 
     fun cook(id: Int) {
+        if (needsServer("Cooking a recipe")) return
         val recipe = _recipes.value.recipes.firstOrNull { it.id == id } ?: return
         busyRecipe {
             source.cook(id)
@@ -228,6 +248,7 @@ class MoreController(
     }
 
     fun addMissingToShoppingList(id: Int) {
+        if (needsServer("Adding to the shopping list")) return
         val recipe = _recipes.value.recipes.firstOrNull { it.id == id } ?: return
         busyRecipe {
             source.addMissingToShoppingList(id)
@@ -241,6 +262,7 @@ class MoreController(
     }
 
     fun planRecipe(id: Int, day: LocalDate, sectionId: Int?, whenText: String, onPlanned: () -> Unit) {
+        if (needsServer("Changing the meal plan")) return
         val recipe = _recipes.value.recipes.firstOrNull { it.id == id } ?: return
         busyRecipe {
             source.planRecipe(id, day, sectionId, recipe.servings)
@@ -276,10 +298,6 @@ class MoreController(
         choresJob?.cancel()
         _chores.update { it.copy(isLoading = true, error = null) }
         choresJob = scope.launch {
-            if (!_chores.value.loaded) {
-                val byPerson = runCatching { source.choresByPerson() }.getOrDefault(false)
-                _chores.update { it.copy(byPerson = byPerson) }
-            }
             source.chores()
                 .onSuccess { snap ->
                     _chores.update {
@@ -291,7 +309,10 @@ class MoreController(
         }
     }
 
-    fun setOnlyMine(on: Boolean) = _chores.update { it.copy(onlyMine = on) }
+    fun setOnlyMine(on: Boolean) {
+        _chores.update { it.copy(onlyMine = on) }
+        scope.launch { runCatching { source.setChoresMine(on) } }
+    }
 
     fun setByPerson(on: Boolean) {
         _chores.update { it.copy(byPerson = on) }
@@ -313,6 +334,7 @@ class MoreController(
 
     /** Done now, on [day], or skipped; the snackbar offers to undo it. */
     fun trackChore(id: Int, day: LocalDate? = null, skipped: Boolean = false) {
+        if (needsServer("Chores")) return
         val chore = _chores.value.chores.firstOrNull { it.id == id } ?: return
         if (_chores.value.isBusy) return
         val now = LocalDateTime.now()
@@ -354,6 +376,7 @@ class MoreController(
     }
 
     fun undoChore(logId: Int, choreId: Int) {
+        if (needsServer("Chores")) return
         scope.launch {
             source.undoChore(logId)
                 .onSuccess { message("Undone") }
@@ -408,6 +431,7 @@ class MoreController(
 
     /** Saves the open item with [values] and any new [pictures] (JPEG bytes by field). */
     fun saveItem(values: Map<String, String>, pictures: Map<String, ByteArray>) {
+        if (needsServer("Saving")) return
         val edit = _entities.value.editing ?: return
         val entity = _entities.value.entity(edit.entityId) ?: return
         EntityValues.missingRequired(entity, values + pictures.mapValues { "picture" })?.let {
@@ -429,6 +453,7 @@ class MoreController(
     }
 
     fun deleteItem() {
+        if (needsServer("Deleting")) return
         val edit = _entities.value.editing ?: return
         val itemId = edit.itemId ?: return
         _entities.update { it.copy(isSaving = true) }
@@ -452,6 +477,7 @@ class MoreController(
 
     /** Opens the sheet that adds an entity ([entityId] null) or changes one and its fields. */
     fun openSetup(entityId: Int?) {
+        if (needsServer("Setting up lists")) return
         _entities.update { it.copy(setup = EntitySetupOpen(entityId), field = null) }
         // Deleting it says how many items go with it
         if (entityId != null && _entities.value.items[entityId] == null) loadItems(entityId)
@@ -463,6 +489,7 @@ class MoreController(
 
     /** Adds the entity or saves its name, description and side menu; a new one opens to get fields. */
     fun saveEntity(caption: String, description: String, inMenu: Boolean) {
+        if (needsServer("Setting up lists")) return
         val state = _entities.value
         val open = state.setup ?: return
         if (caption.isBlank()) {
@@ -499,6 +526,7 @@ class MoreController(
 
     /** Deletes the open entity with its items and fields. */
     fun deleteEntity() {
+        if (needsServer("Deleting a list")) return
         val entity = _entities.value.entity(_entities.value.setup?.entityId) ?: return
         if (_entities.value.isSettingUp) return
         _entities.update { it.copy(isSettingUp = true) }
@@ -521,29 +549,54 @@ class MoreController(
         }
     }
 
-    fun openField(entityId: Int, fieldId: Int?) = _entities.update { it.copy(field = FieldOpen(entityId, fieldId)) }
+    fun openField(entityId: Int, fieldId: Int?) {
+        _entities.update { it.copy(field = FieldOpen(entityId, fieldId)) }
+        loadLookupSources()
+    }
 
     fun closeField() = _entities.update { it.copy(field = null) }
 
     /** Adds the open field or saves its changes. */
     fun saveField(draft: FieldDraft) {
+        if (needsServer("Setting up lists")) return
         val open = _entities.value.field ?: return
         val entity = _entities.value.entity(open.entityId) ?: return
         draft.problem()?.let {
             message(it)
             return
         }
-        changeFields("Couldn't save the field") { source.saveField(entity, open.fieldId, draft) }
+        changeFields("Couldn't save the field") { source.saveField(entity, open.fieldId, draft, _features.value) }
     }
+
+    /**
+     * Reads the lookup databases for the field dialog (Basil Server only), each time it opens:
+     * Products comes and goes with the admin's barcode catalogs. What was read before shows meanwhile.
+     */
+    fun loadLookupSources() {
+        if (!_features.value.fieldLookup) return
+        scope.launch {
+            source.lookupSources()
+                .onSuccess { list -> _entities.update { it.copy(lookupSources = list) } }
+                .onFailure { e -> message("Couldn't read the lookup databases: ${e.message}") }
+        }
+    }
+
+    /** [code] looked up in [sourceId], for an item's sheet to fill its fields from. */
+    suspend fun lookUp(sourceId: String, code: String): Result<LookupResult> = source.lookUp(sourceId, code)
+
+    /** A picture a lookup found, as JPEG bytes to save with the item. */
+    suspend fun downloadPicture(url: String): Result<ByteArray> = source.downloadPicture(url)
 
     /** Deletes the open field, and each item's value for it. */
     fun deleteField() {
+        if (needsServer("Setting up lists")) return
         val fieldId = _entities.value.field?.fieldId ?: return
         changeFields("Couldn't delete the field") { source.deleteField(fieldId) }
     }
 
     /** Moves a field up ([by] -1) or down (1) among its entity's. */
     fun moveField(entityId: Int, fieldId: Int, by: Int) {
+        if (needsServer("Setting up lists")) return
         val entity = _entities.value.entity(entityId) ?: return
         val numbers = EntitySetup.move(entity.fields, fieldId, by).takeIf { it.isNotEmpty() } ?: return
         changeFields("Couldn't move the field", keepDialog = true) { source.sortFields(numbers) }

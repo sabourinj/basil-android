@@ -142,7 +142,47 @@ data class MealPlanEntry(
     // Where it is in the plan, for moving it
     val day: LocalDate? = null,
     val sectionId: Int? = null,
-)
+    // Products only: which one, for whether it's still in stock
+    val productId: Int? = null,
+    // How much of it the meal takes in its stock unit; null when it's planned in another unit
+    val stockNeeded: Double? = null,
+) {
+    /**
+     * A planned product against [stock] (Basil's stock rows, a row per location): enough, only
+     * some, or none. Null for recipes and notes, and when the product isn't in [stock] at all.
+     */
+    fun productStock(stock: List<InventoryItem>): ProductStock? {
+        if (kind != MealPlanKind.PRODUCT) return null
+        val key = productId?.toString() ?: return null
+        val rows = stock.filter { it.productKey == key }.takeIf { it.isNotEmpty() } ?: return null
+        val group = StockGroup(rows)
+        return when {
+            group.isOutOfStock -> ProductStock.Out
+            stockNeeded != null && group.quantity < stockNeeded -> ProductStock.Some(group.quantity, group.unit)
+            else -> ProductStock.Enough
+        }
+    }
+}
+
+/** Whether stock covers a planned product. */
+sealed interface ProductStock {
+    data object Enough : ProductStock
+    data class Some(val have: Int, val unit: String) : ProductStock
+    data object Out : ProductStock
+}
+
+/** Something to put on the plan: a recipe, a product (linked to it), or a note. */
+sealed interface MealPlanAddition {
+    val title: String
+
+    data class Recipe(val recipeId: Int, val servings: Double, override val title: String) : MealPlanAddition
+
+    data class Product(val productId: Int, val amount: Double, override val title: String) : MealPlanAddition
+
+    data class Note(val text: String) : MealPlanAddition {
+        override val title: String get() = text.trim()
+    }
+}
 
 /** What made it into Grocy when a meal idea was planned. */
 data class MealPlanIdeaOutcome(

@@ -13,7 +13,13 @@ data class FieldDraft(
     // A list's choices, one a line
     val options: String = "",
     val required: Boolean = false,
+    // Basil Server only (features field_scan and field_lookup)
+    val scanBarcode: Boolean = false,
+    val lookup: FieldLookupSetting? = null,
 ) {
+    /** Whether its kind holds a code, so it may scan one and look it up. */
+    val holdsCode: Boolean get() = FieldLookup.holdsCode(type)
+
     val isList: Boolean get() = type.startsWith("preset")
 
     val choices: List<String> get() = UserField.optionsOf(options)
@@ -30,7 +36,7 @@ data class FieldDraft(
 
     companion object {
         fun of(field: UserField?): FieldDraft = field?.let {
-            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required)
+            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required, it.scanBarcode, it.lookup)
         } ?: FieldDraft("")
     }
 }

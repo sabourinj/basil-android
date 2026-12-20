@@ -61,6 +61,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import com.basil.grocyscanner.data.ConnectionState
+import com.basil.grocyscanner.data.Connectivity
+import com.basil.grocyscanner.ui.components.offlineExplanation
+import com.basil.grocyscanner.ui.components.offlineMessage
+import com.basil.grocyscanner.ui.components.OFFLINE_MESSAGE_PREFIX
 import kotlinx.coroutines.async
 
 data class ScanFeedbackBanner(
@@ -500,6 +506,7 @@ class BasilViewModel(
     }
 
     fun onBarcodeDetected(rawBarcode: String) {
+        if (needsServer("Scanning")) return
         val clean = rawBarcode.trim()
         if (clean.isBlank()) return
         val currentSheets = sheetState.value
@@ -598,6 +605,7 @@ class BasilViewModel(
     }
 
     fun lookupAndAddUnknownBarcode(barcode: String) {
+        if (needsServer("Adding products")) return
         viewModelScope.launch {
             sheetState.update { it.copy(isLookingUp = true, unknownRemoveBarcode = null) }
             try {
@@ -643,6 +651,7 @@ class BasilViewModel(
     }
 
     fun openBlankNewItemSheet(defaultLocationId: String? = uiState.value.selectedLocationId) {
+        if (needsServer("Adding products")) return
         val state = uiState.value
         val selectedLoc = defaultLocationId?.let { id ->
             state.locations.firstOrNull { it.id == id }
@@ -783,6 +792,7 @@ class BasilViewModel(
     }
 
     fun saveActiveDraft() {
+        if (needsServer("Adding products")) return
         val currentState = sheetState.value
         val draft = currentState.activeDraft ?: return
         if (currentState.isSavingItem || draft.name.isBlank()) return
@@ -888,6 +898,7 @@ class BasilViewModel(
 
     /** Saves the edited product, and its due date [rules] when they changed. */
     fun saveEditedItem(item: InventoryItem, rules: ProductDueRules? = null) {
+        if (needsServer("Editing products")) return
         if (sheetState.value.isSavingItem) return
         viewModelScope.launch {
             sheetState.update { it.copy(isSavingItem = true, sheetErrorMessage = null) }
@@ -939,6 +950,7 @@ class BasilViewModel(
     }
 
     fun deleteItem(item: InventoryItem) {
+        if (needsServer("Deleting products")) return
         if (sheetState.value.isSavingItem) return
         viewModelScope.launch {
             sheetState.update { it.copy(isSavingItem = true, sheetErrorMessage = null) }
@@ -965,6 +977,7 @@ class BasilViewModel(
     }
 
     fun adjustItemQuantity(itemId: String, delta: Int) {
+        if (needsServer("Changing stock")) return
         val targetItem = uiState.value.allItems.firstOrNull { it.id == itemId } ?: return
         if (delta > 0 && targetItem.doNotBuy) {
             sheetState.update {
@@ -982,6 +995,7 @@ class BasilViewModel(
     }
 
     fun confirmDoNotBuyPurchase() {
+        if (needsServer("Changing stock")) return
         val pending = sheetState.value.pendingDoNotBuyPurchase ?: return
         sheetState.update { it.copy(pendingDoNotBuyPurchase = null) }
         val latestItem = uiState.value.allItems.firstOrNull { it.id == pending.item.id } ?: pending.item
@@ -1042,6 +1056,7 @@ class BasilViewModel(
     }
 
     fun updateShoppingListItem(item: ShoppingListItem, amount: Double, note: String) {
+        if (needsServer("Editing the shopping list")) return
         viewModelScope.launch {
             repository.updateShoppingListItem(item, amount, note)
                 .onFailure { error ->
@@ -1053,6 +1068,7 @@ class BasilViewModel(
     }
 
     fun saveShoppingListNotes(listId: Int, text: String) {
+        if (needsServer("Saving notes")) return
         viewModelScope.launch {
             repository.updateShoppingListNotes(listId, text)
                 .onSuccess { sheetState.update { it.copy(snackbarMessage = "Notes saved") } }
@@ -1071,6 +1087,7 @@ class BasilViewModel(
     fun addExpiringItemToShoppingList(item: InventoryItem) = addItemToShoppingList(item, 1.0)
 
     private fun addItemToShoppingList(item: InventoryItem, needed: Double) {
+        if (needsServer("Adding to the shopping list")) return
         val productId = item.id.substringBefore('@').toIntOrNull() ?: return
         viewModelScope.launch {
             repository.addProductToShoppingList(productId = productId, amount = needed)
@@ -1088,6 +1105,7 @@ class BasilViewModel(
     }
 
     fun addProductToShoppingList(productId: Int, amount: Double, note: String?) {
+        if (needsServer("Adding to the shopping list")) return
         viewModelScope.launch {
             repository.addProductToShoppingList(productId = productId, amount = amount, note = note)
                 .onSuccess {
@@ -1106,6 +1124,7 @@ class BasilViewModel(
      * list once it's bought. Not in Grocy yet, it's made now, with its emoji for a picture.
      */
     fun addProduceToShoppingList(plu: String, name: String, emoji: String, amount: Double) {
+        if (needsServer("Adding to the shopping list")) return
         viewModelScope.launch {
             val known = uiState.value.allItems
                 .firstOrNull { it.barcode?.trim() == plu }
@@ -1129,6 +1148,7 @@ class BasilViewModel(
     }
 
     fun addNoteToShoppingList(note: String, amount: Double) {
+        if (needsServer("Adding to the shopping list")) return
         viewModelScope.launch {
             repository.addNoteToShoppingList(note = note, amount = amount)
                 .onSuccess {
@@ -1143,6 +1163,7 @@ class BasilViewModel(
     }
 
     fun removeShoppingListItem(item: ShoppingListItem) {
+        if (needsServer("Removing from the shopping list")) return
         viewModelScope.launch {
             repository.removeShoppingListItem(item.id)
                 .onSuccess {
@@ -1157,6 +1178,7 @@ class BasilViewModel(
     }
 
     fun clearDoneShoppingListItems() {
+        if (needsServer("Clearing ticked items")) return
         viewModelScope.launch {
             repository.clearDoneShoppingListItems()
                 .onSuccess {
@@ -1178,6 +1200,7 @@ class BasilViewModel(
      * Products marked Do Not Buy are left off.
      */
     fun addMissingLowStockToShoppingList() {
+        if (needsServer("Adding to the shopping list")) return
         val state = uiState.value
         val onList = state.shoppingListItems.filter { !it.isDone }.mapNotNull { it.productId }.toSet()
         val missing = state.lowStockItems
@@ -1238,6 +1261,7 @@ class BasilViewModel(
 
     /** Grocy's "due soon", shared with Grocy and Basil's other apps; unchanged if Grocy refuses it. */
     fun setExpiringSoonDays(days: Int) {
+        if (needsServer("Changing this setting")) return
         viewModelScope.launch {
             repository.updateExpiringSoonDays(days).onFailure {
                 sheetState.update { it.copy(snackbarMessage = "Couldn't save it on the server") }
@@ -1253,7 +1277,7 @@ class BasilViewModel(
         viewModelScope.launch { repository.updateStockSort(sort) }
     }
 
-    /** A custom entity's view (List, Grid or Tiles), remembered on this device. */
+    /** A custom entity's view (List, Grid or Tiles); it follows the user on Basil Server (ViewPrefs). */
     fun setEntityView(entityId: Int, view: com.basil.grocyscanner.domain.model.EntityView) {
         viewModelScope.launch { repository.updateEntityView(entityId, view) }
     }
@@ -1265,15 +1289,18 @@ class BasilViewModel(
      * sections; [name] is what the message calls it.
      */
     fun saveGrocyListItem(entity: GrocyEntity, id: Int?, fields: Map<String, Any?>, name: String) {
+        if (needsServer("Editing")) return
         writeGrocyListItem(entity, id, fields, if (id == null) "Added $name" else "Saved $name")
     }
 
     fun deleteGrocyListItem(entity: GrocyEntity, id: Int, name: String) {
+        if (needsServer("Deleting")) return
         writeGrocyListItem(entity, id, null, "Deleted $name")
     }
 
     /** Puts Grocy's meal plan sections in the order of [orderedIds]. */
     fun reorderMealSections(orderedIds: List<Int>) {
+        if (needsServer("Reordering meals")) return
         // Shown in the new order straight away
         _mealPlan.update { state ->
             val week = state.week ?: return@update state
@@ -1306,6 +1333,71 @@ class BasilViewModel(
 
     private val pictureQueue by lazy { com.basil.grocyscanner.work.EnrichmentScheduler(appContext) }
 
+    /** Online, no network, or the server not answering; the header shows an Offline pill for the last two. */
+    val connection: StateFlow<ConnectionState> = Connectivity.state
+
+    /** Shopping list ticks made offline that the server hasn't had yet. */
+    val pendingShoppingTicks: StateFlow<Int> = repository.pendingShoppingTickCount
+
+    /**
+     * Offline, says that [what] needs a connection and returns true, so the caller stops
+     * before asking the server. Controls are meant to stop sooner; this is the backstop.
+     */
+    private fun needsServer(what: String): Boolean {
+        if (Connectivity.isOnline) return false
+        sheetState.update { it.copy(snackbarMessage = offlineMessage(what)) }
+        return true
+    }
+
+    init {
+        // Started on Main, not Main.immediate, so these run once the view model is built:
+        // they reach state declared further down
+        // Back online (a network came back, or the server answered again): send the ticks
+        // made meanwhile and read the server again, quietly
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            var seen = Connectivity.reconnects.value
+            Connectivity.reconnects.collect { count ->
+                if (count == seen) return@collect
+                seen = count
+                syncAfterReconnect()
+            }
+        }
+        // A network but no answer from the server: ask it again now and then, so Basil
+        // notices it's back without waiting for the user to try something
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            Connectivity.state.collectLatest { state ->
+                if (state != ConnectionState.SERVER_UNREACHABLE) return@collectLatest
+                var wait = PROBE_FIRST_MILLIS
+                while (true) {
+                    kotlinx.coroutines.delay(wait)
+                    if (appInFront) repository.pingServer()
+                    wait = (wait * 2).coerceAtMost(PROBE_MAX_MILLIS)
+                }
+            }
+        }
+        // Ticks left from a previous run go now, if the server's there
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            if (Connectivity.isOnline && repository.hasPendingShoppingTicks()) syncAfterReconnect()
+        }
+    }
+
+    private suspend fun syncAfterReconnect() {
+        // A plan that couldn't load, or was showing what was saved, reads the server again
+        val plan = _mealPlan.value
+        if (plan.error != null || plan.week != null) loadMealPlan()
+        if (repository.hasPendingShoppingTicks()) {
+            repository.syncPendingShoppingTicks().onSuccess { sent ->
+                if (sent > 0) {
+                    sheetState.update {
+                        it.copy(snackbarMessage = if (sent == 1) "Sent 1 shopping list tick" else "Sent $sent shopping list ticks")
+                    }
+                }
+            }
+        } else {
+            refreshBackend(silent = true)
+        }
+    }
+
     // A product's picture, name, location and group land in Grocy a few seconds after the
     // scan that asked for them, usually after Stock already reloaded: re-read Grocy as each
     // of those jobs finishes, so the list doesn't wait for the next visit to show them
@@ -1328,6 +1420,7 @@ class BasilViewModel(
 
     /** A photo taken in the Edit sheet goes up to Grocy in the background, as a scan's would. */
     fun addProductPhoto(productId: Int, photoPath: String) {
+        if (needsServer("Adding photos")) return
         pictureQueue.enqueueProductPicture(productId, photoPath = photoPath)
     }
 
@@ -1359,6 +1452,7 @@ class BasilViewModel(
 
     /** Opens meal ideas on their question, answered for [slot]'s meal when there is one. */
     fun askMealIdeas(slot: com.basil.grocyscanner.domain.model.MealSlot? = mealIdeasSlot) {
+        if (needsServer("Meal ideas")) return
         val ideas = _mealIdeas.value
         if (ideas.isLoading) {
             // Already asked: bring the sheet back to wait for the answer
@@ -1373,6 +1467,7 @@ class BasilViewModel(
 
     /** Asks Gemini for [request]'s meals from what's in stock, expiring items first. */
     fun suggestMeals(request: MealRequest) {
+        if (needsServer("Meal ideas")) return
         lastMealRequest = request
         // Asked for another meal than the one it opened on (lunch from dinner's card):
         // Add to plan defaults to that meal instead
@@ -1471,6 +1566,7 @@ class BasilViewModel(
      * that, one Gemini draws now.
      */
     fun addMealIdeaToPlan(suggestion: MealSuggestion, day: LocalDate, sectionId: Int?, sectionName: String?) {
+        if (needsServer("Changing the meal plan")) return
         if (_mealIdeas.value.adding != null) return
         val drawn = _mealIdeas.value.pictures[suggestion.title]
         _mealIdeas.update {
@@ -1572,6 +1668,7 @@ class BasilViewModel(
      * product group, search and chips), shuffled. Rows that have run out are left out.
      */
     fun startAudit() {
+        if (needsServer("A stock audit")) return
         val state = uiState.value
         val scope = listOfNotNull(
             state.selectedLocationFilter?.name,
@@ -1604,6 +1701,7 @@ class BasilViewModel(
 
     /** Removes what's left ticked in the review from Grocy. */
     fun applyAudit() {
+        if (needsServer("A stock audit")) return
         val session = _audit.value.session ?: return
         if (_audit.value.isApplying) return
         val items = session.toRemove
@@ -1672,7 +1770,15 @@ class BasilViewModel(
                 }
                 .onFailure { e ->
                     stock?.await()
-                    _mealPlan.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the meal plan.") }
+                    _mealPlan.update {
+                        val error = when {
+                            // Offline with a saved week on screen: the header's Offline pill already says so
+                            !Connectivity.isOnline && it.week != null -> null
+                            !Connectivity.isOnline -> "${OFFLINE_MESSAGE_PREFIX}This week wasn't saved before the connection went"
+                            else -> e.message ?: "Couldn't load the meal plan."
+                        }
+                        it.copy(isLoading = false, error = error)
+                    }
                 }
         }
     }
@@ -1693,6 +1799,7 @@ class BasilViewModel(
      */
     /** Adds a leftover, with [pictureUrl] (its meal's picture) as its picture, else the takeout box. */
     fun addLeftover(name: String, days: Int, pictureUrl: String?, onDone: (String?) -> Unit) {
+        if (!Connectivity.isOnline) return onDone(offlineMessage("Adding leftovers"))
         viewModelScope.launch {
             repository.createLeftover(name, days)
                 .onSuccess { made ->
@@ -1716,6 +1823,7 @@ class BasilViewModel(
 
     /** Puts a leftover on the plan at [slot], as a plain note with its name. */
     fun planLeftover(item: InventoryItem, slot: com.basil.grocyscanner.domain.model.MealSlot) {
+        if (needsServer("Changing the meal plan")) return
         viewModelScope.launch {
             repository.addMealPlanIdea(slot.date, slot.section?.id, item.name, "", null)
                 .onSuccess {
@@ -1735,18 +1843,51 @@ class BasilViewModel(
         }
     }
 
+    /** Puts a recipe, a product (linked to it) or a note on the plan at [day], in [section] when given. */
+    fun addToMealPlan(addition: com.basil.grocyscanner.domain.model.MealPlanAddition, day: LocalDate, section: com.basil.grocyscanner.domain.model.MealPlanSection?) {
+        viewModelScope.launch {
+            val sectionId = section?.id
+            val result = when (addition) {
+                is com.basil.grocyscanner.domain.model.MealPlanAddition.Recipe ->
+                    repository.addMealPlanRecipe(day, sectionId, addition.recipeId, addition.servings)
+                is com.basil.grocyscanner.domain.model.MealPlanAddition.Product ->
+                    repository.addMealPlanProduct(day, sectionId, addition.productId, addition.amount)
+                is com.basil.grocyscanner.domain.model.MealPlanAddition.Note ->
+                    repository.addMealPlanNote(day, sectionId, addition.text)
+            }
+            result
+                .onSuccess {
+                    val today = LocalDate.now()
+                    val dayName = when (day) {
+                        today -> "today"
+                        today.plusDays(1) -> "tomorrow"
+                        else -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                    }
+                    val where = listOfNotNull(dayName, section?.name?.lowercase()).joinToString(" ")
+                    sheetState.update { it.copy(snackbarMessage = "Planned ${addition.title} for $where") }
+                }
+                .onFailure { error ->
+                    sheetState.update { it.copy(snackbarMessage = "Couldn't plan ${addition.title}: ${error.localizedMessage ?: "Error"}") }
+                }
+            loadMealPlan()
+        }
+    }
+
     fun setMealDone(entry: MealPlanEntry, done: Boolean) {
+        if (needsServer("Changing the meal plan")) return
         editMealPlanLocally { e -> if (e.id == entry.id) e.copy(done = done) else e }
         writeMeal(entry, suspend { repository.updateMealPlanEntry(entry.id, mapOf("done" to if (done) 1 else 0)) }, null)
     }
 
     fun deleteMeal(entry: MealPlanEntry) {
+        if (needsServer("Changing the meal plan")) return
         editMealPlanLocally { e -> e.takeIf { it.id != entry.id } }
         writeMeal(entry, suspend { repository.deleteMealPlanEntry(entry.id) }, "Deleted ${entry.title}")
     }
 
     /** Moves [entry] to [day], in [sectionId] when one is given. */
     fun moveMeal(entry: MealPlanEntry, day: LocalDate, sectionId: Int?) {
+        if (needsServer("Changing the meal plan")) return
         val fields = buildMap<String, Any?> {
             put("day", day.toString())
             if (sectionId != null) put("section_id", sectionId)
@@ -1826,6 +1967,8 @@ class BasilViewModel(
                 return@launch
             }
             sheetState.update { it.copy(isRefreshingBackend = true) }
+            // The user's views, in case they changed them on another device
+            launch { com.basil.grocyscanner.data.ViewPrefs.resync?.invoke() }
             repository.refreshFromBackend()
                 .onSuccess {
                     sheetState.update {
@@ -1839,7 +1982,12 @@ class BasilViewModel(
                     sheetState.update {
                         it.copy(
                             isRefreshingBackend = false,
-                            snackbarMessage = error.localizedMessage ?: "Failed to sync",
+                            snackbarMessage = when {
+                                // Already saying so in the header; a quiet refresh needs no message
+                                !Connectivity.isOnline && silent -> null
+                                !Connectivity.isOnline -> offlineExplanation(Connectivity.state.value)
+                                else -> error.localizedMessage ?: "Failed to sync"
+                            },
                         )
                     }
                 }
@@ -1925,6 +2073,9 @@ class BasilViewModel(
     companion object {
         private const val TAG = "BasilVM"
         private const val STOP_TIMEOUT_MILLIS = 5000L
+        // How soon, and at most how often, to ask a server that stopped answering again
+        private const val PROBE_FIRST_MILLIS = 10_000L
+        private const val PROBE_MAX_MILLIS = 60_000L
 
         fun factory(
             repository: InventoryRepository,

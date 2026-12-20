@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.scan
 
+import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -104,6 +105,7 @@ fun ProductPhotoPrompt(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedButton(
+                    colors = PinnedFooterDefaults.outlinedButtonColors(),
                     onClick = onDismiss,
                     modifier = Modifier
                         .weight(1f)
@@ -123,6 +125,7 @@ fun ProductPhotoPrompt(
                 }
             }
             TextButton(
+                colors = PinnedFooterDefaults.textButtonColors(),
                 onClick = fromGallery,
                 modifier = Modifier
                     .fillMaxWidth()

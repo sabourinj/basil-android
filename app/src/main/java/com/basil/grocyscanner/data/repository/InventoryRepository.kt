@@ -32,14 +32,24 @@ class InventoryRepository(
     private val settingsStore: SettingsDataStore,
     lowStockNotifier: LowStockNotifier,
     cacheDir: java.io.File? = null,
+    // Where shopping list ticks made offline wait for the server; null keeps them in memory
+    pendingTicksFile: java.io.File? = null,
+    onTicksWaiting: () -> Unit = {},
 ) : UnknownProductLookup {
+
+    private val pendingTicks = ShoppingTickQueue(pendingTicksFile)
 
     private val grocyDataSource = GrocyInventoryDataSource(
         lookupRepository = lookupRepository,
         settingsStore = settingsStore,
         lowStockNotifier = lowStockNotifier,
         cache = GrocyCache(cacheDir),
+        ticks = pendingTicks,
+        onTicksWaiting = onTicksWaiting,
     )
+
+    /** How many shopping list ticks are waiting for the server. */
+    val pendingShoppingTickCount: kotlinx.coroutines.flow.StateFlow<Int> get() = pendingTicks.size
 
     val settingsFlow: Flow<BasilSettings> = settingsStore.settingsFlow
 
@@ -235,6 +245,14 @@ class InventoryRepository(
         return grocyDataSource.removeShoppingListItem(shoppingListItemId)
     }
 
+    /** Sends shopping list ticks made offline; the count sent, or a failure if still offline. */
+    suspend fun syncPendingShoppingTicks(): Result<Int> = grocyDataSource.syncPendingTicks()
+
+    suspend fun hasPendingShoppingTicks(): Boolean = grocyDataSource.hasPendingTicks()
+
+    /** Asks the server something small, so a failed request earlier can be found to have passed. */
+    suspend fun pingServer(): Boolean = grocyDataSource.ping()
+
     suspend fun clearDoneShoppingListItems(): Result<Unit> {
         return grocyDataSource.clearDoneShoppingListItems()
     }
@@ -246,6 +264,15 @@ class InventoryRepository(
     suspend fun updateMealPlanEntry(entryId: Int, fields: Map<String, Any?>) = grocyDataSource.updateMealPlanEntry(entryId, fields)
 
     suspend fun deleteMealPlanEntry(entryId: Int) = grocyDataSource.deleteMealPlanEntry(entryId)
+
+    suspend fun addMealPlanRecipe(day: java.time.LocalDate, sectionId: Int?, recipeId: Int, servings: Double) =
+        grocyDataSource.addMealPlanRecipe(day, sectionId, recipeId, servings)
+
+    suspend fun addMealPlanProduct(day: java.time.LocalDate, sectionId: Int?, productId: Int, amount: Double) =
+        grocyDataSource.addMealPlanProduct(day, sectionId, productId, amount)
+
+    suspend fun addMealPlanNote(day: java.time.LocalDate, sectionId: Int?, note: String) =
+        grocyDataSource.addMealPlanNote(day, sectionId, note)
 
     suspend fun writeGrocyObject(entity: GrocyEntity, id: Int?, fields: Map<String, Any?>?) =
         grocyDataSource.writeGrocyObject(entity, id, fields)

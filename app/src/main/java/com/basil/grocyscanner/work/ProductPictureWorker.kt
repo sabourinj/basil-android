@@ -104,7 +104,7 @@ class ProductPictureWorker(context: Context, params: WorkerParameters) : Corouti
         fun photoDir(context: Context): File = File(context.filesDir, "product_photos").apply { mkdirs() }
 
         // For a barcode source's picture, on any site
-        private val downloads by lazy {
+        internal val downloads by lazy {
             HttpClient(OkHttp) {
                 install(HttpTimeout) {
                     connectTimeoutMillis = 30_000

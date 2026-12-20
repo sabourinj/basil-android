@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.ui.more
 
-import com.basil.grocyscanner.ui.components.PinnedFooter
+import com.basil.grocyscanner.ui.components.PinnedFooterBox
+import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -19,6 +20,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import com.basil.grocyscanner.domain.model.FieldLookup
+import com.basil.grocyscanner.domain.model.FieldLookupSetting
+import com.basil.grocyscanner.domain.model.LookupAttribute
+import com.basil.grocyscanner.domain.model.FieldLookupSource
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -93,13 +104,21 @@ fun EntitySetupSheet(
         scrimColor = SheetScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        PinnedFooterBox(footer = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onDismiss, colors = PinnedFooterDefaults.outlinedButtonColors(), modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
+                Button(
+                    onClick = { onSave(caption, description, inMenu) },
+                    enabled = !isSaving && caption.isNotBlank(),
+                    modifier = Modifier.weight(1f).height(52.dp).testTag("entity_setup_save"),
+                ) { Text(if (entity == null) "Next: fields" else "Save changes") }
+            }
+        }) { footerSpace ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 24.dp + footerSpace)
                     .testTag("entity_setup_sheet"),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -160,16 +179,6 @@ fun EntitySetupSheet(
                     }
                 }
             }
-            PinnedFooter {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
-                    Button(
-                        onClick = { onSave(caption, description, inMenu) },
-                        enabled = !isSaving && caption.isNotBlank(),
-                        modifier = Modifier.weight(1f).height(52.dp).testTag("entity_setup_save"),
-                    ) { Text(if (entity == null) "Next: fields" else "Save changes") }
-                }
-            }
         }
     }
 
@@ -216,6 +225,127 @@ fun EntitySetupSheet(
     }
 }
 
+/** A code field's scan button and lookup: which database, and which of the other fields each thing it knows fills. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CodeSettings(
+    draft: FieldDraft,
+    onChange: (FieldDraft) -> Unit,
+    fields: List<UserField>,
+    codeField: String?,
+    canScan: Boolean,
+    canLookUp: Boolean,
+    sources: List<FieldLookupSource>?,
+) {
+    if (canScan) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Scan a barcode into this field", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(
+                checked = draft.scanBarcode,
+                onCheckedChange = { onChange(draft.copy(scanBarcode = it)) },
+                modifier = Modifier.testTag("entity_field_scan"),
+            )
+        }
+    }
+    if (canLookUp) {
+        Text("Look up", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+        Text(
+            "Fills in the item's other fields from a public database once a code is scanned or typed here",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val chosen = draft.lookup
+        // One saved before that the server no longer lists (Products, with the catalogs off) still shows
+        val listed = sources.orEmpty() +
+            listOfNotNull(chosen?.takeIf { c -> sources.orEmpty().none { it.id == c.source } }?.let { FieldLookupSource(it.source, it.source, "Code") })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = chosen == null,
+                onClick = { onChange(draft.copy(lookup = null)) },
+                label = { Text("None") },
+                modifier = Modifier.testTag("entity_field_lookup_none"),
+            )
+            listed.forEach { source ->
+                FilterChip(
+                    selected = chosen?.source == source.id,
+                    onClick = {
+                        if (chosen?.source != source.id) {
+                            onChange(draft.copy(lookup = FieldLookupSetting(source.id, FieldLookup.suggestFill(source, fields, codeField))))
+                        }
+                    },
+                    label = { Text("${source.name} (${source.code})") },
+                    modifier = Modifier.testTag("entity_field_lookup_${source.id}"),
+                )
+            }
+        }
+        if (sources == null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text("Reading the databases", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        val source = chosen?.let { c -> listed.firstOrNull { it.id == c.source } }
+        if (chosen != null && source != null) {
+            if (source.hint.isNotBlank()) {
+                Text(source.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (source.attributes.isNotEmpty()) {
+                Text("Fills in", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+            }
+            source.attributes.forEach { attribute ->
+                AttributeFill(
+                    attribute = attribute,
+                    targets = FieldLookup.targets(attribute, fields, codeField),
+                    selected = chosen.fill[attribute.id],
+                    onSelect = { name ->
+                        val fill = if (name == null) chosen.fill - attribute.id else chosen.fill + (attribute.id to name)
+                        onChange(draft.copy(lookup = chosen.copy(fill = fill)))
+                    },
+                )
+            }
+        }
+    }
+    if (FieldLookup.isNumber(draft.type) && (draft.scanBarcode || draft.lookup != null)) {
+        Text(
+            "Codes are best kept in a Text field: a Number field drops a leading 0, can't hold an ISBN's X, and shows commas.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.testTag("entity_field_number_hint"),
+        )
+    }
+}
+
+/** One thing a lookup knows, and the field it fills: a menu of the fields it fits, or Don't fill. */
+@Composable
+private fun AttributeFill(attribute: LookupAttribute, targets: List<UserField>, selected: String?, onSelect: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val current = targets.firstOrNull { it.name == selected }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(attribute.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Box {
+            OutlinedButton(
+                onClick = { open = true },
+                enabled = targets.isNotEmpty(),
+                modifier = Modifier.testTag("entity_field_fill_${attribute.id}"),
+            ) {
+                Text(
+                    current?.label ?: if (targets.isEmpty() && attribute.isImage) "No picture field" else "Don't fill",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 140.dp),
+                )
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { Text("Don't fill") }, onClick = { open = false; onSelect(null) })
+                targets.forEach { target ->
+                    DropdownMenuItem(text = { Text(target.label) }, onClick = { open = false; onSelect(target.name) })
+                }
+            }
+        }
+    }
+}
+
 /** One field in the entity's sheet: its name and kind, opened to change, with arrows to move it. */
 @Composable
 private fun FieldRow(field: UserField, canUp: Boolean, canDown: Boolean, enabled: Boolean, onOpen: () -> Unit, onMove: (Int) -> Unit) {
@@ -234,7 +364,9 @@ private fun FieldRow(field: UserField, canUp: Boolean, canDown: Boolean, enabled
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    EntitySetup.describe(field),
+                    EntitySetup.describe(field) +
+                        (if (field.scanBarcode) " · Scans a barcode" else "") +
+                        (if (field.lookup != null) " · Looks it up" else ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -253,7 +385,11 @@ private fun FieldRow(field: UserField, canUp: Boolean, canDown: Boolean, enabled
     }
 }
 
-/** One field, added ([field] null) or changed: its name, its kind, a list's choices, and Required. */
+/**
+ * One field, added ([field] null) or changed: its name, its kind, a list's choices, and Required.
+ * On Basil Server a text or number field may also scan a barcode ([canScan]) and look its code
+ * up in one of [sources] ([canLookUp]) to fill the entity's other [fields].
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FieldDialog(
@@ -262,6 +398,10 @@ fun FieldDialog(
     onSave: (FieldDraft) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    fields: List<UserField> = emptyList(),
+    canScan: Boolean = false,
+    canLookUp: Boolean = false,
+    sources: List<FieldLookupSource>? = null,
 ) {
     var draft by remember(field?.id) { mutableStateOf(FieldDraft.of(field)) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -315,6 +455,17 @@ fun FieldDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Required", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Switch(checked = draft.required, onCheckedChange = { draft = draft.copy(required = it) }, modifier = Modifier.testTag("entity_field_required"))
+                }
+                if (draft.holdsCode && (canScan || canLookUp)) {
+                    CodeSettings(
+                        draft = draft,
+                        onChange = { draft = it },
+                        fields = fields,
+                        codeField = field?.name,
+                        canScan = canScan,
+                        canLookUp = canLookUp,
+                        sources = sources,
+                    )
                 }
             }
         },

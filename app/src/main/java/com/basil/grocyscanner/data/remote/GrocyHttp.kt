@@ -65,17 +65,17 @@ object GrocyHttp {
                 runCatching { call.response.discardRemaining() }
 
                 if (from.protocol == URLProtocol.HTTPS && target.protocol != URLProtocol.HTTPS) {
-                    throw IOException(
+                    throw GrocyRedirectException(
                         "The server redirected from HTTPS to insecure HTTP (${target.host}). Update your server URL.",
                     )
                 }
                 if (!from.host.equals(target.host, ignoreCase = true)) {
-                    throw IOException(
+                    throw GrocyRedirectException(
                         "The server redirected the API request to ${target.host}. Check your server URL or proxy authentication.",
                     )
                 }
                 if (followed >= MAX_REDIRECTS) {
-                    throw IOException("Too many redirects from the server. Check your server base URL.")
+                    throw GrocyRedirectException("Too many redirects from the server. Check your server base URL.")
                 }
                 followed++
 
@@ -98,3 +98,6 @@ object GrocyHttp {
         }
     }
 }
+
+/** A redirect Basil won't follow. The server did answer, so this isn't being offline. */
+class GrocyRedirectException(message: String) : IOException(message)

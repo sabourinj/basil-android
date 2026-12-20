@@ -73,6 +73,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
@@ -202,7 +203,7 @@ class DeviceSettings(
 /** Which tab Settings was opened from: its settings come first, the rest wait behind Show all. */
 enum class SettingsMode { SCAN, STOCK, SHOP, PLAN, MORE }
 
-private enum class SettingsSection { SCANNING, STOCK, SHOP, NOTIFICATIONS, MEAL_PLANNER, INTELLIGENCE, DEVICE, GROCY, ABOUT }
+private enum class SettingsSection { SCANNING, STOCK, SHOP, NOTIFICATIONS, MEAL_PLANNER, CHORES, INTELLIGENCE, DEVICE, GROCY, ABOUT }
 
 private fun SettingsMode.sections(): List<SettingsSection> = when (this) {
     SettingsMode.SCAN -> listOf(SettingsSection.SCANNING)
@@ -210,7 +211,7 @@ private fun SettingsMode.sections(): List<SettingsSection> = when (this) {
     SettingsMode.SHOP -> listOf(SettingsSection.SHOP, SettingsSection.NOTIFICATIONS)
     SettingsMode.PLAN -> listOf(SettingsSection.MEAL_PLANNER)
     // More's Settings card: this device and the server
-    SettingsMode.MORE -> listOf(SettingsSection.DEVICE, SettingsSection.GROCY)
+    SettingsMode.MORE -> listOf(SettingsSection.CHORES, SettingsSection.DEVICE, SettingsSection.GROCY)
 }
 
 /** One row of a settings card, and the words a search finds it by besides its card's heading. */
@@ -255,6 +256,8 @@ fun SettingsSheet(
     onToggleExpiringAlerts: (Boolean) -> Unit,
     onChangeExpiringSoonDays: (Int) -> Unit,
     onStockSortChange: (StockSort) -> Unit,
+    // Chores' By when or By person; null where Chores is off
+    onChoresByPersonChange: ((Boolean) -> Unit)?,
     // Grocy's meal plan sections, in its order
     mealSections: List<MealPlanSection>,
     grocyLists: GrocyListActions,
@@ -493,6 +496,12 @@ fun SettingsSheet(
             },
             testTagPrefix = "settings_meal",
         )))
+
+        onChoresByPersonChange?.let { onChange ->
+            add(SettingBlock(SettingsSection.CHORES, "chores", "Chores", listOf(
+                SettingRow("Chores view by when by person") { ChoresViewRow(uiState.settings.choresByPerson, onChange) },
+            )))
+        }
 
         // Intelligence: what Basil asks Gemini
         add(SettingBlock(SettingsSection.INTELLIGENCE, "intelligence", "Intelligence", buildList {
@@ -1143,6 +1152,31 @@ private fun OrientationRow(current: ScreenOrientation, onChange: (ScreenOrientat
             labels = options.map { it.label },
             selectedIndex = options.indexOf(current),
             onSelect = { onChange(options[it]) },
+        )
+    }
+}
+
+//** Chores grouped by when they're due or by person: the same choice as the toggle on Chores. */
+@Composable
+private fun ChoresViewRow(byPerson: Boolean, onChange: (Boolean) -> Unit) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            RowIcon(Icons.Default.Groups)
+            RowText(
+                "Chores view",
+                if (byPerson) "A card per person, once chores are assigned" else "Overdue, today, soon and later",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        ChoiceSegments(
+            labels = listOf("By when", "By person"),
+            selectedIndex = if (byPerson) 1 else 0,
+            onSelect = { onChange(it == 1) },
+            modifier = Modifier.testTag("settings_chores_view"),
         )
     }
 }
