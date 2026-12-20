@@ -875,6 +875,14 @@ class BasilViewModel(
         return item.copy(locationId = defaultId.toString(), locationName = name)
     }
 
+    // Edit product's Barcodes section reads and writes these itself
+    suspend fun productBarcodes() = repository.productBarcodes()
+
+    suspend fun saveProductBarcode(productId: Int, id: Int?, edit: com.basil.grocyscanner.domain.model.BarcodeEdit) =
+        repository.saveProductBarcode(productId, id, edit)
+
+    suspend fun deleteProductBarcode(id: Int) = repository.deleteProductBarcode(id)
+
     fun productDueRules(item: InventoryItem): ProductDueRules? =
         item.productKey.toIntOrNull()?.let(repository::productDueRules)
 

@@ -207,6 +207,8 @@ data class GrocyProductBarcodeDto(
     val barcode: String = "",
     val amount: GrocyDoubleOrNull = null,
     val note: String? = null,
+    // The unit [amount] is in; null for the product's stock unit
+    @SerialName("qu_id") val quId: GrocyIntOrNull = null,
     // Basil's auto_print_label userfield lives here on grocy (one barcode read on its own carries them)
     val userfields: GrocyFieldsOrNull = null,
     // Basil Server's own column for it
@@ -734,6 +736,17 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         send(HttpMethod.Post, "objects/product_barcodes", json(body)).orThrow().decode()
 
     suspend fun deleteProductBarcode(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/product_barcodes/$id")
+
+    suspend fun createProductBarcodeRaw(body: JsonObject): GrocyReply =
+        send(HttpMethod.Post, "objects/product_barcodes", json(body))
+
+    /** Turns Auto print label on or off for barcode [id]: its column on Basil Server, its userfield on grocy. */
+    suspend fun setBarcodeAutoPrint(id: Int, on: Boolean): GrocyReply =
+        if (getProductBarcode(id).autoPrintLabelColumn != null) {
+            updateProductBarcode(id, buildJsonObject { put(GrocyProductBarcodeDto.AUTO_PRINT_LABEL, if (on) 1 else 0) })
+        } else {
+            setUserfields("product_barcodes", id, mapOf(GrocyProductBarcodeDto.AUTO_PRINT_LABEL to if (on) "1" else "0"))
+        }
 
     suspend fun createProductRaw(body: JsonObject): GrocyReply = send(HttpMethod.Post, "objects/products", json(body))
 

@@ -96,6 +96,7 @@ import androidx.lifecycle.Lifecycle
 import com.basil.grocyscanner.R
 import com.basil.grocyscanner.ui.components.BasilHeader
 import com.basil.grocyscanner.ui.components.EditItemSheet
+import com.basil.grocyscanner.ui.components.ProductBarcodeActions
 import com.basil.grocyscanner.ui.components.NewItemDraftSheet
 import com.basil.grocyscanner.ui.screens.InventoryScreen
 import com.basil.grocyscanner.ui.screens.RestockScreen
@@ -850,6 +851,13 @@ fun BasilShell(
             onDismiss = viewModel::dismissEditItem,
             onPhotoTaken = viewModel::addProductPhoto,
             showBrand = uiState.settings.productBrand,
+            barcodeActions = remember(viewModel) {
+                ProductBarcodeActions(
+                    load = viewModel::productBarcodes,
+                    save = viewModel::saveProductBarcode,
+                    delete = viewModel::deleteProductBarcode,
+                )
+            },
         )
     }
 
