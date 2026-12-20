@@ -1,6 +1,8 @@
 package com.basil.grocyscanner.viewmodel
 
 import com.basil.grocyscanner.data.GeminiAccess
+import com.basil.grocyscanner.data.Connectivity
+import com.basil.grocyscanner.ui.components.offlineMessage
 import com.basil.grocyscanner.data.repository.UnknownProductLookup
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
 import android.util.Log
@@ -164,6 +166,13 @@ class ScannerViewModel(
         else -> ScanSound.ERROR
     }
 
+    /** Offline: shows that [what] needs a connection, and the caller stops rather than wait for a timeout. */
+    private fun offline(what: String): Boolean {
+        if (Connectivity.isOnline) return false
+        showError(offlineMessage(what), IOException("offline"))
+        return true
+    }
+
     private fun showError(message: String, cause: Throwable? = null) {
         _state.value = AppState.Error(message)
         playSound(errorSoundFor(cause))
@@ -258,6 +267,7 @@ class ScannerViewModel(
     }
 
     fun startBatchMove(locationId: Int, locationName: String) {
+        if (offline("Moving stock")) return
         batchMoveLocationId = locationId
         batchMoveLocationName = locationName
         _currentMode.value = AppMode.BATCH_MOVE
@@ -272,6 +282,7 @@ class ScannerViewModel(
     }
 
     fun onBarcodeScanned(barcode: String) {
+        if (offline("Scanning")) return
         if (_state.value is AppState.Loading) {
             Log.d("BasilDebug", "Scan ignored: App is busy.")
             return
@@ -341,6 +352,7 @@ class ScannerViewModel(
      * ([productName], in Fresh Produce); before that there's nothing to use or count.
      */
     fun scanProduce(plu: String, productName: String, emoji: String, amount: Double) {
+        if (offline("Scanning")) return
         if (_state.value is AppState.Loading) return
         viewModelScope.launch {
             if (_currentMode.value == AppMode.BATCH_MOVE) {
@@ -635,6 +647,7 @@ class ScannerViewModel(
 
     /** The photo for [prompt] is saved at [photoPath]: the background queue sends it to Grocy. */
     fun onProductPhotoTaken(prompt: PhotoPrompt, photoPath: String) {
+        if (offline("Adding photos")) return
         _photoPrompt.value = null
         val queue = enrichment ?: return
         queue.enqueueProductPicture(prompt.productId, photoPath = photoPath)
@@ -791,6 +804,7 @@ class ScannerViewModel(
      * Grocy has them, to refresh lists.
      */
     fun setDueDate(productId: Int, entryIds: List<Int>, due: LocalDate?, locationId: Int? = null, onDone: () -> Unit = {}) {
+        if (offline("Changing stock")) return
         if (entryIds.isEmpty()) return
         viewModelScope.launch {
             try {
@@ -821,6 +835,7 @@ class ScannerViewModel(
 
     /** The Inventory tab's product sheet, for a product picked from the list. */
     fun showProductStock(productId: Int) {
+        if (offline("Looking up products")) return
         viewModelScope.launch {
             _state.value = AppState.Loading("Checking inventory...", showBasil = true)
             try {
@@ -833,6 +848,7 @@ class ScannerViewModel(
 
     /** The Inventory tab's scan-to-search: the product with this barcode, any of its barcodes. */
     fun showProductStockByBarcode(barcode: String) {
+        if (offline("Looking up products")) return
         viewModelScope.launch {
             _state.value = AppState.Loading("Looking up $barcode...", showBasil = true)
             try {
@@ -909,6 +925,7 @@ class ScannerViewModel(
     }
 
     fun confirmAction(productId: Int, amount: Double, expireDate: String?, price: Double?, autoPrint: Boolean = false, scannedBarcode: String? = null) {
+        if (offline("Changing stock")) return
         if (isProcessingAction) return
         isProcessingAction = true
 
@@ -1006,6 +1023,7 @@ class ScannerViewModel(
      * still find a single entry.
      */
     fun setPurchaseQuantity(stockId: String, total: Double) {
+        if (offline("Changing stock")) return
         val success = _state.value as? AppState.Success ?: return
         // A scan since the prompt opened moved on to something else
         if (success.stockId != stockId || total <= 0.0 || total == success.addedAmount) return
@@ -1062,6 +1080,7 @@ class ScannerViewModel(
     }
 
     fun undoConsume() {
+        if (offline("Changing stock")) return
         val success = _state.value as? AppState.Success ?: return
         val transactionId = success.transactionId ?: return
         val product = success.product ?: return
@@ -1128,6 +1147,7 @@ class ScannerViewModel(
     // Inventory mode's print: one label for the stock entry the user picked,
     // or the product label (no dates) when entryId is null.
     fun printInventoryLabel(productId: Int, entryId: Int?) {
+        if (offline("Printing labels")) return
         viewModelScope.launch {
             (_state.value as? AppState.InventoryResult)?.let { _state.value = it.copy(isPrinting = true) }
             try {
@@ -1141,6 +1161,7 @@ class ScannerViewModel(
     // Inventory mode's open: one of the stock entry the user picked (by its
     // stock_id), or whichever Grocy picks when stockId is null.
     fun openInventoryEntry(productId: Int, stockId: String?) {
+        if (offline("Changing stock")) return
         viewModelScope.launch {
             try {
                 api.openStock(productId, GrocyStockOpenRequest(stockEntryId = stockId))
@@ -1193,6 +1214,7 @@ class ScannerViewModel(
     }
 
     fun performQuickAction(productId: Int, action: String, stockId: String? = null, amount: Double = 1.0, announce: Boolean = false) {
+        if (offline("This")) return
         viewModelScope.launch {
             try {
                 when(action) {
@@ -1278,6 +1300,7 @@ class ScannerViewModel(
     }
 
     fun confirmChildLink(productId: Int, parentBarcode: String, childBarcode: String, quantity: Double) {
+        if (offline("Linking barcodes")) return
         val currentSuccess = _state.value as? AppState.Success
         val previousAddedAmount = currentSuccess?.addedAmount ?: 1.0
         val previousPrice = currentSuccess?.lastPrice

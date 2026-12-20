@@ -72,6 +72,9 @@ import com.basil.grocyscanner.ui.components.BasilSnackbar
 import com.basil.grocyscanner.ui.components.BasilSnackbarVisuals
 import com.basil.grocyscanner.ui.components.LocalBasilMessage
 import com.basil.grocyscanner.ui.components.isErrorMessage
+import com.basil.grocyscanner.ui.components.OfflineChip
+import com.basil.grocyscanner.ui.components.offlineExplanation
+import com.basil.grocyscanner.ui.components.offlineMessage
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -396,6 +399,17 @@ fun BasilShell(
     val planEdit = features.can("meal_plan", "edit")
     val choresEdit = features.can("chores", "edit")
     fun viewOnly(name: String) = showMessage("You can only view $name", true)
+    // Offline, controls that need the server say so instead of failing
+    val connection by viewModel.connection.collectAsStateWithLifecycle()
+    val pendingTicks by viewModel.pendingShoppingTicks.collectAsStateWithLifecycle()
+    val online = connection.isOnline
+    fun offline(what: String) = showMessage(offlineMessage(what), false)
+    /** Runs [action] if this user may change [name] and the server can be reached; otherwise says why not. */
+    fun edit(can: Boolean, name: String, action: () -> Unit) = when {
+        !can -> viewOnly(name)
+        !online -> offline("Changing $name")
+        else -> action()
+    }
     // A chore just done: its message offers Undo
     LaunchedEffect(choreUndo) {
         val undo = choreUndo ?: return@LaunchedEffect
@@ -433,8 +447,8 @@ fun BasilShell(
                     // Each list screen adds with the same + in the corner, shown only to someone who can add there
                     val shownEntity = entities.entity(entityId)?.takeIf { selectedTab == BasilTab.MORE && morePage == MorePage.ENTITY }
                     when {
-                        selectedTab == BasilTab.INVENTORY && stockEdit -> AddFab("Add item manually", "inventory_add_fab") {
-                            viewModel.openBlankNewItemSheet(uiState.selectedLocationId)
+                        selectedTab == BasilTab.INVENTORY && stockEdit -> AddFab("Add item manually", "inventory_add_fab", dimmed = !online) {
+                            if (online) viewModel.openBlankNewItemSheet(uiState.selectedLocationId) else offline("Adding products")
                         }
                         selectedTab == BasilTab.RESTOCK && listEdit && uiState.settings.backendMode == DatabaseBackendMode.GROCY ->
                             AddFab("Add to the shopping list", "shopping_list_add_fab") { shopAddOpen = true }
@@ -511,20 +525,24 @@ fun BasilShell(
                         }
                         // Each screen's own tool, beside the gear: Transfer on Scan, the audit on Stock
                         val transferAction: @Composable RowScope.() -> Unit = {
-                            IconButton(onClick = { showTransferPicker = true }, modifier = Modifier.testTag("header_transfer")) {
+                            IconButton(onClick = { if (online) showTransferPicker = true else offline("Moving stock") }, modifier = Modifier.testTag("header_transfer")) {
                                 Icon(Icons.Default.MoveDown, contentDescription = "Transfer mode")
                             }
                         }
                         val leftoverAction: @Composable RowScope.() -> Unit = {
-                            IconButton(onClick = { showLeftover = true }, modifier = Modifier.testTag("header_leftover")) {
+                            IconButton(onClick = { if (online) showLeftover = true else offline("Adding leftovers") }, modifier = Modifier.testTag("header_leftover")) {
                                 Icon(Icons.Outlined.TakeoutDining, contentDescription = "Add leftovers")
                             }
                         }
                         val auditAction: @Composable RowScope.() -> Unit = {
                             IconButton(
                                 onClick = {
-                                    viewModel.startAudit()
-                                    onSelectTab(BasilTab.AUDIT)
+                                    if (online) {
+                                        viewModel.startAudit()
+                                        onSelectTab(BasilTab.AUDIT)
+                                    } else {
+                                        offline("A stock audit")
+                                    }
                                 },
                                 modifier = Modifier.testTag("header_audit"),
                             ) {
@@ -540,6 +558,13 @@ fun BasilShell(
                         BasilHeader(
                             screenTitle = title,
                             actions = {
+                                if (!online) {
+                                    OfflineChip(
+                                        state = connection,
+                                        pendingTicks = pendingTicks > 0,
+                                        onClick = { showMessage(offlineExplanation(connection), false) },
+                                    )
+                                }
                                 when (selectedTab) {
                                     // Stock, Shop and Plan refresh with a pull down, so no sync button
                                     BasilTab.INVENTORY -> if (stockEdit) auditAction()
@@ -575,7 +600,7 @@ fun BasilShell(
                                 },
                                 onScanSearch = if (cameraSearch) openSearchCamera else null,
                                 onOpenScanner = { onSelectTab(BasilTab.SCAN) },
-                                onAddManualItem = { if (stockEdit) viewModel.openBlankNewItemSheet(it) else viewOnly("Stock") },
+                                onAddManualItem = { edit(stockEdit, "Stock") { viewModel.openBlankNewItemSheet(it) } },
                                 onRefreshBackend = { viewModel.refreshBackend() },
                             ) }
 
@@ -592,34 +617,34 @@ fun BasilShell(
                                 onSuggestMeals = viewModel::askMealIdeas,
                                 onRequestMeals = viewModel::suggestMeals,
                                 stock = uiState.allItems,
-                                onPlanLeftover = { item, slot -> if (planEdit) viewModel.planLeftover(item, slot) else viewOnly("the meal plan") },
+                                onPlanLeftover = { item, slot -> edit(planEdit, "the meal plan") { viewModel.planLeftover(item, slot) } },
                                 onAddMealIdea = { suggestion, day, section ->
-                                    if (planEdit) viewModel.addMealIdeaToPlan(suggestion, day, section?.id, section?.name) else viewOnly("the meal plan")
+                                    edit(planEdit, "the meal plan") { viewModel.addMealIdeaToPlan(suggestion, day, section?.id, section?.name) }
                                 },
                                 onDismissMealIdeas = viewModel::dismissMealIdeas,
                                 onPlanOnScreen = viewModel::setPlanOnScreen,
-                                onSetMealDone = { meal, done -> if (planEdit) viewModel.setMealDone(meal, done) else viewOnly("the meal plan") },
-                                onDeleteMeal = { if (planEdit) viewModel.deleteMeal(it) else viewOnly("the meal plan") },
-                                onMoveMeal = { meal, day, section -> if (planEdit) viewModel.moveMeal(meal, day, section) else viewOnly("the meal plan") },
+                                onSetMealDone = { meal, done -> edit(planEdit, "the meal plan") { viewModel.setMealDone(meal, done) } },
+                                onDeleteMeal = { edit(planEdit, "the meal plan") { viewModel.deleteMeal(it) } },
+                                onMoveMeal = { meal, day, section -> edit(planEdit, "the meal plan") { viewModel.moveMeal(meal, day, section) } },
                             ) }
 
                             BasilTab.RESTOCK -> PullToRefresh(uiState.isRefreshingBackend, { viewModel.refreshBackend(what = "Shopping list") }) { RestockScreen(
                                 uiState = uiState,
                                 shoppingNotes = shoppingNotes,
-                                onSaveShoppingNotes = { id, text -> if (listEdit) viewModel.saveShoppingListNotes(id, text) else viewOnly("the shopping list") },
+                                onSaveShoppingNotes = { id, text -> edit(listEdit, "the shopping list") { viewModel.saveShoppingListNotes(id, text) } },
                                 onEditItem = viewModel::openEditItem,
                                 onToggleShoppingItemDone = { if (listEdit) viewModel.toggleShoppingListItemDone(it) else viewOnly("the shopping list") },
-                                onRemoveShoppingItem = { if (listEdit) viewModel.removeShoppingListItem(it) else viewOnly("the shopping list") },
-                                onAddNoteToShoppingList = { note, amount -> if (listEdit) viewModel.addNoteToShoppingList(note, amount) else viewOnly("the shopping list") },
+                                onRemoveShoppingItem = { edit(listEdit, "the shopping list") { viewModel.removeShoppingListItem(it) } },
+                                onAddNoteToShoppingList = { note, amount -> edit(listEdit, "the shopping list") { viewModel.addNoteToShoppingList(note, amount) } },
                                 onAddProductToShoppingList = { productId, amount ->
-                                    if (listEdit) viewModel.addProductToShoppingList(productId, amount, null) else viewOnly("the shopping list")
+                                    edit(listEdit, "the shopping list") { viewModel.addProductToShoppingList(productId, amount, null) }
                                 },
                                 produceEnabled = deviceSettings.isProduceEnabled,
-                                onAddProduceToShoppingList = { plu, name, emoji, amount -> if (listEdit) viewModel.addProduceToShoppingList(plu, name, emoji, amount) else viewOnly("the shopping list") },
-                                onAddLowStockItemToShoppingList = { if (listEdit) viewModel.addLowStockItemToShoppingList(it) else viewOnly("the shopping list") },
-                                onAddExpiringItemToShoppingList = { if (listEdit) viewModel.addExpiringItemToShoppingList(it) else viewOnly("the shopping list") },
-                                onAddMissingLowStockToShoppingList = { if (listEdit) viewModel.addMissingLowStockToShoppingList() else viewOnly("the shopping list") },
-                                onClearDoneShoppingListItems = { if (listEdit) viewModel.clearDoneShoppingListItems() else viewOnly("the shopping list") },
+                                onAddProduceToShoppingList = { plu, name, emoji, amount -> edit(listEdit, "the shopping list") { viewModel.addProduceToShoppingList(plu, name, emoji, amount) } },
+                                onAddLowStockItemToShoppingList = { edit(listEdit, "the shopping list") { viewModel.addLowStockItemToShoppingList(it) } },
+                                onAddExpiringItemToShoppingList = { edit(listEdit, "the shopping list") { viewModel.addExpiringItemToShoppingList(it) } },
+                                onAddMissingLowStockToShoppingList = { edit(listEdit, "the shopping list") { viewModel.addMissingLowStockToShoppingList() } },
+                                onClearDoneShoppingListItems = { edit(listEdit, "the shopping list") { viewModel.clearDoneShoppingListItems() } },
                                 onOpenShoppingItemProduct = viewModel::openShoppingListProductDetails,
                                 onRefreshBackend = { viewModel.refreshBackend() },
                                 addItemOpen = shopAddOpen,
@@ -650,7 +675,7 @@ fun BasilShell(
                                         onRetry = { viewModel.more.loadChores() },
                                         onOnlyMine = viewModel.more::setOnlyMine,
                                         onByPerson = viewModel.more::setByPerson,
-                                        onDone = { if (choresEdit) viewModel.more.trackChore(it) else viewOnly("Chores") },
+                                        onDone = { edit(choresEdit, "Chores") { viewModel.more.trackChore(it) } },
                                         onOpen = viewModel.more::openChore,
                                     )
                                 }
@@ -822,6 +847,10 @@ fun BasilShell(
                 onSave = viewModel.more::saveField,
                 onDelete = viewModel.more::deleteField,
                 onDismiss = viewModel.more::closeField,
+                fields = entity.fields,
+                canScan = features.fieldScan,
+                canLookUp = features.fieldLookup,
+                sources = entities.lookupSources,
             )
         }
     }
@@ -838,6 +867,10 @@ fun BasilShell(
                 onDelete = viewModel.more::deleteItem,
                 onDismiss = viewModel.more::closeItem,
                 canEdit = features.canEntity(entity.id, "edit"),
+                // Basil Server only: grocy's fields have no scan button or lookup
+                canScan = features.fieldScan,
+                onLookUp = if (features.fieldLookup) viewModel.more::lookUp else null,
+                onDownloadPicture = viewModel.more::downloadPicture,
             )
         }
     }
@@ -992,11 +1025,12 @@ private fun PullToRefresh(refreshing: Boolean, onRefresh: () -> Unit, content: @
 
 // The round + in the bottom-right corner that adds to the screen it's on: Stock, the shopping list, a custom entity
 @Composable
-private fun AddFab(description: String, tag: String, onClick: () -> Unit) {
+private fun AddFab(description: String, tag: String, dimmed: Boolean = false, onClick: () -> Unit) {
     FloatingActionButton(
         onClick = onClick,
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
+        // Dimmed while offline when adding needs the server
+        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (dimmed) 0.38f else 1f),
+        contentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = if (dimmed) 0.6f else 1f),
         modifier = Modifier.testTag(tag),
     ) {
         Icon(Icons.Default.Add, contentDescription = description)

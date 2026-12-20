@@ -3,7 +3,7 @@ package com.basil.grocyscanner.ui
 import com.basil.grocyscanner.ui.theme.SheetPurple
 import com.basil.grocyscanner.ui.theme.SheetScrim
 import com.basil.grocyscanner.ui.components.ForwardScannerKeys
-import com.basil.grocyscanner.ui.components.PinnedFooter
+import com.basil.grocyscanner.ui.components.PinnedFooterBox
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
@@ -173,20 +173,19 @@ fun PromptDialog(
             }
         ) {
             ForwardScannerKeys()
-            Column(modifier = Modifier.fillMaxWidth()) {
+            PinnedFooterBox(footer = footer, modifier = Modifier.fillMaxWidth(), horizontalPadding = padding) { footerSpace ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
                         .padding(padding)
+                        .padding(bottom = footerSpace)
                         .then(if (footer == null) Modifier.navigationBarsPadding() else Modifier),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     top(false)
                     bottom(false)
                 }
-                if (footer != null) PinnedFooter(horizontalPadding = padding, content = footer)
             }
         }
     } else {
@@ -198,16 +197,15 @@ fun PromptDialog(
                 border = highlight?.let { BorderStroke(2.dp, it) },
                 modifier = Modifier.widthIn(max = 680.dp).padding(horizontal = 24.dp, vertical = 8.dp)
             ) {
-                Column {
+                PinnedFooterBox(footer = footer, horizontalPadding = padding) { footerSpace ->
                     Row(
-                        modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(padding),
+                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(padding).padding(bottom = footerSpace),
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { top(true) }
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { bottom(true) }
                     }
-                    if (footer != null) PinnedFooter(horizontalPadding = padding, content = footer)
                 }
             }
         }

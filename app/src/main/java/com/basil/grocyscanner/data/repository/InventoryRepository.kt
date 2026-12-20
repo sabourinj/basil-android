@@ -32,14 +32,24 @@ class InventoryRepository(
     private val settingsStore: SettingsDataStore,
     lowStockNotifier: LowStockNotifier,
     cacheDir: java.io.File? = null,
+    // Where shopping list ticks made offline wait for the server; null keeps them in memory
+    pendingTicksFile: java.io.File? = null,
+    onTicksWaiting: () -> Unit = {},
 ) : UnknownProductLookup {
+
+    private val pendingTicks = ShoppingTickQueue(pendingTicksFile)
 
     private val grocyDataSource = GrocyInventoryDataSource(
         lookupRepository = lookupRepository,
         settingsStore = settingsStore,
         lowStockNotifier = lowStockNotifier,
         cache = GrocyCache(cacheDir),
+        ticks = pendingTicks,
+        onTicksWaiting = onTicksWaiting,
     )
+
+    /** How many shopping list ticks are waiting for the server. */
+    val pendingShoppingTickCount: kotlinx.coroutines.flow.StateFlow<Int> get() = pendingTicks.size
 
     val settingsFlow: Flow<BasilSettings> = settingsStore.settingsFlow
 
@@ -234,6 +244,14 @@ class InventoryRepository(
     suspend fun removeShoppingListItem(shoppingListItemId: Int): Result<Unit> {
         return grocyDataSource.removeShoppingListItem(shoppingListItemId)
     }
+
+    /** Sends shopping list ticks made offline; the count sent, or a failure if still offline. */
+    suspend fun syncPendingShoppingTicks(): Result<Int> = grocyDataSource.syncPendingTicks()
+
+    suspend fun hasPendingShoppingTicks(): Boolean = grocyDataSource.hasPendingTicks()
+
+    /** Asks the server something small, so a failed request earlier can be found to have passed. */
+    suspend fun pingServer(): Boolean = grocyDataSource.ping()
 
     suspend fun clearDoneShoppingListItems(): Result<Unit> {
         return grocyDataSource.clearDoneShoppingListItems()
