@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
+import com.basil.grocyscanner.data.Connectivity
 
 @Serializable
 data class GrocySystemInfoDto(
@@ -987,19 +988,32 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         query: List<Pair<String, String>> = emptyList(),
         socketTimeoutMillis: Long? = null,
     ): GrocyReply {
-        val response = client.request(base + path) {
-            this.method = method
-            header(GrocyHttp.API_KEY_HEADER, apiKey)
-            header(HttpHeaders.Accept, "application/json")
-            query.forEach { (name, value) -> parameter(name, value) }
-            if (body != null) setBody(body)
-            if (socketTimeoutMillis != null) timeout { this.socketTimeoutMillis = socketTimeoutMillis }
+        val url = base + path
+        // Every answer, or the lack of one, tells Basil whether it's online
+        try {
+            val response = client.request(url) {
+                this.method = method
+                header(GrocyHttp.API_KEY_HEADER, apiKey)
+                header(HttpHeaders.Accept, "application/json")
+                query.forEach { (name, value) -> parameter(name, value) }
+                if (body != null) setBody(body)
+                if (socketTimeoutMillis != null) timeout { this.socketTimeoutMillis = socketTimeoutMillis }
+            }
+            val reply = GrocyReply(
+                code = response.status.value,
+                text = response.bodyAsText(),
+                contentType = response.headers[HttpHeaders.ContentType],
+            )
+            Connectivity.answered(url, reply.code)
+            return reply
+        } catch (e: GrocyRedirectException) {
+            // The server answered, just not usefully
+            throw e
+        } catch (e: java.io.IOException) {
+            // Timeouts (Ktor's are IOExceptions too), no route, connection refused or reset
+            Connectivity.failed(url)
+            throw e
         }
-        return GrocyReply(
-            code = response.status.value,
-            text = response.bodyAsText(),
-            contentType = response.headers[HttpHeaders.ContentType],
-        )
     }
 }
 

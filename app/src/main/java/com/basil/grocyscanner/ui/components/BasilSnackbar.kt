@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarData
@@ -57,14 +58,23 @@ fun rememberBasilMessage(): (message: String, isError: Boolean) -> Unit {
     }
 }
 
+/** Starts every "needs the server" message, which gets its own quiet look rather than an error's. */
+const val OFFLINE_MESSAGE_PREFIX = "Offline · "
+
+/** The message for a control that needs the server while Basil is offline: "Offline · [what] needs a connection". */
+fun offlineMessage(what: String): String = "$OFFLINE_MESSAGE_PREFIX$what needs a connection"
+
+fun isOfflineMessage(message: String): Boolean = message.startsWith(OFFLINE_MESSAGE_PREFIX)
+
 /** Whether a snackbar message reports a failure, which gets the red treatment and stays up longer. */
-fun isErrorMessage(message: String): Boolean =
+fun isErrorMessage(message: String): Boolean = !isOfflineMessage(message) && (
     message.contains("failed", ignoreCase = true) ||
         message.contains("error", ignoreCase = true) ||
         message.contains("HTTP ", ignoreCase = false) ||
         message.contains("could not", ignoreCase = true) ||
         message.contains("couldn't", ignoreCase = true) ||
         message.contains("rejected", ignoreCase = true)
+    )
 
 /**
  * Snackbar in the same style as the Scan screen's result cards (dark card, tinted outline and
@@ -73,8 +83,13 @@ fun isErrorMessage(message: String): Boolean =
 @Composable
 fun BasilSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
     val message = data.visuals.message
-    val isError = (data.visuals as? BasilSnackbarVisuals)?.isError ?: isErrorMessage(message)
-    val accent = if (isError) ErrorRed else SuccessGreen
+    val offline = isOfflineMessage(message)
+    val isError = !offline && ((data.visuals as? BasilSnackbarVisuals)?.isError ?: isErrorMessage(message))
+    val accent = when {
+        offline -> MaterialTheme.colorScheme.onSurfaceVariant
+        isError -> ErrorRed
+        else -> SuccessGreen
+    }
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -91,7 +106,11 @@ fun BasilSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         ) {
             Icon(
-                if (isError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
+                when {
+                    offline -> Icons.Outlined.CloudOff
+                    isError -> Icons.Filled.ErrorOutline
+                    else -> Icons.Filled.CheckCircle
+                },
                 contentDescription = null,
                 tint = accent,
                 modifier = Modifier.size(28.dp),

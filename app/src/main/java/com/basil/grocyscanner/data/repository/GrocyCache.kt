@@ -64,6 +64,20 @@ class GrocyCache(private val dir: File?) {
     fun readMealPlan(serverUrl: String, start: String): MealPlanCacheBundle? =
         read(mealPlanFile(start)) { GrocyJson.decodeFromString<MealPlanCacheBundle>(it) }?.takeIf { it.serverUrl == serverUrl }
 
+    /**
+     * The plan for the week from [start] as well as the saved weeks can tell: that exact week
+     * if it was saved, otherwise pieced together from the weeks saved around it (Plan's
+     * "Next 7 days" starts on a new day each day, so offline it rarely has its own file).
+     */
+    fun readMealPlanCovering(serverUrl: String, start: String): MealPlanCacheBundle? {
+        readMealPlan(serverUrl, start)?.let { return it }
+        val saved = dir?.listFiles { f -> f.name.startsWith(MEAL_PLAN_PREFIX) && f.name.endsWith(".json") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.mapNotNull { f -> read(f.name) { GrocyJson.decodeFromString<MealPlanCacheBundle>(it) }?.takeIf { it.serverUrl == serverUrl } }
+            .orEmpty()
+        return mergeMealPlanWeeks(saved, start)
+    }
+
     fun writeMealPlan(bundle: MealPlanCacheBundle) {
         write(mealPlanFile(bundle.start)) { GrocyJson.encodeToString(bundle) }
         // Only the most recent weeks are worth keeping
@@ -108,4 +122,26 @@ class GrocyCache(private val dir: File?) {
         const val MEAL_PLAN_PREFIX = "meal_plan_"
         const val MEAL_PLAN_WEEKS_KEPT = 4
     }
+}
+
+/**
+ * The week from [start] (yyyy-MM-dd) out of saved weeks, newest first: each saved week
+ * vouches for the days it covered (the day before its start through six after), so a
+ * day is taken from the newest week that covered it. Sections, recipes, products and
+ * units come from the newest week. Null if no saved week covers any of those days.
+ */
+fun mergeMealPlanWeeks(newestFirst: List<MealPlanCacheBundle>, start: String): MealPlanCacheBundle? {
+    val from = runCatching { java.time.LocalDate.parse(start) }.getOrNull() ?: return null
+    val wanted = (-1L..6L).map { from.plusDays(it) }
+    fun covers(bundle: MealPlanCacheBundle): List<java.time.LocalDate> {
+        val s = runCatching { java.time.LocalDate.parse(bundle.start) }.getOrNull() ?: return emptyList()
+        return (-1L..6L).map { s.plusDays(it) }
+    }
+    val dayFrom = wanted.associateWith { day -> newestFirst.firstOrNull { day in covers(it) } }
+    if (dayFrom.values.all { it == null }) return null
+    val entries = dayFrom.flatMap { (day, bundle) ->
+        bundle?.entries?.filter { it.day.take(10) == day.toString() }.orEmpty()
+    }
+    val newest = newestFirst.first()
+    return newest.copy(start = start, entries = entries)
 }
