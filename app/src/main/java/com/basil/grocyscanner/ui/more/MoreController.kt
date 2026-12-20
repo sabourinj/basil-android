@@ -24,6 +24,11 @@ import com.basil.grocyscanner.domain.model.RecipeIngredients
 import com.basil.grocyscanner.domain.model.RecipeList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import com.basil.grocyscanner.domain.model.EntityScan
+import com.basil.grocyscanner.domain.model.EntityScanOutcome
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,6 +94,9 @@ data class EntitiesUiState(
     val loadingItems: Set<Int> = emptySet(),
     val error: String? = null,
     val query: String = "",
+    // The code last scanned into the search, while it's still there: when nothing has it, the
+    // screen offers to add an item with it
+    val scannedCode: String? = null,
     // The item being added (id null) or changed, in its sheet
     val editing: EntityEdit? = null,
     val isSaving: Boolean = false,
@@ -125,8 +133,11 @@ data class FieldOpen(val entityId: Int, val fieldId: Int?, val error: FieldProbl
  */
 data class EntityNavigation(val to: Int?, val from: Int? = null, val toMore: Boolean = false)
 
-/** An item of [entityId] open in its sheet: [itemId] null for a new one, and its values as first read. */
-data class EntityEdit(val entityId: Int, val itemId: Int?, val values: Map<String, String>)
+/**
+ * An item of [entityId] open in its sheet: [itemId] null for a new one, and its values as first read.
+ * [lookUp] names a field whose code is looked up as the sheet opens: a new item added from a scan.
+ */
+data class EntityEdit(val entityId: Int, val itemId: Int?, val values: Map<String, String>, val lookUp: String? = null)
 
 /** A chore just done or skipped, which the snackbar offers to undo. */
 data class ChoreUndo(val logId: Int, val choreId: Int, val message: String)
@@ -426,18 +437,101 @@ class MoreController(
         }
     }
 
-    fun setEntityQuery(query: String) = _entities.update { it.copy(query = query) }
+    fun setEntityQuery(query: String) = _entities.update { it.copy(query = query, scannedCode = null) }
 
-    /** Opens an item to change, or a new one ([itemId] null) with its fields' defaults. */
-    fun openItem(entityId: Int, itemId: Int?) {
+    // Scans for the item sheet open over a list's screen: it puts them in its empty scan field
+    private val _sheetScans = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val sheetScans: Flow<String> = _sheetScans.asSharedFlow()
+
+    /**
+     * A code scanned on entity [entityId]'s screen (the hardware scanner or the search's camera):
+     * the search finds the items that have it (EntityScan), from those already loaded, so it works
+     * offline. One opens; several stay filtered in the list; none says so, and the screen offers to
+     * add one with the code. A code no item here has may be another list's label (Basil Server's
+     * item_labels): that item opens in its own list. An item sheet open over the list takes the
+     * code instead, into its scan field.
+     */
+    fun scanIntoList(entityId: Int, code: String) {
+        val c = code.trim()
+        if (c.isEmpty()) return
         val state = _entities.value
         val entity = state.entity(entityId) ?: return
+        if (state.setup != null || state.field != null) {
+            message("Close the sheet to scan into ${entity.label}.")
+            return
+        }
+        if (state.editing != null) {
+            _sheetScans.tryEmit(c)
+            return
+        }
+        _entities.update { it.copy(query = c, scannedCode = c) }
+        // Not loaded yet: the search shows what has it once they're in
+        val items = state.items[entityId] ?: return
+        when (val outcome = EntityScan.outcome(entity, items, c)) {
+            is EntityScanOutcome.Open -> openItem(entityId, outcome.item.id)
+            is EntityScanOutcome.Several -> message("${outcome.items.size} in ${entity.label} have $c")
+            EntityScanOutcome.None -> findElsewhere(entity, c, announceNone = true)
+        }
+    }
+
+    /**
+     * Enter in a list's search: a code one item has opens it, as Basil Web does; one another list's
+     * label has opens it there. Typed words just filter.
+     */
+    fun findInList(entityId: Int, query: String) {
+        val c = query.trim()
+        val state = _entities.value
+        val entity = state.entity(entityId) ?: return
+        if (!EntityScan.looksLikeCode(c)) return
+        val items = state.items[entityId] ?: return
+        when (val outcome = EntityScan.outcome(entity, items, c)) {
+            is EntityScanOutcome.Open -> openItem(entityId, outcome.item.id)
+            is EntityScanOutcome.Several -> Unit
+            EntityScanOutcome.None -> findElsewhere(entity, c, announceNone = false)
+        }
+    }
+
+    // Basil Server's by-code lookup, for a label of another list (or an item not loaded here yet)
+    private fun findElsewhere(entity: UserEntity, code: String, announceNone: Boolean) {
+        val none = { if (announceNone) message("Nothing in ${entity.label} has $code") }
+        if (!_features.value.itemLabels || !Connectivity.isOnline || !EntityScan.looksLikeCode(code)) {
+            none()
+            return
+        }
+        scope.launch {
+            val found = source.itemByCode(code).getOrNull()
+            // Scanned again, or typed over, while it was asked
+            if (_entities.value.query.trim() != code) return@launch
+            if (found == null) {
+                none()
+            } else {
+                if (found.entityId != entity.id) _entities.update { it.copy(query = "", scannedCode = null) }
+                showFoundItem(found)
+            }
+        }
+    }
+
+    /**
+     * Opens an item to change, or a new one ([itemId] null) with its fields' defaults. A new one
+     * added from a scan takes [code] in its first scan field, looked up as the sheet opens.
+     */
+    fun openItem(entityId: Int, itemId: Int?, code: String? = null) {
+        val state = _entities.value
+        val entity = state.entity(entityId) ?: return
+        var lookUp: String? = null
         val values = if (itemId == null) {
-            EntityValues.defaults(entity, LocalDateTime.now())
+            val defaults = EntityValues.defaults(entity, LocalDateTime.now())
+            val field = code?.trim()?.takeIf { it.isNotEmpty() }?.let { EntityScan.addField(entity) }
+            if (field == null) {
+                defaults
+            } else {
+                lookUp = field.name.takeIf { field.lookup != null }
+                defaults + (field.name to code!!.trim())
+            }
         } else {
             state.items[entityId]?.firstOrNull { it.id == itemId }?.values ?: return
         }
-        _entities.update { it.copy(editing = EntityEdit(entityId, itemId, values)) }
+        _entities.update { it.copy(editing = EntityEdit(entityId, itemId, values, lookUp)) }
     }
 
     fun closeItem() = _entities.update { it.copy(editing = null) }

@@ -28,6 +28,9 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.basil.grocyscanner.domain.model.EntityView
+import com.basil.grocyscanner.domain.model.EntityScan
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.Flow
 import com.basil.grocyscanner.ui.components.pictureAt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -112,6 +115,7 @@ import com.basil.grocyscanner.ui.CameraScanning
 import com.basil.grocyscanner.ui.rememberCameraScanner
 import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.focus.onFocusChanged
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.UserField
@@ -150,6 +154,12 @@ fun EntityScreen(
     onFields: (() -> Unit)? = null,
     view: EntityView = EntityView.DEFAULT,
     onViewChange: (EntityView) -> Unit = {},
+    // The search's scan button: the camera, its code searching as the hardware scanner's does
+    onScanSearch: (() -> Unit)? = null,
+    // Enter in the search: a code one item has opens it
+    onFind: (String) -> Unit = {},
+    // A scanned code nothing has: a new item with it in its scan field (null: no button)
+    onAddWithCode: ((String) -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val items = state.items[entity.id]
@@ -173,7 +183,9 @@ fun EntityScreen(
                 OutlinedTextField(
                     value = state.query,
                     onValueChange = onQueryChange,
-                    placeholder = { Text("Search ${entity.label.lowercase()}", maxLines = 1) },
+                    placeholder = {
+                        Text(if (onScanSearch != null) "Search or scan ${entity.label.lowercase()}" else "Search ${entity.label.lowercase()}", maxLines = 1)
+                    },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,14 +197,26 @@ fun EntityScreen(
                                     modifier = Modifier.padding(end = if (state.query.isEmpty()) 14.dp else 0.dp),
                                 )
                             }
+                            // One at a time, as on Stock: the scanner while the search is empty, then the X
                             if (state.query.isNotEmpty()) {
                                 IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, contentDescription = "Clear search") }
+                            } else if (onScanSearch != null) {
+                                IconButton(onClick = onScanSearch, modifier = Modifier.testTag("entity_search_scan")) {
+                                    Icon(
+                                        Icons.Default.QrCodeScanner,
+                                        contentDescription = "Scan a barcode to find it in ${entity.label}",
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                    )
+                                }
                             }
                         }
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        focusManager.clearFocus()
+                        onFind(state.query)
+                    }),
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -252,6 +276,19 @@ fun EntityScreen(
                             }
                             // The last row keeps its columns' widths
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+            // A scanned code nothing has: offer to add the item it's on
+            state.scannedCode != null && state.scannedCode == state.query -> item {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().testTag("entity_scan_none")) {
+                    MoreEmpty(Icons.Default.Search, "Nothing has ${state.scannedCode}", "No item in ${entity.label} has this code.")
+                    if (canEdit && onAddWithCode != null) {
+                        val code = state.scannedCode
+                        Button(onClick = { onAddWithCode(code) }, modifier = Modifier.testTag("entity_scan_add")) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Add item", modifier = Modifier.padding(start = 6.dp))
                         }
                     }
                 }
@@ -536,12 +573,26 @@ fun EntityItemSheet(
     labelActions: ItemLabelActions? = null,
     // A new item's Add & print label, with the label printer on; null hides it
     onSaveAndPrint: ((values: Map<String, String>, pictures: Map<String, ByteArray>) -> Unit)? = null,
+    // The hardware scanner's codes while the sheet is open: into its first empty scan field
+    scans: Flow<String>? = null,
 ) {
     val values = remember(edit) { mutableStateMapOf<String, String>().apply { putAll(edit.values) } }
     // New pictures by field, waiting to be uploaded with the item
     val pictures = remember(edit) { mutableStateMapOf<String, ByteArray>() }
     var confirmDelete by remember { mutableStateOf(false) }
     val lookups = rememberFieldLookups(entity, edit, values, pictures, if (canEdit) onLookUp else null, onDownloadPicture)
+    val sheetMessage = rememberBasilMessage()
+    LaunchedEffect(scans, lookups, canEdit, canScan) {
+        scans?.collect { code ->
+            val field = if (canEdit && canScan) EntityScan.sheetField(entity, values) else null
+            if (field == null) {
+                sheetMessage("Close this item to scan into ${entity.label}", false)
+            } else {
+                values[field.name] = code
+                lookups.run(field, code, typed = false)
+            }
+        }
+    }
     val context = LocalContext.current
     val hasCamera = remember { CameraScanning.hasCamera(context) }
     var scanInto by remember(edit) { mutableStateOf<UserField?>(null) }

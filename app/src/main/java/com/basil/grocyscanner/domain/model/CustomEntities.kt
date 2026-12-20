@@ -133,7 +133,8 @@ object EntityValues {
 
     /**
      * The items to show, by title (numbers in order), keeping those with every word of [query]
-     * somewhere in their title, values or label code.
+     * somewhere in their title, values or label code, or with [query] as a code (EntityScan): an
+     * ISBN typed bare finds the book kept with hyphens.
      */
     fun search(entity: UserEntity, items: List<EntityItem>, query: String, locale: Locale = Locale.getDefault()): List<EntityItem> {
         val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -141,6 +142,7 @@ object EntityValues {
             .map { it to titleOf(entity, it, locale) }
             .filter { (item, title) ->
                 if (words.isEmpty()) return@filter true
+                if (words.size == 1 && EntityScan.isMatch(entity, item, query)) return@filter true
                 val hay = (listOf(title, item.code.orEmpty()) + entity.fields.map { shown(it, item.values[it.name], locale) }).joinToString(" ").lowercase()
                 words.all { it in hay }
             }
