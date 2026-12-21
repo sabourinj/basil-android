@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The menu item Basil opens on, which each user picks with the home icon in Arrange the menu. Ids
+ * The menu item Basil opens on, which each user picks in Settings (Menu, Opens on) or by tapping an
+ * icon while arranging the tab bar. Ids
  * are the menu's own ([NavOrder]): "stock", "recipes", "entity/3". On Basil Server (start_screen)
  * it's the user's, kept by the server, so it follows them to every device; this device keeps a
  * copy for offline starts. On grocy it's this device's alone. Null is the default: Scan.

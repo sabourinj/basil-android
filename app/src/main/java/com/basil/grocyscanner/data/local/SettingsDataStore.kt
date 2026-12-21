@@ -36,6 +36,14 @@ enum class UnknownBarcodeLookup(val label: String) {
     BASIL("Basil"),
 }
 
+/** Which overdue chores this device alerts about. */
+enum class ChoreAlerts(val label: String) {
+    OFF("Off"),
+    // Chores whose turn is this user's
+    MINE("Only mine"),
+    EVERYONE("Everyone's"),
+}
+
 /** The most days "due soon" can reach; Grocy itself sets no limit. */
 const val MAX_DUE_SOON_DAYS = 90
 
@@ -52,6 +60,8 @@ data class BasilSettings(
     val choresByPerson: Boolean = false,
     // Chores shows only the ones whose turn is yours
     val choresMine: Boolean = false,
+    // Alerts for overdue chores
+    val choreAlerts: ChoreAlerts = ChoreAlerts.OFF,
     // Each custom entity's view (List, Grid or Tiles) by entity id
     val entityViews: Map<Int, EntityView> = emptyMap(),
     val backendMode: DatabaseBackendMode = DatabaseBackendMode.GROCY,
@@ -75,6 +85,7 @@ class SettingsDataStore(private val context: Context) {
         // "person" or "due", like Basil Web's choresView
         val CHORES_VIEW = stringPreferencesKey("chores_view")
         val CHORES_MINE = booleanPreferencesKey("chores_mine")
+        val CHORE_ALERTS = stringPreferencesKey("chore_alerts")
         val ENTITY_VIEWS = stringPreferencesKey("entity_views")
         // View changes Basil Server hasn't taken yet, as a PUT /basil/me/views body (ViewPrefs)
         val VIEWS_PENDING = stringPreferencesKey("views_pending")
@@ -98,6 +109,7 @@ class SettingsDataStore(private val context: Context) {
             stockSort = StockSort.fromName(prefs[Keys.STOCK_SORT]),
             choresByPerson = prefs[Keys.CHORES_VIEW] == "person",
             choresMine = prefs[Keys.CHORES_MINE] ?: false,
+            choreAlerts = ChoreAlerts.entries.firstOrNull { it.name == prefs[Keys.CHORE_ALERTS] } ?: ChoreAlerts.OFF,
             entityViews = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
             backendMode = DatabaseBackendMode.GROCY,
             grocyServerUrl = serverUrl,
@@ -113,6 +125,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setExpiringAlertsEnabled(enabled: Boolean) {
         context.basilSettingsStore.edit { it[Keys.EXPIRING_ALERTS_ENABLED] = enabled }
+    }
+
+    suspend fun setChoreAlerts(alerts: ChoreAlerts) {
+        context.basilSettingsStore.edit { it[Keys.CHORE_ALERTS] = alerts.name }
     }
 
     suspend fun setExpiringSoonDays(days: Int) {

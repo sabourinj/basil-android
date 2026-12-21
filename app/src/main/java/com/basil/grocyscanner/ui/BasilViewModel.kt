@@ -1228,24 +1228,33 @@ class BasilViewModel(
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.updateNotificationsEnabled(enabled)
-            val expiringEnabled = uiState.value.settings.expiringAlertsEnabled
-            if (enabled || expiringEnabled) {
-                LowStockCheckWorker.schedule(appContext)
-            } else {
-                LowStockCheckWorker.cancel(appContext)
-            }
+            scheduleAlerts(uiState.value.settings.copy(notificationsEnabled = enabled))
         }
     }
 
     fun setExpiringAlertsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.updateExpiringAlertsEnabled(enabled)
-            val lowEnabled = uiState.value.settings.notificationsEnabled
-            if (enabled || lowEnabled) {
-                LowStockCheckWorker.schedule(appContext)
-            } else {
-                LowStockCheckWorker.cancel(appContext)
-            }
+            scheduleAlerts(uiState.value.settings.copy(expiringAlertsEnabled = enabled))
+        }
+    }
+
+    /** Overdue chores: only this user's, everyone's, or none. */
+    fun setChoreAlerts(alerts: com.basil.grocyscanner.data.local.ChoreAlerts) {
+        viewModelScope.launch {
+            repository.updateChoreAlerts(alerts)
+            scheduleAlerts(uiState.value.settings.copy(choreAlerts = alerts))
+        }
+    }
+
+    // The background check runs while any alert is on
+    private fun scheduleAlerts(settings: com.basil.grocyscanner.data.local.BasilSettings) {
+        if (settings.notificationsEnabled || settings.expiringAlertsEnabled) LowStockCheckWorker.schedule(appContext)
+        else LowStockCheckWorker.cancel(appContext)
+        if (settings.choreAlerts != com.basil.grocyscanner.data.local.ChoreAlerts.OFF) {
+            com.basil.grocyscanner.notifications.ChoreCheckWorker.schedule(appContext)
+        } else {
+            com.basil.grocyscanner.notifications.ChoreCheckWorker.cancel(appContext)
         }
     }
 

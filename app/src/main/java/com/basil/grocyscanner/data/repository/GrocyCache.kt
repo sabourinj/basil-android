@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.data.repository
 
 import android.util.Log
+import com.basil.grocyscanner.data.remote.GrocyFeatures
 import com.basil.grocyscanner.data.remote.GrocyJson
 import com.basil.grocyscanner.data.remote.GrocyLocationDto
 import com.basil.grocyscanner.data.remote.GrocyLocationStockEntryDto
@@ -15,6 +16,8 @@ import com.basil.grocyscanner.data.remote.GrocyRecipeFulfillmentDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingListDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingListItemDto
 import com.basil.grocyscanner.data.remote.GrocyStockEntryDto
+import com.basil.grocyscanner.data.remote.GrocyUserEntityDto
+import com.basil.grocyscanner.data.remote.GrocyUserfieldDto
 import kotlinx.serialization.Serializable
 import java.io.File
 
@@ -47,6 +50,21 @@ data class MealPlanCacheBundle(
 )
 
 /**
+ * What the menu is built from, as last read for [account] (a hash of the API key: another user
+ * has other access) on [serverUrl]: the feature flags with this user's module levels, and the
+ * custom entities with their fields. Basil starts from it, so the tab bar doesn't shift once
+ * the server answers.
+ */
+@Serializable
+data class MenuCacheBundle(
+    val serverUrl: String,
+    val account: String,
+    val features: GrocyFeatures? = null,
+    val entities: List<GrocyUserEntityDto>? = null,
+    val fields: List<GrocyUserfieldDto> = emptyList(),
+)
+
+/**
  * Keeps the last Grocy replies on disk, so Stock, Shop and Plan show what they showed
  * last time the moment Basil opens, and then update from Grocy behind it. Replies are
  * kept raw and mapped again on load, so a cache from an older Basil still reads. A
@@ -60,6 +78,17 @@ class GrocyCache(private val dir: File?) {
 
     fun writeInventory(bundle: InventoryCacheBundle) =
         write(INVENTORY_FILE) { GrocyJson.encodeToString(bundle) }
+
+    fun readMenu(serverUrl: String, account: String): MenuCacheBundle? =
+        read(MENU_FILE) { GrocyJson.decodeFromString<MenuCacheBundle>(it) }
+            ?.takeIf { it.serverUrl == serverUrl && it.account == account }
+
+    /** Saves [change] over what's kept for this server and account (a fresh bundle for another). */
+    @Synchronized
+    fun updateMenu(serverUrl: String, account: String, change: (MenuCacheBundle) -> MenuCacheBundle) {
+        val now = readMenu(serverUrl, account) ?: MenuCacheBundle(serverUrl, account)
+        write(MENU_FILE) { GrocyJson.encodeToString(change(now)) }
+    }
 
     fun readMealPlan(serverUrl: String, start: String): MealPlanCacheBundle? =
         read(mealPlanFile(start)) { GrocyJson.decodeFromString<MealPlanCacheBundle>(it) }?.takeIf { it.serverUrl == serverUrl }
@@ -119,6 +148,7 @@ class GrocyCache(private val dir: File?) {
     private companion object {
         const val TAG = "GrocyCache"
         const val INVENTORY_FILE = "inventory.json"
+        const val MENU_FILE = "menu.json"
         const val MEAL_PLAN_PREFIX = "meal_plan_"
         const val MEAL_PLAN_WEEKS_KEPT = 4
     }

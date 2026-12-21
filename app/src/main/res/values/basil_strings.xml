@@ -11,8 +11,7 @@
     <string name="notification_channel_low_stock_desc">Alerts when products run low</string>
     <string name="notification_channel_expiring_name">Expiring Soon Alerts</string>
     <string name="notification_channel_expiring_desc">Alerts when products in your inventory are expired or expiring soon</string>
-    <string name="notification_permission_title">Inventory Alerts</string>
-    <string name="notification_permission_rationale">Enable notifications so Basil can alert you when products run low or expire soon.</string>
+    <string name="notification_permission_rationale">Basil can alert you when a product is running low or expiring soon.</string>
     <string name="enable_notifications">Enable Alerts</string>
     <string name="save_item_action">Save Item</string>
     <string name="cancel_action">Cancel</string>

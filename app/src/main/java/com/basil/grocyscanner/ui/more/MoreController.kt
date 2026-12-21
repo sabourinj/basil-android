@@ -177,12 +177,36 @@ class MoreController(
 
     // The first load() is done: features and entities are what the server says, not defaults
     private val _loaded = MutableStateFlow(false)
+    // The menu is known: from the device's copy, the server, or after a few seconds of neither.
+    // Until then the tab bar holds its items back, so it fills in once instead of shifting.
+    private val _menuReady = MutableStateFlow(false)
+    val menuReady: StateFlow<Boolean> = _menuReady.asStateFlow()
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     private var recipesJob: Job? = null
     private var choresJob: Job? = null
 
+    // Read from the server this run: the cached menu no longer applies to them
+    @Volatile private var featuresRead = false
+    @Volatile private var entitiesRead = false
+
     init {
+        // The menu as it was last time (GrocyCache), so the tab bar starts where it was and doesn't
+        // shift once the server answers. What the server has already sent wins.
+        scope.launch {
+            val (features, entities) = source.cachedMenu()
+            if (features != null && !featuresRead) _features.value = features
+            if (entities != null && !entitiesRead) _entities.update { if (it.entities.isEmpty()) it.copy(entities = entities, serverUrl = source.serverUrl()) else it }
+            if (features != null && entities != null) {
+                _loaded.value = true
+                _menuReady.value = true
+            }
+        }
+        // No copy and a slow server: show the menu as it stands rather than none
+        scope.launch {
+            kotlinx.coroutines.delay(3_000)
+            _menuReady.value = true
+        }
         // Chores' view and My turn as kept (and synced from Basil Server, which may change them)
         scope.launch { source.choresViews().collect { (byPerson, mine) -> _chores.update { it.copy(byPerson = byPerson, onlyMine = mine) } } }
     }
@@ -190,10 +214,14 @@ class MoreController(
     /** Grocy's feature flags, and what's due among the chores for the More tab's badge. */
     fun load() {
         scope.launch {
-            source.features().onSuccess { _features.value = it }
+            source.features().onSuccess {
+                featuresRead = true
+                _features.value = it
+            }
             if (_features.value.chores) loadChores() else _chores.value = ChoresUiState()
             loadEntities()
             _loaded.value = true
+            _menuReady.value = true
         }
     }
 
@@ -418,7 +446,10 @@ class MoreController(
 
     suspend fun loadEntities() {
         source.entities()
-            .onSuccess { list -> _entities.update { it.copy(entities = list, error = null, serverUrl = source.serverUrl()) } }
+            .onSuccess { list ->
+                entitiesRead = true
+                _entities.update { it.copy(entities = list, error = null, serverUrl = source.serverUrl()) }
+            }
             .onFailure { e -> _entities.update { it.copy(error = e.message) } }
     }
 
@@ -446,8 +477,8 @@ class MoreController(
     /**
      * A code scanned on entity [entityId]'s screen (the hardware scanner or the search's camera):
      * the search finds the items that have it (EntityScan), from those already loaded, so it works
-     * offline. One opens; several stay filtered in the list; none says so, and the screen offers to
-     * add one with the code. A code no item here has may be another list's label (Basil Server's
+     * offline. One opens; several stay filtered in the list; for none, the list's empty state offers
+     * to add one with the code (no snackbar, so it doesn't cover Add item). A code no item here has may be another list's label (Basil Server's
      * item_labels): that item opens in its own list. An item sheet open over the list takes the
      * code instead, into its scan field.
      */
@@ -470,7 +501,7 @@ class MoreController(
         when (val outcome = EntityScan.outcome(entity, items, c)) {
             is EntityScanOutcome.Open -> openItem(entityId, outcome.item.id)
             is EntityScanOutcome.Several -> message("${outcome.items.size} in ${entity.label} have $c")
-            EntityScanOutcome.None -> findElsewhere(entity, c, announceNone = true)
+            EntityScanOutcome.None -> findElsewhere(entity, c)
         }
     }
 
@@ -487,27 +518,20 @@ class MoreController(
         when (val outcome = EntityScan.outcome(entity, items, c)) {
             is EntityScanOutcome.Open -> openItem(entityId, outcome.item.id)
             is EntityScanOutcome.Several -> Unit
-            EntityScanOutcome.None -> findElsewhere(entity, c, announceNone = false)
+            EntityScanOutcome.None -> findElsewhere(entity, c)
         }
     }
 
-    // Basil Server's by-code lookup, for a label of another list (or an item not loaded here yet)
-    private fun findElsewhere(entity: UserEntity, code: String, announceNone: Boolean) {
-        val none = { if (announceNone) message("Nothing in ${entity.label} has $code") }
-        if (!_features.value.itemLabels || !Connectivity.isOnline || !EntityScan.looksLikeCode(code)) {
-            none()
-            return
-        }
+    // Basil Server's by-code lookup, for a label of another list (or an item not loaded here yet).
+    // Nothing found needs no message: the list's empty state says so, with Add item.
+    private fun findElsewhere(entity: UserEntity, code: String) {
+        if (!_features.value.itemLabels || !Connectivity.isOnline || !EntityScan.looksLikeCode(code)) return
         scope.launch {
-            val found = source.itemByCode(code).getOrNull()
+            val found = source.itemByCode(code).getOrNull() ?: return@launch
             // Scanned again, or typed over, while it was asked
             if (_entities.value.query.trim() != code) return@launch
-            if (found == null) {
-                none()
-            } else {
-                if (found.entityId != entity.id) _entities.update { it.copy(query = "", scannedCode = null) }
-                showFoundItem(found)
-            }
+            if (found.entityId != entity.id) _entities.update { it.copy(query = "", scannedCode = null) }
+            showFoundItem(found)
         }
     }
 

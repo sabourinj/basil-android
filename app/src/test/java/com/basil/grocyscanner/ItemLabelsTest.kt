@@ -233,4 +233,16 @@ class ItemLabelsTest {
         assertEquals(listOf(1), EntityValues.search(library, items, "bk-0007").map { it.id })
         assertEquals(listOf(1, 2), EntityValues.search(library, items, "bk").map { it.id })
     }
+
+    @Test
+    fun prefixIsFixedOnceALabelIsIssued() {
+        val sticker = EntityItem(1, emptyMap(), "9780441013593")
+        // Only a code numbered with its prefix counts; a sticker's doesn't
+        assertFalse(ItemLabels.prefixIssued(library, listOf(sticker, EntityItem(2, emptyMap()))))
+        assertTrue(ItemLabels.prefixIssued(library, listOf(sticker, EntityItem(3, emptyMap(), "bk-0001"))))
+        assertFalse(ItemLabels.prefixIssued(library.copy(codePrefix = null), listOf(EntityItem(3, emptyMap(), "BK-0001"))))
+        // Items not loaded: a next number past 1 says some were
+        assertFalse(ItemLabels.prefixIssued(library.copy(codeNext = 1), null))
+        assertTrue(ItemLabels.prefixIssued(library.copy(codeNext = 4), null))
+    }
 }

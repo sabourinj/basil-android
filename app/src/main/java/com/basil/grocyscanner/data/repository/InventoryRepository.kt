@@ -54,7 +54,7 @@ class InventoryRepository(
     val settingsFlow: Flow<BasilSettings> = settingsStore.settingsFlow
 
     /** Grocy's recipes and chores, for the pages under More. */
-    val household = GrocyHouseholdSource(settingsStore)
+    val household = GrocyHouseholdSource(settingsStore, GrocyCache(cacheDir))
 
     fun observeItems(userId: String): Flow<List<InventoryItem>> {
         return settingsStore.settingsFlow
@@ -311,6 +311,10 @@ class InventoryRepository(
 
     suspend fun updateNotificationsEnabled(enabled: Boolean) {
         settingsStore.setNotificationsEnabled(enabled)
+    }
+
+    suspend fun updateChoreAlerts(alerts: com.basil.grocyscanner.data.local.ChoreAlerts) {
+        settingsStore.setChoreAlerts(alerts)
     }
 
     suspend fun updateExpiringAlertsEnabled(enabled: Boolean) {

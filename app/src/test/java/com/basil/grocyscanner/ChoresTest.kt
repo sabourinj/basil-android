@@ -170,7 +170,7 @@ class ChoresTest {
         assertEquals("Every week on Mon, Thu", plants.schedule)
         assertEquals(LocalDateTime.of(2026, 12, 17, 0, 0), plants.nextDue)
         assertTrue(plants.dateOnly)
-        assertEquals("Sam Lee", plants.assigneeName)
+        assertEquals("Sam", plants.assigneeName)  // first name only, with no other Sam
         assertFalse(plants.consumesProduct)
         val batteries = chores[1]
         assertNull(batteries.nextDue)
@@ -313,5 +313,21 @@ class ChoresTest {
         assertEquals(emptyList<Int>(), ChoreMapper.rotationOf(null))
         val people = ChoreMapper.toPeople(listOf(GrocyUserDto(id = 1, username = "sam", firstName = "Sam"), GrocyUserDto(id = 2)))
         assertEquals(listOf(ChorePerson(1, "Sam")), people)
+    }
+
+    @Test
+    fun `people go by first name, with a last initial when two share it`() {
+        val users = listOf(
+            GrocyUserDto(id = 1, username = "samk", firstName = "Sam", lastName = "Kim"),
+            GrocyUserDto(id = 2, username = "saml", firstName = "sam", lastName = "Lee"),
+            GrocyUserDto(id = 3, username = "ana", firstName = "Ana", lastName = "Ruiz"),
+            GrocyUserDto(id = 4, username = "jop", firstName = "Jo", lastName = "Park"),
+            GrocyUserDto(id = 5, username = "jopi", firstName = "Jo", lastName = "Pine"),
+            GrocyUserDto(id = 6, username = "kid", displayName = "Kiddo"),
+        )
+        assertEquals(
+            listOf("Sam K.", "sam L.", "Ana", "Jo Park", "Jo Pine", "Kiddo"),
+            ChoreMapper.toPeople(users).map { it.name },
+        )
     }
 }

@@ -5,6 +5,7 @@ import com.basil.grocyscanner.domain.model.ChoreLogEntry
 import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.domain.model.ShoppingListNote
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -14,8 +15,10 @@ import java.util.Locale
 /**
  * What Grocy has turned on (its feature flags, as /system/config gives them), and on Basil Server
  * what this user may do in each module: None, View, Edit or Manage ([modules], from
- * /basil/me/modules). Null [modules] means everything is allowed, as on grocy.
+ * /basil/me/modules). Null [modules] means everything is allowed, as on grocy. Saved on the
+ * device as last read (GrocyCache), so the menu starts as it was.
  */
+@Serializable
 data class GrocyFeatures(
     val recipes: Boolean = true,
     val chores: Boolean = true,
@@ -111,7 +114,7 @@ object ChoreMapper {
                 nextDue = ChoreSchedule.parseTime(row.nextEstimatedExecutionTime),
                 dateOnly = (row.trackDateOnly ?: def?.trackDateOnly) == 1,
                 assigneeId = row.nextExecutionAssignedToUserId,
-                assigneeName = assignee?.shownName?.takeIf { it.isNotEmpty() },
+                assigneeName = assignee?.let { choreName(it, users) }?.takeIf { it.isNotEmpty() },
                 listed = ChoreSchedule.listedText(description),
                 consumesProduct = def?.consumeProductOnExecution == 1 && def.productId != null,
                 rotation = rotationOf(def),
@@ -126,9 +129,24 @@ object ChoreMapper {
         return def?.assignmentConfig.orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.distinct()
     }
 
+    /**
+     * [user] as Chores names them: their first name; two with the same first name add their last
+     * initial (Sam K.), and the full last name if that's the same too. No first name: Grocy's display
+     * name, or the username. [everyone] is Grocy's user list, for the clashes.
+     */
+    fun choreName(user: GrocyUserDto, everyone: List<GrocyUserDto>): String {
+        val first = user.firstName?.trim().orEmpty()
+        if (first.isEmpty()) return user.shownName
+        val last = user.lastName?.trim().orEmpty()
+        val same = everyone.filter { it.id != user.id && it.firstName?.trim().equals(first, ignoreCase = true) }
+        if (same.isEmpty() || last.isEmpty()) return first
+        val initial = last.first().uppercaseChar()
+        return if (same.any { it.lastName?.trim()?.firstOrNull()?.uppercaseChar() == initial }) "$first $last" else "$first $initial."
+    }
+
     /** Grocy's users as Chores names them, in Grocy's order. */
     fun toPeople(users: List<GrocyUserDto>): List<ChorePerson> =
-        users.mapNotNull { u -> u.shownName.takeIf { it.isNotEmpty() }?.let { ChorePerson(u.id, it) } }
+        users.mapNotNull { u -> choreName(u, users).takeIf { it.isNotEmpty() }?.let { ChorePerson(u.id, it) } }
 
     /** The latest times a chore was done or skipped, newest first. */
     fun toLog(rows: List<GrocyChoreLogDto>, users: List<GrocyUserDto>, limit: Int = 6): List<ChoreLogEntry> {
@@ -141,7 +159,7 @@ object ChoreMapper {
                     id = row.id,
                     at = at,
                     skipped = row.skipped == 1,
-                    doneBy = row.doneByUserId?.let(usersById::get)?.shownName?.takeIf { it.isNotEmpty() },
+                    doneBy = row.doneByUserId?.let(usersById::get)?.let { choreName(it, users) }?.takeIf { it.isNotEmpty() },
                 )
             }
             .sortedWith(compareByDescending<ChoreLogEntry> { it.at }.thenByDescending { it.id })
