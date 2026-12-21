@@ -336,7 +336,7 @@ fun BasilShell(
         .map { NavItem(it.navId()!!, stringResource(it.labelRes), it.selectedIcon, it.unselectedIcon, it) } +
         (if (features.recipes) listOf(recipesItem()) else emptyList()) +
         (if (features.chores) listOf(choresItem()) else emptyList()) +
-        entities.entities.map { entityItem(it.id, it.label) }
+        entities.entities.map { entityItem(it.id, it.label, it.iconClass) }
     val arranged = NavOrder.arrange(navItems, navOrder) { it.id }
     val barItems = arranged.take(NavOrder.BAR)
     val moreItems = arranged.drop(NavOrder.BAR)

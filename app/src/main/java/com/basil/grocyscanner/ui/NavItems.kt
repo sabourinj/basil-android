@@ -4,15 +4,14 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import com.basil.grocyscanner.ui.more.ListIconVectors
 import com.basil.grocyscanner.ui.more.MorePage
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -41,8 +40,8 @@ fun BasilTab.navId(): String? = when (this) {
 
 fun recipesItem() = NavItem("recipes", "Recipes", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, BasilTab.MORE, MorePage.RECIPES)
 fun choresItem() = NavItem("chores", "Chores", Icons.Filled.Home, Icons.Outlined.Home, BasilTab.MORE, MorePage.CHORES)
-fun entityItem(id: Int, label: String) =
-    NavItem("entity/$id", label, Icons.AutoMirrored.Filled.Notes, Icons.AutoMirrored.Outlined.Notes, BasilTab.MORE, MorePage.ENTITY, id)
+fun entityItem(id: Int, label: String, iconClass: String? = null) =
+    ListIconVectors.forClass(iconClass).let { NavItem("entity/$id", label, it.filled, it.outlined, BasilTab.MORE, MorePage.ENTITY, id) }
 
 /**
  * Calls [action] when the element is held still, without taking its taps: a tab still opens on a

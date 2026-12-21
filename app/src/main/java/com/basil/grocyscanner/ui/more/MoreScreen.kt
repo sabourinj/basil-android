@@ -17,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
@@ -91,7 +90,7 @@ fun MoreHub(
                     )
                 }
                 item.page == MorePage.ENTITY -> MoreCard(
-                    icon = Icons.AutoMirrored.Filled.Notes,
+                    icon = item.selectedIcon,
                     title = item.label,
                     subtitle = entities.firstOrNull { it.id == item.entityId }?.description ?: "Your own list",
                     onClick = { onOpenItem(item) },

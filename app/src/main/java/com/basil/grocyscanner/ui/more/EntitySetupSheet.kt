@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.FieldDraft
 import com.basil.grocyscanner.domain.model.FieldProblem
+import com.basil.grocyscanner.domain.model.ListIcons
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.UserField
 import com.basil.grocyscanner.ui.sheetBelowHeader
@@ -87,7 +88,7 @@ fun EntitySetupSheet(
     entity: UserEntity?,
     itemCount: Int?,
     isSaving: Boolean,
-    onSave: (caption: String, description: String, inMenu: Boolean, numbering: EntityNumbering?) -> Unit,
+    onSave: (caption: String, description: String, inMenu: Boolean, numbering: EntityNumbering?, icon: String?) -> Unit,
     onDelete: () -> Unit,
     onOpenField: (fieldId: Int?) -> Unit,
     onMoveField: (fieldId: Int, by: Int) -> Unit,
@@ -102,6 +103,9 @@ fun EntitySetupSheet(
     // A new entity is shown again as itself once added, so this starts over then
     var caption by remember(entity?.id) { mutableStateOf(entity?.label.orEmpty()) }
     var description by remember(entity?.id) { mutableStateOf(entity?.description.orEmpty()) }
+    // A ListIcons id; null is the plain list icon
+    var icon by remember(entity?.id) { mutableStateOf(ListIcons.fromClass(entity?.iconClass)?.id) }
+    var pickingIcon by remember { mutableStateOf(false) }
     var codePrefix by remember(entity?.id) { mutableStateOf(entity?.codePrefix.orEmpty()) }
     var codeNext by remember(entity?.id) { mutableStateOf((entity?.codeNext ?: 1).toString()) }
     // Null where the server has no such setting: then there's no switch
@@ -124,7 +128,7 @@ fun EntitySetupSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onDismiss, colors = PinnedFooterDefaults.outlinedButtonColors(), modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
                 Button(
-                    onClick = { onSave(caption, description, inMenu, numbering) },
+                    onClick = { onSave(caption, description, inMenu, numbering, icon) },
                     enabled = !isSaving && caption.isNotBlank() && numberingProblem == null,
                     modifier = Modifier.weight(1f).height(52.dp).testTag("entity_setup_save"),
                 ) { Text(if (entity == null) "Next: fields" else "Save changes") }
@@ -170,6 +174,7 @@ fun EntitySetupSheet(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth().testTag("entity_setup_description"),
                 )
+                IconRow(icon, enabled = !isSaving, onClick = { pickingIcon = true })
                 if (numbering != null) {
                     Text("Item labels", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -243,6 +248,14 @@ fun EntitySetupSheet(
                 }
             }
         }
+    }
+
+    if (pickingIcon) {
+        ListIconPicker(
+            chosen = icon,
+            onPick = { icon = it; pickingIcon = false },
+            onDismiss = { pickingIcon = false },
+        )
     }
 
     if (confirmDelete && entity != null) {

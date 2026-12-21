@@ -485,6 +485,8 @@ data class GrocyUserEntityDto(
     @SerialName("code_next") val codeNext: GrocyIntOrNull = null,
     // Basil Server only (migration 9018): 0 when its cards leave out the items' codes
     @SerialName("codes_on_cards") val codesOnCards: GrocyIntOrNull = null,
+    // Its icon, a Font Awesome class ("fa-solid fa-book") that Grocy draws and Basil reads (ListIcons)
+    @SerialName("icon_css_class") val iconCssClass: String? = null,
 )
 
 /** Who is signed in to Basil Server; [isAdmin] may add custom entities. */

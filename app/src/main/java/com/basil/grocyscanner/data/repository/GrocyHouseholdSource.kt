@@ -269,15 +269,16 @@ class GrocyHouseholdSource(
 
     // ------------------------------------------------------------------ the entities themselves
 
-    /** A new custom entity, under its short [name]; gives its id. */
-    suspend fun addEntity(name: String, caption: String, description: String?, inMenu: Boolean): Result<Int> = call { api ->
-        val body = entityBody(caption, description, inMenu, name)
+    /** A new custom entity, under its short [name], with icon_css_class [iconClass] if any; gives its id. */
+    suspend fun addEntity(name: String, caption: String, description: String?, inMenu: Boolean, iconClass: String? = null): Result<Int> = call { api ->
+        val body = entityBody(caption, description, inMenu, name, iconClass)
         requireNotNull(api.createUserEntity(body).createdObjectId) { "The server didn't say which entity it added" }
     }
 
     /**
      * An entity's name, description and place in the side menu; its short name never changes. With
-     * [numbering] (Basil Server's item_labels), its code prefix and next number as typed too.
+     * [numbering] (Basil Server's item_labels), its code prefix and next number as typed too; with
+     * [iconClass] (ListIcons.classToSave), its icon.
      */
     suspend fun updateEntity(
         id: Int,
@@ -285,8 +286,9 @@ class GrocyHouseholdSource(
         description: String?,
         inMenu: Boolean,
         numbering: EntityNumbering? = null,
+        iconClass: String? = null,
     ): Result<Unit> = call { api ->
-        val body = entityBody(caption, description, inMenu)
+        val body = entityBody(caption, description, inMenu, iconClass = iconClass)
         val labels = numbering?.let { ItemLabels.entityFields(it.prefix, it.next, it.codesOnCards) }.orEmpty()
         api.updateUserEntity(id, JsonObject(body + labels)).orThrow()
         Unit
@@ -394,12 +396,14 @@ class GrocyHouseholdSource(
         Unit
     }
 
-    private fun entityBody(caption: String, description: String?, inMenu: Boolean, name: String? = null) = JsonObject(
+    // An icon class of null leaves the entity's icon as it is; "" takes it away
+    private fun entityBody(caption: String, description: String?, inMenu: Boolean, name: String? = null, iconClass: String? = null) = JsonObject(
         listOfNotNull(
             name?.let { "name" to JsonPrimitive(it) },
             "caption" to JsonPrimitive(caption.trim()),
             "description" to (description?.trim()?.takeIf { it.isNotEmpty() }?.let { JsonPrimitive(it) } ?: JsonNull),
             "show_in_sidebar_menu" to JsonPrimitive(if (inMenu) 1 else 0),
+            iconClass?.let { "icon_css_class" to JsonPrimitive(it) },
         ).toMap(),
     )
 

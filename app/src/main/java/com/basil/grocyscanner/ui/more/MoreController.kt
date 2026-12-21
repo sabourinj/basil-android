@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.ui.more
 
 import com.basil.grocyscanner.data.remote.GrocyFeatures
+import com.basil.grocyscanner.domain.model.ListIcons
 import com.basil.grocyscanner.data.repository.GrocyHouseholdSource
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreLogEntry
@@ -721,8 +722,9 @@ class MoreController(
     /**
      * Adds the entity or saves its name, description and side menu; a new one opens to get fields.
      * [numbering] is its code prefix and next number (Basil Server's item_labels), for one that exists.
+     * [icon] is the ListIcons id chosen, null for none.
      */
-    fun saveEntity(caption: String, description: String, inMenu: Boolean, numbering: EntityNumbering? = null) {
+    fun saveEntity(caption: String, description: String, inMenu: Boolean, numbering: EntityNumbering? = null, icon: String? = null) {
         if (needsServer("Setting up lists")) return
         val state = _entities.value
         val open = state.setup ?: return
@@ -741,7 +743,7 @@ class MoreController(
             val id = open.entityId
             if (id == null) {
                 val name = EntitySetup.entityName(caption, state.entities.map { it.name })
-                source.addEntity(name, caption, description, inMenu)
+                source.addEntity(name, caption, description, inMenu, ListIcons.classToSave(icon, null)?.takeIf { it.isNotEmpty() })
                     .onSuccess { newId ->
                         // The new entity's Manage comes with module access: re-read it, or Fields stays hidden
                         refreshFeatures()
@@ -751,7 +753,8 @@ class MoreController(
                     }
                     .onFailure { e -> message("Couldn't add it: ${e.message}") }
             } else {
-                source.updateEntity(id, caption, description, inMenu, labels)
+                val iconClass = ListIcons.classToSave(icon, state.entities.firstOrNull { it.id == id }?.iconClass)
+                source.updateEntity(id, caption, description, inMenu, labels, iconClass)
                     .onSuccess {
                         loadEntities()
                         message("Saved ${caption.trim()}")
