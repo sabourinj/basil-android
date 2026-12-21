@@ -112,6 +112,10 @@ import com.basil.grocyscanner.data.remote.GrocyMapper
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntityValues
 import com.basil.grocyscanner.domain.model.FieldLookup
+import com.basil.grocyscanner.domain.model.FieldSuggestions
+import com.basil.grocyscanner.domain.model.SuggestedValue
+import com.basil.grocyscanner.domain.model.ValueMatch
+import androidx.compose.material3.SuggestionChip
 import com.basil.grocyscanner.domain.model.LookupResult
 import com.basil.grocyscanner.ui.CameraScanning
 import com.basil.grocyscanner.ui.rememberCameraScanner
@@ -583,8 +587,13 @@ fun EntityItemSheet(
     onSaveAndPrint: ((values: Map<String, String>, pictures: Map<String, ByteArray>) -> Unit)? = null,
     // The hardware scanner's codes while the sheet is open: into its first empty scan field
     scans: Flow<String>? = null,
+    // The list's items: a text field suggests the values they already use
+    items: List<EntityItem> = emptyList(),
 ) {
     val values = remember(edit) { mutableStateMapOf<String, String>().apply { putAll(edit.values) } }
+    val pools = remember(edit, entity) { entity.fields.mapNotNull { f -> FieldSuggestions.pool(f, items, edit.itemId)?.let { f.name to it } }.toMap() }
+    // Saved values: a field still being typed in gets the list's spelling too, since tapping Save keeps its focus
+    fun saving(): Map<String, String> = values.toMap().mapValues { (name, v) -> pools[name]?.let { FieldSuggestions.match(it, v)?.snap } ?: v }
     // New pictures by field, waiting to be uploaded with the item
     val pictures = remember(edit) { mutableStateMapOf<String, ByteArray>() }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -623,7 +632,7 @@ fun EntityItemSheet(
                 val addAndPrint = onSaveAndPrint?.takeIf { canEdit && edit.itemId == null }
                 if (addAndPrint != null) {
                     OutlinedButton(
-                        onClick = { addAndPrint(values.toMap(), pictures.toMap()) },
+                        onClick = { addAndPrint(saving(), pictures.toMap()) },
                         enabled = !isSaving,
                         colors = PinnedFooterDefaults.outlinedButtonColors(),
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("entity_item_save_print"),
@@ -635,7 +644,7 @@ fun EntityItemSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = onDismiss, colors = PinnedFooterDefaults.outlinedButtonColors(), modifier = Modifier.weight(1f).height(52.dp)) { Text(if (canEdit) "Cancel" else "Close") }
                     if (canEdit) Button(
-                        onClick = { onSave(values.toMap(), pictures.toMap()) },
+                        onClick = { onSave(saving(), pictures.toMap()) },
                         enabled = !isSaving,
                         modifier = Modifier.weight(1f).height(52.dp).testTag("entity_item_save"),
                     ) { Text(if (edit.itemId == null) "Add" else "Save changes") }
@@ -669,6 +678,7 @@ fun EntityItemSheet(
                         onScan = if (scans) ({ scanInto = field; openScanner() }) else null,
                         lookingUp = field.name in lookups.busy,
                         onLeave = { lookups.run(field, values[field.name].orEmpty(), typed = false) },
+                        suggest = if (canEdit) pools[field.name] else null,
                         picture = pictures[field.name],
                         onPicture = { bytes ->
                             if (bytes == null) {
@@ -722,36 +732,60 @@ private fun FieldInput(
     lookingUp: Boolean = false,
     // It lost focus: a typed code is looked up then
     onLeave: () -> Unit = {},
+    // Values the list already uses, offered while typing (FieldSuggestions); null offers none
+    suggest: List<SuggestedValue>? = null,
 ) {
     val label = field.label + if (field.required) " *" else ""
+    // Leaving the field: the list's spelling of the same value, or one a letter or two away to offer
+    var matched by remember(field.name) { mutableStateOf<ValueMatch?>(null) }
     @Composable
     fun text(keyboard: KeyboardType = KeyboardType.Text, multiLine: Boolean = false, placeholder: String? = null) {
         var focused by remember { mutableStateOf(false) }
-        OutlinedTextField(
-            value = value,
-            onValueChange = onChange,
-            label = { Text(label) },
-            placeholder = placeholder?.let { { Text(it) } },
-            singleLine = !multiLine,
-            minLines = if (multiLine) 3 else 1,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-            trailingIcon = when {
-                lookingUp -> ({ CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) })
-                onScan != null -> ({
-                    IconButton(onClick = onScan, modifier = Modifier.testTag("entity_field_scan_${field.name}")) {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan a barcode into ${field.label}", tint = MaterialTheme.colorScheme.secondary)
+        Column {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onChange,
+                label = { Text(label) },
+                placeholder = placeholder?.let { { Text(it) } },
+                singleLine = !multiLine,
+                minLines = if (multiLine) 3 else 1,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+                trailingIcon = when {
+                    lookingUp -> ({ CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) })
+                    onScan != null -> ({
+                        IconButton(onClick = onScan, modifier = Modifier.testTag("entity_field_scan_${field.name}")) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan a barcode into ${field.label}", tint = MaterialTheme.colorScheme.secondary)
+                        }
+                    })
+                    else -> null
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        if (focused && !state.isFocused) {
+                            if (suggest != null) {
+                                val m = FieldSuggestions.match(suggest, value)
+                                if (m?.snap != null && m.snap != value) onChange(m.snap)
+                                matched = m
+                            }
+                            onLeave()
+                        }
+                        if (state.isFocused) matched = null
+                        focused = state.isFocused
                     }
-                })
-                else -> null
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { state ->
-                    if (focused && !state.isFocused) onLeave()
-                    focused = state.isFocused
-                }
-                .testTag("entity_field_${field.name}"),
-        )
+                    .testTag("entity_field_${field.name}"),
+            )
+            if (suggest != null) SuggestionRow(
+                focused = focused,
+                offers = if (focused) FieldSuggestions.suggestions(suggest, value) else emptyList(),
+                matched = matched,
+                fieldName = field.name,
+                onPick = { picked ->
+                    onChange(picked)
+                    matched = null
+                },
+            )
+        }
     }
     when (field.type) {
         UserField.LONG_TEXT -> text(multiLine = true)
@@ -830,6 +864,32 @@ private fun FieldInput(
             Text("Files are added in Basil Web.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         else -> text()
+    }
+}
+
+/** Under a text field: the list's values while typing, then "Matched the list's spelling" or "Did you mean". */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SuggestionRow(focused: Boolean, offers: List<SuggestedValue>, matched: ValueMatch?, fieldName: String, onPick: (String) -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    @Composable
+    fun chip(value: String, count: Int) = SuggestionChip(
+        onClick = { onPick(value) },
+        label = {
+            Text(value)
+            if (count > 1) Text(" $count", color = muted, style = MaterialTheme.typography.labelSmall)
+        },
+        modifier = Modifier.testTag("entity_suggest_${fieldName}_$value"),
+    )
+    when {
+        focused && offers.isNotEmpty() -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
+            offers.forEach { chip(it.value, it.count) }
+        }
+        !focused && matched?.snap != null -> Text("Matched the list's spelling", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 4.dp, start = 4.dp))
+        !focused && matched?.maybe != null -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center, modifier = Modifier.padding(top = 2.dp)) {
+            Text("Did you mean", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.align(Alignment.CenterVertically))
+            chip(matched.maybe, 1)
+        }
     }
 }
 
