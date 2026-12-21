@@ -136,63 +136,6 @@ internal val MealCardButtonWidth = 88.dp
 @Composable
 private fun HelperButtonColors() = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface)
 
-/**
- * Cooked leftovers still good for the open meal, soonest due first: Plan puts one there.
- */
-@Composable
-fun LeftoversCard(
-    leftovers: List<com.basil.grocyscanner.domain.model.InventoryItem>,
-    today: LocalDate,
-    // Product keys already sent to the plan, whose buttons stay off
-    planned: Set<String>,
-    onPlan: (com.basil.grocyscanner.domain.model.InventoryItem) -> Unit,
-) {
-    // Sunk into the page like the meal ideas card, with a small gray icon
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("plan_leftovers"),
-    ) {
-        Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                Text("Leftovers to eat", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            }
-            leftovers.forEach { item ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(item.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                        com.basil.grocyscanner.domain.model.Leftovers.dueDate(item)?.let { due ->
-                            Text(
-                                goodUntil(due, today),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    // Styled like the Suggest button beside it
-                    FilledTonalButton(
-                        onClick = { onPlan(item) },
-                        enabled = item.productKey !in planned,
-                        colors = HelperButtonColors(),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier
-                            .padding(vertical = 4.dp)
-                            .height(40.dp)
-                            .widthIn(min = MealCardButtonWidth)
-                            .testTag("plan_leftover_${item.productKey}"),
-                    ) { Text("Plan") }
-                }
-            }
-        }
-    }
-}
-
 internal fun goodUntil(due: LocalDate, today: LocalDate): String = when (due) {
     today -> "Good through today"
     today.plusDays(1) -> "Good through tomorrow"

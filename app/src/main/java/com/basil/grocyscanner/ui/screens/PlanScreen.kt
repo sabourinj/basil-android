@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.PinnableContainer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
@@ -40,6 +41,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.TakeoutDining
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -183,6 +186,8 @@ fun PlanScreen(
     // Stock amounts are known: product meals and choices say whether they're in stock
     showStock: Boolean = true,
     onAddToPlan: (MealPlanAddition, LocalDate, MealPlanSection?) -> Unit = { _, _, _ -> },
+    // Saving leftovers, from the meal under way and the leftovers to eat; null when stock can't be changed
+    onSaveLeftovers: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val today = LocalDate.now()
@@ -223,41 +228,25 @@ fun PlanScreen(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val now = LocalTime.now()
-    // The week as a line through each day: its meals, the open ones, and now
+    // Today led by its meal under way (or next), then the days as compact cards
     val week0 = state.week
-    val timeline = week0?.let { week ->
-        // Leftovers wait in the next meal with nothing planned, and meal ideas in the open meal
-        // after that (or alongside, when there isn't one). Leftovers already on this week's
-        // plan aren't offered again.
+    val page = week0?.let { planPage(it, today, now) }
+    // On today's page, leftovers for the next meal with nothing planned, and meal ideas for the
+    // open meal after that (or the same one). Leftovers already on this week's plan aren't offered
+    // again. They stay while a meal is dragged, so the page doesn't move under the finger.
+    val placed = week0?.takeIf { page?.tonight != null }?.let { week ->
         val plannedTitles = week.days.flatMap { day -> day.sections.flatMap { s -> s.entries.map { it.title } } }
         val openMeals = week.openMeals(today, now).take(2).toList()
-        val placed = placeOpenMeals(openMeals) { open ->
+        placeOpenMeals(openMeals) { open ->
             com.basil.grocyscanner.domain.model.Leftovers.stillGood(stock, open.date, plannedTitles)
         }
-        timelineDays(week, today, now, placed, dragging = drag != null, canAdd = canAdd)
     }.orEmpty()
-    // Every row of the list a meal can be dropped on, by its key: the meals still to come
-    val dropKeys = buildMap<Any, MealPeriod> {
-        timeline.forEach { day ->
-            day.rows.forEach { row ->
-                when (row) {
-                    is RailRow.Entry -> if (!row.past) put(row.key, row.period)
-                    is RailRow.Open -> put(row.key, row.period)
-                    else -> Unit
-                }
-            }
-        }
-    }
-    val currentDropKeys by rememberUpdatedState(dropKeys)
-    val spacingPx = with(density) { 10.dp.toPx() }
-    fun periodAt(y: Float): MealPeriod? {
-        val info = listState.layoutInfo
-        val row = info.visibleItemsInfo.firstOrNull { item ->
-            val top = item.offset - info.viewportStartOffset
-            y >= top && y < top + item.size + spacingPx
-        } ?: return null
-        return currentDropKeys[row.key]
-    }
+    // Where each meal still to come is on screen, in root coordinates: a planned meal's lines, an
+    // open meal's chip. A day's card holds several meals, so the list's rows can't say.
+    val dropZones = remember { HashMap<MealPeriod, androidx.compose.ui.geometry.Rect>() }
+    // The finger across the screen, in root coordinates
+    var dragX by remember { mutableFloatStateOf(0f) }
+    fun periodAt(y: Float): MealPeriod? = dropZones.entries.firstOrNull { it.value.contains(Offset(dragX, y + listTop)) }?.key
     fun updateTarget() {
         val target = periodAt(dragY)
         if (target != dropTarget) {
@@ -355,9 +344,79 @@ fun PlanScreen(
                     NotDoneCard(entries = unfinished, onDone = { onSetMealDone(it, true) })
                 }
             }
+            // A meal, large as the meal Plan leads with or as a line of a day's card
+            val entryCard: @Composable (MealPlanEntry, DayMeal, EntryLook, Boolean) -> Unit = { entry, meal, look, labelled ->
+                EntryCard(
+                    entry = entry,
+                    look = look,
+                    label = meal.section.takeIf { labelled },
+                    // A day gone by fades as a whole
+                    past = meal.past && !meal.period.date.isBefore(today),
+                    stock = if (showStock) entry.productStock(stock) else null,
+                    onToggleDone = { onSetMealDone(entry, !entry.done) },
+                    onMove = { moving = entry },
+                    onDelete = { deleting = entry },
+                    onSaveLeftovers = if (look == EntryLook.HERO) onSaveLeftovers else null,
+                    lifted = drag?.entry?.id == entry.id,
+                    dragEnabled = drag == null || drag?.entry?.id == entry.id,
+                    onDragStart = { pointer, grab ->
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        dragX = pointer.x
+                        dragY = pointer.y - listTop
+                        drag = MealDrag(entry, meal.period, grab.y)
+                        dropTarget = meal.period.takeIf { !meal.past }
+                    },
+                    onDrag = { pointer ->
+                        dragX = pointer.x
+                        dragY = pointer.y - listTop
+                        updateTarget()
+                    },
+                    onDragEnd = { dropped -> endDrag(dropped) },
+                )
+            }
+            // A day as a card of compact lines; with nothing planned, one dashed line. Each meal still to
+            // come has a chip to add to it, which also takes a dragged meal.
+            val target = dropTarget.takeIf { drag != null }
+            val dayCard: @Composable (PlanDay, Boolean) -> Unit = { day, header ->
+                val dayPast = day.date.isBefore(today)
+                val addTo = if (canAdd) day.open else emptyList()
+                val onAdd: (MealPlanSection?) -> Unit = { section -> adding = AddTarget(MealSlot(day.date, section)) }
+                if (day.planned.isEmpty()) {
+                    BareDay(day, today, addTo, dropZones, target, onAdd)
+                } else {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(if (dayPast) 0.6f else 1f)
+                            .testTag(if (header) "plan_day_${day.date}" else "plan_earlier"),
+                    ) {
+                        Column(modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = if (header) 10.dp else 4.dp, bottom = 6.dp)) {
+                            if (header) DayTitle(day, today)
+                            day.planned.forEachIndexed { i, meal ->
+                                if (i > 0) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                DropZone(
+                                    period = meal.period.takeIf { !meal.past && !dayPast },
+                                    zones = dropZones,
+                                    highlighted = target == meal.period,
+                                ) {
+                                    Column { meal.entries.forEachIndexed { j, entry -> entryCard(entry, meal, EntryLook.LINE, j == 0) } }
+                                }
+                            }
+                            if (addTo.isNotEmpty()) {
+                                AddChips(addTo, dropZones, target, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp), onAdd = onAdd)
+                            }
+                        }
+                    }
+                }
+            }
+
             when {
-                week != null -> {
-                    if (week.mealCount == 0 && !state.isLoading) {
+                week != null && page != null -> {
+                    val tonight = page.tonight
+                    if (tonight == null && week.mealCount == 0 && !state.isLoading) {
                         item(key = "empty_week") {
                             Text(
                                 "Nothing planned for these 7 days. Plan meals here.",
@@ -367,84 +426,72 @@ fun PlanScreen(
                             )
                         }
                     }
-                    timeline.forEach { day ->
-                        item(key = "day_${day.date}") { DayHeader(date = day.date, today = today, quiet = day.folded) }
-                        if (day.folded) {
-                            // Nothing planned: one line, with a chip for each meal still to come
-                            item(key = "fold_${day.date}") {
-                                RailRowLayout(dot = StopDot.HOLLOW, lineAbove = false, lineBelow = false) {
-                                    FoldedDay(day.addTo) { section -> adding = AddTarget(MealSlot(day.date, section)) }
-                                }
-                            }
-                            return@forEach
+                    if (tonight != null) {
+                        val focus = tonight.focus
+                        val meal = tonight.meal
+                        item(key = "focus_head") {
+                            PlanHeading(
+                                text = (focus.section?.name ?: "Today") + when {
+                                    focus.section == null -> ""
+                                    focus.underWay -> " · now"
+                                    else -> " · next"
+                                },
+                                now = focus.underWay,
+                                end = focus.section?.timeInfo?.let(::mealTimeLabel),
+                                first = true,
+                            )
                         }
-                        val lastDot = day.rows.indexOfLast { it.dot != StopDot.NONE }
-                        day.rows.forEachIndexed { i, row ->
-                            val period = when (row) {
-                                is RailRow.Entry -> row.period
-                                is RailRow.Open -> row.period
-                                else -> null
-                            }
-                            val isTarget = drag != null && period != null && dropTarget == period
-                            item(key = row.key) {
-                                RailRowLayout(
-                                    dot = row.dot,
-                                    name = row.name,
-                                    timeInfo = row.timeInfo,
-                                    now = (row as? RailRow.Now)?.time,
-                                    faded = (row as? RailRow.Entry)?.past == true,
-                                    lineAbove = i in 1..lastDot,
-                                    lineBelow = i < lastDot,
-                                    highlighted = isTarget,
-                                ) {
-                                    when (row) {
-                                        is RailRow.Entry -> {
-                                            val entry = row.entry
-                                            EntryCard(
-                                                entry = entry,
-                                                past = row.past,
-                                                stock = if (showStock) entry.productStock(stock) else null,
-                                                onToggleDone = { onSetMealDone(entry, !entry.done) },
-                                                onMove = { moving = entry },
-                                                onDelete = { deleting = entry },
-                                                lifted = drag?.entry?.id == entry.id,
-                                                dropHighlight = isTarget && drag?.entry?.id != entry.id,
-                                                dragEnabled = drag == null || drag?.entry?.id == entry.id,
-                                                onDragStart = { pointer, grab ->
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    dragY = pointer.y - listTop
-                                                    drag = MealDrag(entry, row.period, grab.y)
-                                                    dropTarget = row.period
-                                                },
-                                                onDrag = { pointer ->
-                                                    dragY = pointer.y - listTop
-                                                    updateTarget()
-                                                },
-                                                onDragEnd = { dropped -> endDrag(dropped) },
-                                            )
-                                        }
-                                        is RailRow.Open -> when {
-                                            drag != null -> DropBox(highlighted = isTarget)
-                                            canAdd -> AddLine(row.section) { adding = AddTarget(MealSlot(day.date, row.section)) }
-                                            else -> QuietLine("Nothing planned")
-                                        }
-                                        is RailRow.Leftovers -> LeftoversCard(
-                                            leftovers = row.cards.leftovers,
-                                            today = today,
-                                            planned = plannedLeftovers,
-                                            onPlan = { placingLeftover = it to row.cards.slot },
-                                        )
-                                        is RailRow.Ideas -> MealIdeasCard(
-                                            aiAvailable = aiAvailable,
-                                            isLoading = mealIdeas.isLoading,
-                                            onSuggest = { onSuggestMeals(row.cards.slot) },
-                                        )
-                                        is RailRow.Now -> NowBar()
+                        item(key = "focus_meal") {
+                            DropZone(
+                                period = meal.period.takeIf { !meal.past },
+                                zones = dropZones,
+                                highlighted = target == meal.period,
+                                shape = RoundedCornerShape(if (meal.open) 20.dp else 24.dp),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+                                    if (meal.open) {
+                                        NothingPlannedCard(meal.section, canAdd) { adding = AddTarget(MealSlot(today, meal.section)) }
+                                    } else {
+                                        meal.entries.forEach { entryCard(it, meal, EntryLook.HERO, false) }
                                     }
                                 }
                             }
                         }
+                        if (tonight.earlier.isNotEmpty()) {
+                            item(key = "earlier_head") { PlanHeading("Earlier today") }
+                            item(key = "earlier") { dayCard(PlanDay(today, tonight.earlier), false) }
+                        }
+                        placed.firstOrNull { it.leftovers.isNotEmpty() }?.let { cards ->
+                            val sections = week.sections
+                            item(key = "leftovers_head") {
+                                PlanHeading("Leftovers to eat", sub = "for " + periodLabel(MealPeriod(cards.slot.date, cards.slot.section?.id), sections, today))
+                            }
+                            item(key = "leftovers") {
+                                LeftoversShelf(
+                                    leftovers = cards.leftovers,
+                                    today = today,
+                                    planned = plannedLeftovers,
+                                    onPlan = { placingLeftover = it to cards.slot },
+                                    onSave = onSaveLeftovers,
+                                )
+                            }
+                        }
+                        placed.firstOrNull { it.suggest }?.let { cards ->
+                            item(key = "meal_ideas") {
+                                MealIdeasCard(
+                                    aiAvailable = aiAvailable,
+                                    isLoading = mealIdeas.isLoading,
+                                    onSuggest = { onSuggestMeals(cards.slot) },
+                                )
+                            }
+                        }
+                        item(key = "coming_head") { PlanHeading("Coming up") }
+                        val later = tonight.later
+                        if (later.planned.isNotEmpty() || (later.open.isNotEmpty() && canAdd)) {
+                            item(key = "later_today") { dayCard(later, true) }
+                        }
                     }
+                    page.days.forEach { day -> item(key = "day_${day.date}") { dayCard(day, true) } }
                 }
                 state.error != null -> item(key = "error") { ErrorCard(message = state.error, onRetry = onRetry) }
                 else -> item(key = "loading") {
@@ -473,7 +520,7 @@ fun PlanScreen(
                 modifier = Modifier
                     .widthIn(max = 720.dp)
                     .fillMaxWidth()
-                    .padding(start = 12.dp + RailInset, end = 12.dp)
+                    .padding(horizontal = 12.dp)
                     .offset { IntOffset(0, (dragY - d.grabY).roundToInt()) }
                     .zIndex(2f),
             )
@@ -792,54 +839,66 @@ private fun WeekSwitcher(
     }
 }
 
+/** A heading on Plan: "Dinner · now" with a green dot, or "Leftovers to eat" with who they're for. */
 @Composable
-private fun DayHeader(date: LocalDate, today: LocalDate, quiet: Boolean) {
-    val isToday = date == today
+private fun PlanHeading(text: String, now: Boolean = false, end: String? = null, sub: String? = null, first: Boolean = false) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 6.dp, top = if (first) 0.dp else 8.dp),
+    ) {
+        if (now) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(MaterialTheme.colorScheme.secondary)
+                    .testTag("plan_now"),
+            )
+        }
+        Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = muted, modifier = Modifier.alignByBaseline())
+        sub?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).alignByBaseline())
+        }
+        Spacer(Modifier.weight(1f))
+        end?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.alignByBaseline()) }
+    }
+}
+
+/** A day's name and date, "Tomorrow  Tue, Dec 22"; or its card's title, "Later today". */
+@Composable
+private fun DayTitle(day: PlanDay, today: LocalDate, modifier: Modifier = Modifier) {
+    val date = day.date
     val relative = when (date) {
         today -> "Today"
         today.plusDays(1) -> "Tomorrow"
         today.minusDays(1) -> "Yesterday"
         else -> null
     }
-    val name = relative ?: date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+    val name = day.title ?: relative ?: date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
     // The weekday is already the name unless it's Today, Tomorrow or Yesterday
-    val shown = date.format(DateTimeFormatter.ofPattern(if (relative != null) "EEE, MMM d" else "MMM d", Locale.getDefault()))
-    // In line with the meals, right of the times; a day with nothing planned is quieter
-    Row(
-        modifier = Modifier.padding(start = RailInset, top = if (quiet) 4.dp else 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    val shown = if (day.title != null) null else date.format(DateTimeFormatter.ofPattern(if (relative != null) "EEE, MMM d" else "MMM d", Locale.getDefault()))
+    Row(modifier = modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             name,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = when {
-                isToday -> MaterialTheme.colorScheme.secondary
-                quiet -> MaterialTheme.colorScheme.onSurfaceVariant
-                else -> MaterialTheme.colorScheme.onBackground
-            },
+            color = if (date == today && day.title == null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.alignByBaseline(),
         )
-        Text(
-            shown,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.alignByBaseline(),
-        )
+        shown?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.alignByBaseline())
+        }
     }
 }
 
-// ---- The day's line: each meal a stop on it, its name and time to the left ----
+// The meal's name and time on a day's line, before its picture
+private val LabelWidth = 72.dp
 
-// The meal's name and time, then the line
-private val RailLabelWidth = 66.dp
-private val RailWidth = 18.dp
-private val RailInset = RailLabelWidth + RailWidth
-
-// From a row's top to its dot, level with the meal's name and the card's title
-private val DotY = 18.dp
-
-// The list's spacing between rows, which the line carries on through
+// The list's spacing between rows
 private val RowGap = 10.dp
 
 private val timeFormat: DateTimeFormatter get() = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(Locale.getDefault())
@@ -847,152 +906,159 @@ private val timeFormat: DateTimeFormatter get() = DateTimeFormatter.ofLocalizedT
 /** Grocy's time for a meal ("18:00") in the phone's own way ("6:00 PM"); text that isn't a time as it is. */
 private fun mealTimeLabel(timeInfo: String): String = parseMealTime(timeInfo)?.format(timeFormat) ?: timeInfo
 
-/**
- * One row of the timeline: the meal's name and time (or now's time), the line with the stop's
- * dot, and the row's own content. The line runs up into the row above ([lineAbove]) and down to
- * the next ([lineBelow]), so a day's meals hang on one line.
- */
+/** A meal's chip to add to it, "+ Dinner"; a null section is the whole day. */
 @Composable
-private fun RailRowLayout(
-    dot: StopDot,
-    lineAbove: Boolean,
-    lineBelow: Boolean,
-    name: String? = null,
-    timeInfo: String? = null,
-    now: LocalTime? = null,
-    faded: Boolean = false,
-    highlighted: Boolean = false,
-    content: @Composable () -> Unit,
-) {
-    val line = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val accent = MaterialTheme.colorScheme.secondary
-    val hot = MaterialTheme.colorScheme.primary
-    val behind = MaterialTheme.colorScheme.background
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val x = (RailLabelWidth + RailWidth / 2).toPx()
-                val dotY = DotY.toPx()
-                val top = if (lineAbove) -RowGap.toPx() else dotY
-                val bottom = if (lineBelow) size.height else dotY
-                if (bottom > top) drawLine(line, Offset(x, top), Offset(x, bottom), strokeWidth = 2.dp.toPx())
-                val center = Offset(x, dotY)
-                when (dot) {
-                    StopDot.FILLED -> drawCircle(if (highlighted) hot else muted, radius = 5.dp.toPx(), center = center)
-                    StopDot.FADED -> drawCircle(muted.copy(alpha = 0.5f), radius = 4.dp.toPx(), center = center)
-                    StopDot.HOLLOW -> {
-                        drawCircle(behind, radius = 5.dp.toPx(), center = center)
-                        drawCircle(if (highlighted) hot else muted, radius = 4.dp.toPx(), center = center, style = Stroke(2.dp.toPx()))
-                    }
-                    StopDot.NOW -> drawCircle(accent, radius = 5.dp.toPx(), center = center)
-                    StopDot.NONE -> Unit
-                }
-            },
-    ) {
-        Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier
-                .width(RailLabelWidth)
-                .padding(top = DotY - 9.dp)
-                .alpha(if (faded) 0.6f else 1f),
-        ) {
-            if (now != null) {
-                Text(now.format(timeFormat), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = accent, maxLines = 1)
-            }
-            name?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (highlighted) hot else MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.End,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            timeInfo?.let {
-                Text(mealTimeLabel(it), style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.End, maxLines = 2)
-            }
-        }
-        Spacer(Modifier.width(RailWidth))
-        Box(modifier = Modifier.weight(1f)) { content() }
-    }
-}
-
-/** An open meal's way to add to it: a quiet line, "Add dinner". */
-@Composable
-private fun AddLine(section: MealPlanSection?, onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(start = 4.dp, end = 10.dp)
-            .testTag("plan_add_slot_${section?.id ?: "day"}"),
+private fun AddChip(section: MealPlanSection?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        contentPadding = PaddingValues(start = 8.dp, end = 12.dp),
+        modifier = modifier.height(34.dp).testTag("plan_add_slot_${section?.id ?: "day"}"),
     ) {
         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            section?.let { "Add ${it.name.lowercase(Locale.getDefault())}" } ?: "Add a meal",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Spacer(Modifier.size(4.dp))
+        Text(section?.name ?: "Add a meal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+/** An open meal's chip, which also takes a dragged meal ([target] is the meal it's over). */
 @Composable
-private fun QuietLine(text: String) {
-    Box(modifier = Modifier.height(36.dp), contentAlignment = Alignment.CenterStart) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun OpenMealChip(
+    meal: DayMeal,
+    zones: MutableMap<MealPeriod, androidx.compose.ui.geometry.Rect>,
+    target: MealPeriod?,
+    modifier: Modifier = Modifier,
+    onAdd: (MealPlanSection?) -> Unit,
+) {
+    DropZone(period = meal.period, zones = zones, highlighted = target == meal.period, modifier = modifier) {
+        AddChip(meal.section) { onAdd(meal.section) }
     }
 }
 
-/** Where now falls among today's meals. */
-@Composable
-private fun NowBar() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .testTag("plan_now"),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)),
-        )
-    }
-}
-
-/** A day with nothing planned: one line, with a chip for each meal still to come. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun FoldedDay(addTo: List<MealPlanSection?>, onAdd: (MealPlanSection?) -> Unit) {
+private fun AddChips(
+    meals: List<DayMeal>,
+    zones: MutableMap<MealPeriod, androidx.compose.ui.geometry.Rect>,
+    target: MealPeriod?,
+    modifier: Modifier = Modifier,
+    onAdd: (MealPlanSection?) -> Unit,
+) {
     androidx.compose.foundation.layout.FlowRow(
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        meals.forEach { meal -> OpenMealChip(meal, zones, target, onAdd = onAdd) }
+    }
+}
+
+/** A day with nothing planned: one dashed line, with a chip for each meal still to come ([addTo]). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun BareDay(
+    day: PlanDay,
+    today: LocalDate,
+    addTo: List<DayMeal>,
+    zones: MutableMap<MealPeriod, androidx.compose.ui.geometry.Rect>,
+    target: MealPeriod?,
+    onAdd: (MealPlanSection?) -> Unit,
+) {
+    val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (day.date.isBefore(today)) 0.6f else 1f)
+            .drawBehind {
+                drawRoundRect(
+                    color = outline,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(20.dp.toPx()),
+                    style = Stroke(1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+                )
+            }
+            .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)
+            .testTag("plan_day_${day.date}"),
+    ) {
+        DayTitle(day, today, Modifier.align(Alignment.CenterVertically))
         // The chips say it on their own; with none, say so
-        if (addTo.isEmpty()) QuietLine("Nothing planned")
-        addTo.forEach { section ->
-            OutlinedButton(
-                onClick = { onAdd(section) },
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                contentPadding = PaddingValues(start = 8.dp, end = 12.dp),
-                modifier = Modifier.height(36.dp).testTag("plan_add_slot_${section?.id ?: "day"}"),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.size(4.dp))
-                Text(section?.name ?: "Add", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (addTo.isEmpty()) {
+            Text(
+                "Nothing planned",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+        }
+        addTo.forEach { meal -> OpenMealChip(meal, zones, target, Modifier.align(Alignment.CenterVertically), onAdd) }
+    }
+}
+
+/** Today's meal with nothing planned in it: say so, with a way to add. */
+@Composable
+private fun NothingPlannedCard(section: MealPlanSection?, canAdd: Boolean, onAdd: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth().testTag("plan_focus_empty"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp).heightIn(min = 40.dp),
+        ) {
+            Icon(Icons.Default.Restaurant, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            Text(
+                "Nothing planned for " + (section?.name?.lowercase(Locale.getDefault()) ?: "today"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (canAdd) {
+                OutlinedButton(
+                    onClick = onAdd,
+                    contentPadding = PaddingValues(start = 10.dp, end = 14.dp),
+                    modifier = Modifier.height(40.dp).testTag("plan_add_slot_${section?.id ?: "day"}"),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Add")
+                }
             }
         }
     }
+}
+
+/**
+ * A meal still to come, where a dragged meal can drop: it keeps [zones] told where it is on screen.
+ * A null [period] takes no drop. [highlighted] outlines it, as where the meal would go.
+ */
+@Composable
+private fun DropZone(
+    period: MealPeriod?,
+    zones: MutableMap<MealPeriod, androidx.compose.ui.geometry.Rect>,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(12.dp),
+    content: @Composable () -> Unit,
+) {
+    if (period != null) {
+        DisposableEffect(period) { onDispose { zones.remove(period) } }
+    }
+    Box(
+        modifier = modifier
+            .then(
+                if (period == null) {
+                    Modifier
+                } else {
+                    Modifier.onGloballyPositioned { zones[period] = it.boundsInRoot() }
+                },
+            )
+            .then(if (highlighted) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
+    ) { content() }
 }
 
 /** Where the Add sheet adds: an empty meal, or (null) one picked after. */
@@ -1010,35 +1076,6 @@ private fun periodLabel(period: MealPeriod, sections: List<MealPlanSection>, tod
     }
     val section = period.sectionId?.let { id -> sections.firstOrNull { it.id == id }?.name }
     return listOfNotNull(day, section).joinToString(" · ")
-}
-
-/** An open meal while a meal is dragged, so it can go there. */
-@Composable
-private fun DropBox(highlighted: Boolean) {
-    val shape = RoundedCornerShape(14.dp)
-    val accent = MaterialTheme.colorScheme.primary
-    Column {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .clip(shape)
-                .background(if (highlighted) accent.copy(alpha = 0.16f) else Color.Transparent)
-                .border(
-                    width = if (highlighted) 2.dp else 1.dp,
-                    color = if (highlighted) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                    shape = shape,
-                )
-                .testTag("plan_drop_zone"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (highlighted) "Drop here" else "Nothing planned",
-                style = MaterialTheme.typography.labelLarge,
-                color = if (highlighted) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
 }
 
 /** The meal under the finger while it's dragged, saying where it would land. */
@@ -1087,9 +1124,15 @@ private fun DragGhost(entry: MealPlanEntry, target: String?, modifier: Modifier 
     }
 }
 
+/** How a meal shows: large, as the meal Plan leads with, or as a line of a day's card. */
+internal enum class EntryLook { HERO, LINE }
+
 @Composable
 private fun EntryCard(
     entry: MealPlanEntry,
+    look: EntryLook,
+    // A line's meal of the day, named with its time before the picture; null leaves the space
+    label: MealPlanSection? = null,
     // A meal that's gone by is shown faded
     past: Boolean = false,
     // A product's: whether stock still covers it
@@ -1097,10 +1140,10 @@ private fun EntryCard(
     onToggleDone: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    // The meal under way's button to save what's left of it
+    onSaveLeftovers: (() -> Unit)? = null,
     // Being dragged: it stays in its place, faded, while a copy follows the finger
     lifted: Boolean = false,
-    // In the meal the dragged one would drop into
-    dropHighlight: Boolean = false,
     dragEnabled: Boolean = true,
     // A long press picks the meal up: the finger in root coordinates, and where on the card it is
     onDragStart: (pointer: Offset, grab: Offset) -> Unit = { _, _ -> },
@@ -1118,136 +1161,296 @@ private fun EntryCard(
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = if (dropHighlight) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { cardInRoot = it.positionInRoot() }
-            .pointerInput(entry.id, dragEnabled) {
-                if (!dragEnabled) return@pointerInput
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { grab ->
-                        pin = pinnable?.pin()
-                        currentOnDragStart(cardInRoot + grab, grab)
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        currentOnDrag(cardInRoot + change.position)
-                    },
-                    onDragEnd = {
-                        pin?.release()
-                        pin = null
-                        currentOnDragEnd(true)
-                    },
-                    onDragCancel = {
-                        pin?.release()
-                        pin = null
-                        currentOnDragEnd(false)
-                    },
-                )
-            }
-            .alpha(if (lifted) 0.3f else if (past) 0.55f else 1f)
-            .clip(RoundedCornerShape(16.dp))
-            .then(
-                if (entry.instructions != null) Modifier.clickable { showInstructions = !showInstructions } else Modifier,
+    val hero = look == EntryLook.HERO
+    val shape = RoundedCornerShape(if (hero) 24.dp else 12.dp)
+    val handling = Modifier
+        .fillMaxWidth()
+        .onGloballyPositioned { cardInRoot = it.positionInRoot() }
+        .pointerInput(entry.id, dragEnabled) {
+            if (!dragEnabled) return@pointerInput
+            detectDragGesturesAfterLongPress(
+                onDragStart = { grab ->
+                    pin = pinnable?.pin()
+                    currentOnDragStart(cardInRoot + grab, grab)
+                },
+                onDrag = { change, _ ->
+                    change.consume()
+                    currentOnDrag(cardInRoot + change.position)
+                },
+                onDragEnd = {
+                    pin?.release()
+                    pin = null
+                    currentOnDragEnd(true)
+                },
+                onDragCancel = {
+                    pin?.release()
+                    pin = null
+                    currentOnDragEnd(false)
+                },
             )
-            .testTag("plan_entry_${entry.id}"),
-    ) {
-        Row(
-            modifier = Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            EntryPicture(entry)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    entry.title,
-                    style = if (entry.kind == MealPlanKind.NOTE) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
-                    maxLines = if (entry.kind == MealPlanKind.NOTE) 4 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textDecoration = if (entry.done) TextDecoration.LineThrough else null,
-                    color = if (entry.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                )
-                val chips = buildList {
-                    if (entry.done) add(Chip("DONE", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant))
-                    else when {
-                        entry.missingCount == 0 -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
-                        (entry.missingCount ?: 0) > 0 -> add(Chip("MISSING ${entry.missingCount}", MissingContainer, MissingContent))
-                        stock == ProductStock.Enough -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
-                        stock is ProductStock.Some -> add(Chip("ONLY ${stock.have} ${stock.unit}".trim().uppercase(), MissingContainer, MissingContent))
-                        stock == ProductStock.Out -> add(Chip("OUT OF STOCK", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer))
-                    }
+        }
+        .alpha(if (lifted) 0.3f else if (past) 0.55f else 1f)
+        .clip(shape)
+        .then(if (entry.instructions != null) Modifier.clickable { showInstructions = !showInstructions } else Modifier)
+        .testTag("plan_entry_${entry.id}")
+    val content: @Composable () -> Unit = {
+        Column {
+            val banner = if (hero) entry.imageUrl else null
+            if (banner != null) {
+                // The meal under way's picture, large across the card's top
+                ZoomablePhoto(
+                    key = "plan_photo_${entry.id}",
+                    model = largerPicture(banner),
+                    description = entry.title,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(2f)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) { imageModifier ->
+                    SubcomposeAsyncImage(
+                        model = largerPicture(banner),
+                        contentDescription = entry.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = imageModifier.testTag("plan_entry_photo_${entry.id}"),
+                    )
                 }
-                if (entry.detail != null || chips.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        entry.detail?.let {
+            }
+            Row(
+                modifier = if (hero) {
+                    Modifier.padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = if (onSaveLeftovers != null || entry.instructions != null) 4.dp else 14.dp)
+                } else {
+                    Modifier.padding(vertical = 8.dp)
+                },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (hero) 14.dp else 10.dp),
+            ) {
+                if (!hero) {
+                    Column(modifier = Modifier.width(LabelWidth)) {
+                        label?.let { section ->
                             Text(
-                                it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                section.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        }
-                        chips.forEach { chip ->
-                            Surface(color = chip.container, shape = RoundedCornerShape(6.dp)) {
-                                Text(
-                                    chip.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = chip.content,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
+                            section.timeInfo?.let {
+                                Text(mealTimeLabel(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                         }
                     }
                 }
+                if (banner == null) EntryPicture(entry, size = if (hero) 56.dp else 40.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        entry.title,
+                        style = when {
+                            hero -> MaterialTheme.typography.titleLarge
+                            entry.kind == MealPlanKind.NOTE -> MaterialTheme.typography.bodyLarge
+                            else -> MaterialTheme.typography.titleSmall
+                        },
+                        fontWeight = if (hero) FontWeight.Bold else null,
+                        maxLines = if (entry.kind == MealPlanKind.NOTE) 4 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textDecoration = if (entry.done) TextDecoration.LineThrough else null,
+                        color = if (entry.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    )
+                    val chips = buildList {
+                        if (entry.done) add(Chip("DONE", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant))
+                        else when {
+                            entry.missingCount == 0 -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
+                            (entry.missingCount ?: 0) > 0 -> add(Chip("MISSING ${entry.missingCount}", MissingContainer, MissingContent))
+                            stock == ProductStock.Enough -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
+                            stock is ProductStock.Some -> add(Chip("ONLY ${stock.have} ${stock.unit}".trim().uppercase(), MissingContainer, MissingContent))
+                            stock == ProductStock.Out -> add(Chip("OUT OF STOCK", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer))
+                        }
+                    }
+                    if (entry.detail != null || chips.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            entry.detail?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            chips.forEach { chip ->
+                                Surface(color = chip.container, shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        chip.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = chip.content,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (entry.aiGenerated) {
+                    // The same sparkle as the Suggest card's
+                    Icon(
+                        Icons.Default.AutoAwesome,
+                        contentDescription = "AI generated",
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(22.dp).testTag("plan_entry_ai_${entry.id}"),
+                    )
+                }
+                EntryMenu(done = entry.done, entryId = entry.id, onToggleDone = onToggleDone, onMove = onMove, onDelete = onDelete)
             }
-            if (entry.aiGenerated) {
-                // The same sparkle as the Suggest card's
-                Icon(
-                    Icons.Default.AutoAwesome,
-                    contentDescription = "AI generated",
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(22.dp).testTag("plan_entry_ai_${entry.id}"),
-                )
+            val inset = if (hero) 16.dp else LabelWidth + 10.dp
+            if (entry.instructions != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = inset, end = 10.dp, bottom = if (showInstructions) 4.dp else if (hero) 10.dp else 8.dp),
+                ) {
+                    Text(
+                        if (showInstructions) "Hide instructions" else "Instructions",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                    Icon(
+                        if (showInstructions) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                if (showInstructions) {
+                    Text(
+                        entry.instructions,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(start = inset, end = 10.dp, bottom = 10.dp),
+                    )
+                }
             }
-            EntryMenu(done = entry.done, entryId = entry.id, onToggleDone = onToggleDone, onMove = onMove, onDelete = onDelete)
+            if (onSaveLeftovers != null) {
+                OutlinedButton(
+                    onClick = onSaveLeftovers,
+                    contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+                    modifier = Modifier
+                        .padding(start = 16.dp, bottom = 14.dp, top = 4.dp)
+                        .height(40.dp)
+                        .testTag("plan_save_leftovers"),
+                ) {
+                    Icon(Icons.Outlined.TakeoutDining, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Save leftovers")
+                }
+            }
         }
-        if (entry.instructions != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = if (showInstructions) 4.dp else 10.dp),
+    }
+    if (hero) {
+        Card(
+            shape = shape,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+            modifier = handling,
+        ) { content() }
+    } else {
+        Box(modifier = handling) { content() }
+    }
+}
+
+/**
+ * Cooked leftovers still good for the next open meal, soonest due first, as picture cards in a row
+ * that scrolls sideways: Plan puts one in that meal. [onSave] adds a card to save more.
+ */
+@Composable
+private fun LeftoversShelf(
+    leftovers: List<com.basil.grocyscanner.domain.model.InventoryItem>,
+    today: LocalDate,
+    // Product keys already sent to the plan, whose buttons stay off
+    planned: Set<String>,
+    onPlan: (com.basil.grocyscanner.domain.model.InventoryItem) -> Unit,
+    onSave: (() -> Unit)?,
+) {
+    val cardShape = RoundedCornerShape(18.dp)
+    val outline = MaterialTheme.colorScheme.outline
+    androidx.compose.foundation.lazy.LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().testTag("plan_leftovers"),
+    ) {
+        items(leftovers, key = { it.productKey }) { item ->
+            Card(
+                shape = cardShape,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, outline.copy(alpha = 0.35f)),
+                modifier = Modifier.width(ShelfCardWidth).height(ShelfCardHeight),
             ) {
-                Text(
-                    if (showInstructions) "Hide instructions" else "Instructions",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-                Icon(
-                    if (showInstructions) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(18.dp),
-                )
+                val fallback: @Composable () -> Unit = {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(96.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    if (item.imageUrl != null) {
+                        SubcomposeAsyncImage(
+                            model = item.imageUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            loading = { fallback() },
+                            error = { fallback() },
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    } else {
+                        fallback()
+                    }
+                }
+                Column(modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp).weight(1f)) {
+                    Text(item.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    com.basil.grocyscanner.domain.model.Leftovers.dueDate(item)?.let { due ->
+                        Text(goodUntil(due, today), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalButton(
+                        onClick = { onPlan(item) },
+                        enabled = item.productKey !in planned,
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.height(36.dp).testTag("plan_leftover_${item.productKey}"),
+                    ) { Text("Plan") }
+                }
             }
-            if (showInstructions) {
-                Text(
-                    entry.instructions,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-                )
+        }
+        if (onSave != null) {
+            item(key = "save_leftovers") {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                    modifier = Modifier
+                        .width(ShelfCardWidth)
+                        .height(ShelfCardHeight)
+                        .clip(cardShape)
+                        .drawBehind {
+                            drawRoundRect(
+                                color = outline.copy(alpha = 0.6f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),
+                                style = Stroke(1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+                            )
+                        }
+                        .clickable(onClick = onSave)
+                        .testTag("plan_shelf_save_leftovers"),
+                ) {
+                    Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                    Text("Save leftovers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
 }
+
+private val ShelfCardWidth = 150.dp
+private val ShelfCardHeight = 212.dp
 
 // Done, move or delete: behind the three dots, so a tap on the card still opens its instructions
 @Composable
@@ -1295,14 +1498,12 @@ private val MissingContainer = Color(0xFF5A4317)
 private val MissingContent = Color(0xFFFFD08A)
 
 @Composable
-private fun EntryPicture(entry: MealPlanEntry) {
+private fun EntryPicture(entry: MealPlanEntry, size: androidx.compose.ui.unit.Dp = 56.dp) {
     val icon: ImageVector = when (entry.kind) {
         MealPlanKind.RECIPE -> Icons.Default.Restaurant
         MealPlanKind.PRODUCT -> StockIcons.Filled
         MealPlanKind.NOTE -> Icons.AutoMirrored.Filled.StickyNote2
     }
-    // A plain note gets a smaller square; anything with a picture, a meal idea's included, full size
-    val size = if (entry.kind == MealPlanKind.NOTE && entry.imageUrl == null) 40.dp else 56.dp
     // No picture: a small gray icon, so the meals with pictures stand out
     val fallback: @Composable () -> Unit = {
         Box(

@@ -697,6 +697,7 @@ fun BasilShell(
                                 onLoadRecipes = { viewModel.more.loadRecipes() },
                                 showStock = features.can("stock", "view"),
                                 onAddToPlan = { addition, day, section -> edit(planEdit, "the meal plan") { viewModel.addToMealPlan(addition, day, section) } },
+                                onSaveLeftovers = if (stockEdit) ({ if (online) showLeftover = true else offline("Adding leftovers") }) else null,
                             ) }
 
                             BasilTab.RESTOCK -> PullToRefresh(uiState.isRefreshingBackend, { viewModel.refreshBackend(what = "Shopping list") }) { RestockScreen(
