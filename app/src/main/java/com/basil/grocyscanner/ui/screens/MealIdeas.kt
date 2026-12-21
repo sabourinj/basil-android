@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
@@ -92,20 +93,20 @@ import java.util.Locale
 /** The Plan tab's way in to meal ideas: Gemini, from what's in stock. */
 @Composable
 fun MealIdeasCard(aiAvailable: Boolean, isLoading: Boolean, onSuggest: () -> Unit) {
+    // Sunk into the page, not outlined: a helper beside the meals, quieter than they are
     Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text("What can I make?", style = MaterialTheme.typography.titleMedium)
+                Text("What can I make?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     if (aiAvailable) "Meal ideas from your stock, using what's expiring first" else "Turn on Gemini AI in Settings for meal ideas",
                     style = MaterialTheme.typography.bodySmall,
@@ -115,6 +116,7 @@ fun MealIdeasCard(aiAvailable: Boolean, isLoading: Boolean, onSuggest: () -> Uni
             FilledTonalButton(
                 onClick = onSuggest,
                 enabled = aiAvailable && !isLoading,
+                colors = HelperButtonColors(),
                 contentPadding = PaddingValues(horizontal = 14.dp),
                 modifier = Modifier
                     .height(40.dp)
@@ -128,7 +130,11 @@ fun MealIdeasCard(aiAvailable: Boolean, isLoading: Boolean, onSuggest: () -> Uni
 }
 
 // The buttons on the Plan tab's cards (Suggest, Plan, Done) share one width, so they line up
-internal val MealCardButtonWidth = 104.dp
+internal val MealCardButtonWidth = 88.dp
+
+// On the sunken helper cards, the buttons are raised to the meal cards' color so they still show
+@Composable
+private fun HelperButtonColors() = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface)
 
 /**
  * Cooked leftovers still good for the open meal, soonest due first: Plan puts one there.
@@ -141,28 +147,26 @@ fun LeftoversCard(
     planned: Set<String>,
     onPlan: (com.basil.grocyscanner.domain.model.InventoryItem) -> Unit,
 ) {
+    // Sunk into the page like the meal ideas card, with a small gray icon
     Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("plan_leftovers"),
     ) {
-        Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                Text("Leftovers to eat", style = MaterialTheme.typography.titleMedium)
+        Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Text("Leftovers to eat", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             }
             leftovers.forEach { item ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 36.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(item.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(item.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                         com.basil.grocyscanner.domain.model.Leftovers.dueDate(item)?.let { due ->
                             Text(
                                 goodUntil(due, today),
@@ -175,6 +179,7 @@ fun LeftoversCard(
                     FilledTonalButton(
                         onClick = { onPlan(item) },
                         enabled = item.productKey !in planned,
+                        colors = HelperButtonColors(),
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         modifier = Modifier
                             .padding(vertical = 4.dp)
