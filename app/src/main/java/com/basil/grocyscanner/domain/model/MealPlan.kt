@@ -62,12 +62,12 @@ data class MealPlanWeek(
 
 /**
  * The time from which today's meals are current: the meal under way (the latest whose time
- * has come) and the one before it. Null while fewer than two of today's meals have begun.
+ * has come) and the one before it. Two meals at the same time are two meals, so both are
+ * current and the one before them is over. Null while fewer than two of today's meals have begun.
  */
 fun currentMealsFrom(sections: List<MealPlanSection>, now: LocalTime): LocalTime? =
     sections.mapNotNull { it.timeInfo?.let(::parseMealTime) }
         .filter { !now.isBefore(it) }
-        .distinct()
         .sortedDescending()
         .getOrNull(1)
 
