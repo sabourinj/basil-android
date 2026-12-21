@@ -29,6 +29,8 @@ data class UserEntity(
     // Basil Server only (codes_on_cards, migration 9018): whether its cards show the items' codes;
     // null where the server has no such setting, and they show
     val codesOnCards: Boolean? = null,
+    // Grocy's icon_css_class: a Font Awesome class, which ListIcons reads as one of Basil's icons
+    val iconClass: String? = null,
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
 
