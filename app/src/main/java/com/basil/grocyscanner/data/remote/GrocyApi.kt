@@ -666,6 +666,13 @@ data class GrocyShoppingListDto(
     val description: String? = null,
 )
 
+// A store: grocy's shopping location, a product's default store
+@Serializable
+data class GrocyShoppingLocationDto(
+    val id: GrocyInt = 0,
+    val name: String = "",
+)
+
 @Serializable
 data class GrocyShoppingListNotesRequest(
     val description: String,
@@ -1069,6 +1076,8 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun getShoppingList(): List<GrocyShoppingListItemDto> = get("objects/shopping_list")
 
     suspend fun getShoppingLists(): List<GrocyShoppingListDto> = get("objects/shopping_lists")
+
+    suspend fun getShoppingLocations(): List<GrocyShoppingLocationDto> = get("objects/shopping_locations")
 
     // A shopping list's own fields; Basil writes only its Notes (description)
     suspend fun updateShoppingListNotes(id: Int, body: GrocyShoppingListNotesRequest): GrocyReply =

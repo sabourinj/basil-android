@@ -15,6 +15,7 @@ import com.basil.grocyscanner.data.remote.GrocyRecipeDto
 import com.basil.grocyscanner.data.remote.GrocyRecipeFulfillmentDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingListDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingListItemDto
+import com.basil.grocyscanner.data.remote.GrocyShoppingLocationDto
 import com.basil.grocyscanner.data.remote.GrocyStockEntryDto
 import com.basil.grocyscanner.data.remote.GrocyUserEntityDto
 import com.basil.grocyscanner.data.remote.GrocyUserfieldDto
@@ -34,6 +35,8 @@ data class InventoryCacheBundle(
     val shoppingListEntries: List<GrocyShoppingListItemDto>,
     val shoppingLists: List<GrocyShoppingListDto>,
     val locationStockEntries: List<GrocyLocationStockEntryDto>,
+    // Missing from a cache an older Basil wrote
+    val stores: List<GrocyShoppingLocationDto> = emptyList(),
 )
 
 /** Grocy's replies behind one week of the Plan tab, starting [start] (yyyy-MM-dd). */

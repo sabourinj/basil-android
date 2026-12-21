@@ -100,6 +100,7 @@ class GrocyInventoryDataSource(
     private val categoriesFlow = MutableStateFlow<List<InventoryCategoryOption>>(emptyList())
     private val shoppingListFlow = MutableStateFlow<List<ShoppingListItem>>(emptyList())
     private val shoppingNotesFlow = MutableStateFlow<List<ShoppingListNote>>(emptyList())
+    private val storesFlow = MutableStateFlow<List<com.basil.grocyscanner.domain.model.ShopStore>>(emptyList())
     private val scanEventsFlow = MutableStateFlow<List<ScanEvent>>(emptyList())
 
     @Volatile
@@ -151,6 +152,9 @@ class GrocyInventoryDataSource(
     fun observeShoppingList(): Flow<List<ShoppingListItem>> = shoppingListFlow.asStateFlow()
 
     fun observeShoppingListNotes(): Flow<List<ShoppingListNote>> = shoppingNotesFlow.asStateFlow()
+
+    /** The stores, for Shop's store filter. */
+    fun observeStores(): Flow<List<com.basil.grocyscanner.domain.model.ShopStore>> = storesFlow.asStateFlow()
 
     fun observeRecentScanEvents(): Flow<List<ScanEvent>> = scanEventsFlow.asStateFlow()
 
@@ -1800,6 +1804,10 @@ class GrocyInventoryDataSource(
                 val shoppingListsDeferred = async {
                     runCatching { api.getShoppingLists() }.getOrElse { emptyList() }
                 }
+                // For Shop's store filter: without them, every item is under No store
+                val storesDeferred = async {
+                    runCatching { api.getShoppingLocations() }.getOrElse { emptyList() }
+                }
                 // Grocy's own "due soon": what Stock, Shop and meal ideas count as due soon
                 val dueSoonDeferred = async {
                     runCatching { api.getUserSetting(DUE_SOON_SETTING)?.trim()?.toDoubleOrNull()?.toInt() }.getOrNull()
@@ -1816,6 +1824,7 @@ class GrocyInventoryDataSource(
                 val barcodes = barcodesDeferred.await()
                 val shoppingListEntries = shoppingListDeferred.await()
                 val shoppingLists = shoppingListsDeferred.await()
+                val stores = storesDeferred.await()
                 dueSoonDeferred.await()?.takeIf { it > 0 && it != settings.expiringSoonDays }?.let {
                     settingsStore.setExpiringSoonDays(it)
                 }
@@ -1849,6 +1858,7 @@ class GrocyInventoryDataSource(
                     shoppingListEntries = shoppingListEntries,
                     shoppingLists = shoppingLists,
                     locationStockEntries = locationStockEntries,
+                    stores = stores,
                 )
             }
         }
@@ -1886,12 +1896,14 @@ class GrocyInventoryDataSource(
                 quantityUnits = raw.units,
                 settings = settings,
                 productGroups = raw.groups,
+                stores = raw.stores,
             ),
             productsById = raw.products.associateBy { it.id },
             barcodesByProductId = raw.barcodes.groupBy { it.productId },
             productGroups = raw.groups,
             quantityUnits = raw.units,
             shoppingListNotes = GrocyMapper.toShoppingListNotes(raw.shoppingLists),
+            stores = GrocyMapper.toShopStores(raw.stores),
         )
     }
 
@@ -1901,6 +1913,7 @@ class GrocyInventoryDataSource(
         categoriesFlow.value = snapshot.categoryOptions
         shoppingListFlow.value = snapshot.shoppingListItems
         shoppingNotesFlow.value = snapshot.shoppingListNotes
+        storesFlow.value = snapshot.stores
         itemsFlow.value = snapshot.items
     }
 
