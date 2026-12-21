@@ -314,6 +314,7 @@ fun BasilShell(
     }
     val mealIdeas by viewModel.mealIdeas.collectAsStateWithLifecycle()
     val shoppingNotes by viewModel.shoppingListNotes.collectAsStateWithLifecycle()
+    val shopStores by viewModel.shopStores.collectAsStateWithLifecycle()
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage ?: return@LaunchedEffect
@@ -699,6 +700,9 @@ fun BasilShell(
                             BasilTab.RESTOCK -> PullToRefresh(uiState.isRefreshingBackend, { viewModel.refreshBackend(what = "Shopping list") }) { RestockScreen(
                                 uiState = uiState,
                                 shoppingNotes = shoppingNotes,
+                                stores = shopStores,
+                                storeFilter = uiState.settings.shopStores,
+                                onStoreFilterChange = viewModel::setShopStores,
                                 onSaveShoppingNotes = { id, text -> edit(listEdit, "the shopping list") { viewModel.saveShoppingListNotes(id, text) } },
                                 onEditItem = viewModel::openEditItem,
                                 onToggleShoppingItemDone = { if (listEdit) viewModel.toggleShoppingListItemDone(it) else viewOnly("the shopping list") },

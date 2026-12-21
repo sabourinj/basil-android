@@ -9,6 +9,7 @@ import com.basil.grocyscanner.domain.model.InventoryLocationOption
 import com.basil.grocyscanner.domain.model.ItemCategorizer
 import com.basil.grocyscanner.domain.model.ItemCategory
 import com.basil.grocyscanner.domain.model.ShoppingListItem
+import com.basil.grocyscanner.domain.model.ShopStore
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.math.roundToInt
 
@@ -23,6 +24,7 @@ data class GrocySnapshot(
     val productGroups: List<GrocyProductGroupDto>,
     val quantityUnits: List<GrocyQuantityUnitDto>,
     val shoppingListNotes: List<ShoppingListNote> = emptyList(),
+    val stores: List<ShopStore> = emptyList(),
 )
 
 data class GrocyConnectionTestResult(
@@ -368,6 +370,10 @@ object GrocyMapper {
             ?: autoCategory
     }
 
+    /** The stores products can name as their default, A to Z. */
+    fun toShopStores(stores: List<GrocyShoppingLocationDto>): List<ShopStore> =
+        stores.filter { it.id > 0 }.map { ShopStore(it.id, it.name.trim().ifEmpty { "Store ${it.id}" }) }.sortedBy { it.name.lowercase() }
+
     /** Every shopping list's Notes, empty ones too (so they can be written), by list id. */
     fun toShoppingListNotes(lists: List<GrocyShoppingListDto>): List<ShoppingListNote> =
         lists.sortedBy { it.id }.map { list ->
@@ -383,8 +389,10 @@ object GrocyMapper {
         quantityUnits: List<GrocyQuantityUnitDto>,
         settings: BasilSettings,
         productGroups: List<GrocyProductGroupDto> = emptyList(),
+        stores: List<GrocyShoppingLocationDto> = emptyList(),
     ): List<ShoppingListItem> {
         val productsById = products.associateBy { it.id }
+        val storeIds = stores.map { it.id }.filter { it > 0 }.toSet()
         val groupsById = productGroups.associateBy { it.id }
         val stockByProductId = stockEntries.associateBy { it.productId }
         val locationsById = locations.associateBy { it.id }
@@ -446,6 +454,7 @@ object GrocyMapper {
                     doNotBuy = product?.isFlagged(ProductFlag.DO_NOT_BUY) ?: false,
                     productGroupName = product?.productGroupId?.let { groupsById[it]?.name }?.takeIf { it.isNotBlank() },
                     leftover = product?.isFlagged(ProductFlag.LEFTOVER) ?: false,
+                    storeId = product?.shoppingLocationId?.takeIf { it in storeIds },
                 )
             }
             .sortedWith(

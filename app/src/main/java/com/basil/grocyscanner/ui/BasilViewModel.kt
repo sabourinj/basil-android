@@ -247,6 +247,14 @@ class BasilViewModel(
             }
     }
 
+    /** The stores products name as their default, for Shop's store filter. */
+    val shopStores: StateFlow<List<com.basil.grocyscanner.domain.model.ShopStore>> = repository.observeStores()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
     /** The shopping lists' Notes from Grocy, shown on Shop. */
     val shoppingListNotes: StateFlow<List<ShoppingListNote>> = repository.observeShoppingListNotes()
         .catch { error ->
@@ -1279,6 +1287,11 @@ class BasilViewModel(
     /** A custom entity's view (List, Grid or Tiles); it follows the user on Basil Server (ViewPrefs). */
     fun setEntityView(entityId: Int, view: com.basil.grocyscanner.domain.model.EntityView) {
         viewModelScope.launch { repository.updateEntityView(entityId, view) }
+    }
+
+    /** Shop's store filter: store ids and "none"; this device keeps it. */
+    fun setShopStores(picked: Set<String>) {
+        viewModelScope.launch { repository.updateShopStores(picked) }
     }
 
     /** A custom entity's filters, by field name; this device keeps them. */

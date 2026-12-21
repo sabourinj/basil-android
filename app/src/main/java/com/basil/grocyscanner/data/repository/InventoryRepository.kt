@@ -92,6 +92,15 @@ class InventoryRepository(
             }
     }
 
+    fun observeStores(): Flow<List<com.basil.grocyscanner.domain.model.ShopStore>> {
+        return settingsStore.settingsFlow
+            .map { it.grocyServerUrl }
+            .distinctUntilChanged()
+            .flatMapLatest {
+                grocyDataSource.observeStores()
+            }
+    }
+
     fun observeShoppingListNotes(): Flow<List<ShoppingListNote>> {
         return settingsStore.settingsFlow
             .map { it.grocyServerUrl }
@@ -333,6 +342,11 @@ class InventoryRepository(
 
     suspend fun updateEntityView(entityId: Int, view: com.basil.grocyscanner.domain.model.EntityView) {
         settingsStore.setEntityView(entityId, view)
+    }
+
+    /** Shop's store filter; this device keeps it. */
+    suspend fun updateShopStores(picked: Set<String>) {
+        settingsStore.setShopStores(picked)
     }
 
     suspend fun updateEntityFilters(entityId: Int, filters: Map<String, com.basil.grocyscanner.domain.model.EntityFilter>) {

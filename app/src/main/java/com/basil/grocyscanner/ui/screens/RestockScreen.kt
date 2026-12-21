@@ -8,6 +8,9 @@ import com.basil.grocyscanner.ui.PromptDialog
 import androidx.compose.material.icons.filled.EditNote
 import com.basil.grocyscanner.domain.model.ShoppingListNote
 import com.basil.grocyscanner.domain.model.shoppingGroups
+import com.basil.grocyscanner.domain.model.ShopStore
+import com.basil.grocyscanner.domain.model.ShopStoreFilter
+import com.basil.grocyscanner.ui.components.StoreFilterChip
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -125,6 +128,10 @@ fun RestockScreen(
     // Each Grocy shopping list's Notes, empty or not, and saving them
     shoppingNotes: List<ShoppingListNote> = emptyList(),
     onSaveShoppingNotes: (listId: Int, text: String) -> Unit = { _, _ -> },
+    // The store filter: the stores there are, the ones picked (ids and "none"), and picking them
+    stores: List<ShopStore> = emptyList(),
+    storeFilter: Set<String> = emptySet(),
+    onStoreFilterChange: (Set<String>) -> Unit = {},
     onEditItem: (InventoryItem) -> Unit,
     onToggleShoppingItemDone: (ShoppingListItem) -> Unit,
     onRemoveShoppingItem: (ShoppingListItem) -> Unit,
@@ -177,6 +184,10 @@ fun RestockScreen(
     val shoppingListItems = uiState.shoppingListItems
     val remainingShoppingCount = remember(shoppingListItems) { shoppingListItems.count { !it.isDone } }
     val doneShoppingCount = remember(shoppingListItems) { shoppingListItems.count { it.isDone } }
+    // What the store filter lets through; a store deleted since drops out of it
+    val pickedStores = remember(storeFilter, stores) { ShopStoreFilter.active(storeFilter, stores) }
+    val shownShoppingItems = remember(shoppingListItems, pickedStores) { ShopStoreFilter.apply(shoppingListItems, pickedStores) }
+    val shownRemainingCount = remember(shownShoppingItems) { shownShoppingItems.count { !it.isDone } }
     val productIdsOnShoppingList = remember(shoppingListItems) {
         shoppingListItems.filter { !it.isDone }.mapNotNull { it.productId }.toSet()
     }
@@ -214,6 +225,7 @@ fun RestockScreen(
                             iconTint = MaterialTheme.colorScheme.primary,
                             title = "Shopping List",
                             count = remainingShoppingCount,
+                            countText = if (pickedStores.isNotEmpty()) "$shownRemainingCount of $remainingShoppingCount" else "$remainingShoppingCount",
                             countContainer = MaterialTheme.colorScheme.primaryContainer,
                             countContent = MaterialTheme.colorScheme.onPrimaryContainer,
                             expanded = shoppingExpanded,
@@ -232,6 +244,7 @@ fun RestockScreen(
                                 .horizontalScroll(rememberScrollState())
                                 .padding(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                                 shoppingNotes.forEach { note ->
                                     OutlinedButton(
@@ -259,6 +272,14 @@ fun RestockScreen(
                                             )
                                         }
                                     }
+                                }
+                                if (ShopStoreFilter.offered(shoppingListItems, pickedStores)) {
+                                    StoreFilterChip(
+                                        items = shoppingListItems,
+                                        stores = stores,
+                                        picked = pickedStores,
+                                        onChange = onStoreFilterChange,
+                                    )
                                 }
                                 // Always shown so it's easy to find; greyed out until something is ticked
                                 OutlinedButton(
@@ -331,9 +352,41 @@ fun RestockScreen(
                             }
                         }
                     }
+                } else if (shoppingExpanded && shownShoppingItems.isEmpty()) {
+                    item(key = "shopping_list_none_from_stores") {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(18.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                                Text(
+                                    text = "Nothing on the shopping list from " +
+                                        (if (pickedStores.size == 1) ShopStoreFilter.name(pickedStores.first(), stores) else "these stores") + ".",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = { onStoreFilterChange(emptySet()) },
+                                    modifier = Modifier.testTag("shop_store_filter_clear"),
+                                ) { Text("Clear filter") }
+                            }
+                        }
+                    }
                 } else if (shoppingExpanded) {
                     // Leftovers first, then by product group, A to Z; notes and ungrouped products last, under Other
-                    val grouped = shoppingGroups(shoppingListItems)
+                    val grouped = shoppingGroups(shownShoppingItems)
                     val showGroupLabels = grouped.any { it.first != null }
                     grouped.forEach { (groupName, groupItems) ->
                         if (showGroupLabels) {
@@ -1261,6 +1314,8 @@ private fun CollapsibleSectionHeader(
     onToggle: () -> Unit,
     testTag: String,
     canToggle: Boolean = count > 0,
+    // What the count reads as: "3 of 5" while a filter hides some
+    countText: String = "$count",
 ) {
     Row(
         modifier = Modifier
@@ -1281,7 +1336,7 @@ private fun CollapsibleSectionHeader(
             if (count > 0) {
                 Surface(shape = RoundedCornerShape(10.dp), color = countContainer) {
                     Text(
-                        text = "$count",
+                        text = countText,
                         style = MaterialTheme.typography.labelMedium,
                         color = countContent,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

@@ -115,6 +115,8 @@ data class ShoppingListItem(
     val productGroupName: String? = null,
     /** A leftover (the product's `leftover` flag): listed under Leftovers whatever its group. */
     val leftover: Boolean = false,
+    /** The product's default store, when it has one that exists; null for notes. */
+    val storeId: Int? = null,
 ) {
     /** The heading the shopping list puts this under: Leftovers, its product group, or null for Other. */
     val shopGroupName: String?
