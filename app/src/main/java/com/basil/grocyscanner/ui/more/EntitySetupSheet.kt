@@ -96,13 +96,17 @@ fun EntitySetupSheet(
     itemLabels: Boolean = false,
     // Labels numbered with its prefix are out (ItemLabels.prefixIssued): the prefix can't change
     prefixLocked: Boolean = false,
+    // Basil Server's codes_on_cards: its cards may leave out the items' codes
+    canHideCodes: Boolean = false,
 ) {
     // A new entity is shown again as itself once added, so this starts over then
     var caption by remember(entity?.id) { mutableStateOf(entity?.label.orEmpty()) }
     var description by remember(entity?.id) { mutableStateOf(entity?.description.orEmpty()) }
     var codePrefix by remember(entity?.id) { mutableStateOf(entity?.codePrefix.orEmpty()) }
     var codeNext by remember(entity?.id) { mutableStateOf((entity?.codeNext ?: 1).toString()) }
-    val numbering = if (itemLabels && entity != null) EntityNumbering(codePrefix, codeNext) else null
+    // Null where the server has no such setting: then there's no switch
+    var codesOnCards by remember(entity?.id) { mutableStateOf(entity?.codesOnCards?.takeIf { canHideCodes }) }
+    val numbering = if (itemLabels && entity != null) EntityNumbering(codePrefix, codeNext, codesOnCards) else null
     val numberingProblem = numbering?.problem()
     // No switch for it: a new list joins the menu, and tap and hold arranges where it sits
     val inMenu = entity?.showInMenu ?: true
@@ -199,6 +203,19 @@ fun EntitySetupSheet(
                         color = if (numberingProblem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("entity_setup_code_hint"),
                     )
+                    codesOnCards?.let { on ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Show codes on cards", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                Switch(checked = on, onCheckedChange = { codesOnCards = it }, modifier = Modifier.testTag("entity_setup_codes_on_cards"))
+                            }
+                            Text(
+                                "Off, an item's code shows only when it's opened. Scanning and search still find it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
                 if (entity != null) {
                     Text("Fields", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
@@ -417,6 +434,7 @@ private fun FieldRow(field: UserField, canUp: Boolean, canDown: Boolean, enabled
                     EntitySetup.describe(field) +
                         (if (field.scanBarcode) " · Scans a barcode" else "") +
                         (if (field.lookup != null) " · Looks it up" else "") +
+                        (if (!field.onCards) " · Not on cards" else "") +
                         (if (field.onLabel && ItemLabels.canBeOnLabel(field.type)) " · On label" else ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -517,6 +535,21 @@ fun FieldDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Required", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Switch(checked = draft.required, onCheckedChange = { draft = draft.copy(required = it) }, modifier = Modifier.testTag("entity_field_required"))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show on cards", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = draft.onCards,
+                            onCheckedChange = { draft = draft.copy(onCards = it) },
+                            modifier = Modifier.testTag("entity_field_on_cards"),
+                        )
+                    }
+                    Text(
+                        "Off, it shows only when an item is opened. Search still finds it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (canLabel && draft.canBeOnLabel) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

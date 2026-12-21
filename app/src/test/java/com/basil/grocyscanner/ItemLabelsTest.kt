@@ -53,6 +53,15 @@ class ItemLabelsTest {
     }
 
     @Test
+    fun `hiding codes on cards is a feature of its own`() {
+        val both = GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"server":{"features":["item_labels","codes_on_cards"]}}""")
+        assertTrue(both.codesOnCards)
+        val labelsOnly = GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"server":{"features":["item_labels"]}}""")
+        assertFalse(labelsOnly.codesOnCards)
+        assertFalse(GrocyFeatures().codesOnCards)
+    }
+
+    @Test
     fun `Print label follows grocy's label printer flag`() {
         fun features(text: String) = GrocyFeatures.from(json(text) as JsonObject)
         assertTrue(features("""{"FEATURE_FLAG_LABEL_PRINTER": true}""").labelPrinter)
@@ -174,6 +183,36 @@ class ItemLabelsTest {
         assertEquals(mapOf("code_prefix" to JsonNull, "code_next" to JsonPrimitive(1)), ItemLabels.entityFields("", "1"))
         // A next number that doesn't read is left as it is
         assertEquals(mapOf("code_prefix" to JsonPrimitive("BK")), ItemLabels.entityFields("BK", ""))
+    }
+
+    @Test
+    fun `codes show on cards unless the list turns them off`() {
+        val entities = EntityMapper.toEntities(
+            listOf(
+                GrocyUserEntityDto(id = 1, name = "books", codesOnCards = 0),
+                GrocyUserEntityDto(id = 2, name = "films", codesOnCards = 1),
+                GrocyUserEntityDto(id = 3, name = "plants"),
+            ),
+            emptyList(),
+        ).associateBy { it.name }
+        val item = EntityItem(7, mapOf("title" to "Dune"), code = "BK-0007")
+        assertEquals(false, entities.getValue("books").codesOnCards)
+        assertNull(entities.getValue("books").cardCode(item))
+        assertEquals("BK-0007", entities.getValue("films").cardCode(item))
+        // A server without the setting: no switch, and codes show
+        assertNull(entities.getValue("plants").codesOnCards)
+        assertEquals("BK-0007", entities.getValue("plants").cardCode(item))
+        // Read from JSON as Basil Server sends it
+        val dto = GrocyJson.decodeFromString<GrocyUserEntityDto>("""{"id": 4, "name": "x", "codes_on_cards": "0"}""")
+        assertEquals(0, dto.codesOnCards)
+    }
+
+    @Test
+    fun `codes on cards is sent only when the server has it`() {
+        assertEquals(JsonPrimitive(0), ItemLabels.entityFields("BK", "1", codesOnCards = false)["codes_on_cards"])
+        assertEquals(JsonPrimitive(1), ItemLabels.entityFields("BK", "1", codesOnCards = true)["codes_on_cards"])
+        assertFalse("codes_on_cards" in ItemLabels.entityFields("BK", "1"))
+        assertNull(EntityNumbering("BK", "1", codesOnCards = false).problem())
     }
 
     @Test

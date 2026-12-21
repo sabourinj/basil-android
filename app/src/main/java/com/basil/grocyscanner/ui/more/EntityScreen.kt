@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.basil.grocyscanner.domain.model.EntityView
+import com.basil.grocyscanner.domain.model.EntityFilter
+import com.basil.grocyscanner.domain.model.EntityFilters
 import com.basil.grocyscanner.domain.model.EntityScan
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.Flow
@@ -155,6 +157,9 @@ fun EntityScreen(
     onFields: (() -> Unit)? = null,
     // List, Grid or Tiles, chosen in Settings (the header's gear) and kept per entity
     view: EntityView = EntityView.DEFAULT,
+    // The filters set on its fields, by field name, and a change to them (this device keeps them)
+    filters: Map<String, EntityFilter> = emptyMap(),
+    onFiltersChange: (Map<String, EntityFilter>) -> Unit = {},
     // The search's scan button: the camera, its code searching as the hardware scanner's does
     onScanSearch: (() -> Unit)? = null,
     // Enter in the search: a code one item has opens it
@@ -164,7 +169,8 @@ fun EntityScreen(
 ) {
     val focusManager = LocalFocusManager.current
     val items = state.items[entity.id]
-    val shown = remember(entity, items, state.query) { items?.let { EntityValues.search(entity, it, state.query) } }
+    val shown = remember(entity, items, state.query, filters) { items?.let { EntityFilters.apply(entity, EntityValues.search(entity, it, state.query), filters) } }
+    val filtering = remember(entity, filters) { EntityFilters.active(entity, filters).isNotEmpty() }
     // The room the items have, inside the list's 16dp sides
     val width = LocalConfiguration.current.screenWidthDp - 32
     val columns = EntityView.columns(view, width)
@@ -192,7 +198,7 @@ fun EntityScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (items != null) {
                                 Text(
-                                    if (state.query.isBlank()) "${items.size}" else "${shown?.size ?: 0} of ${items.size}",
+                                    if (state.query.isBlank() && !filtering) "${items.size}" else "${shown?.size ?: 0} of ${items.size}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(end = if (state.query.isEmpty()) 14.dp else 0.dp),
@@ -225,6 +231,9 @@ fun EntityScreen(
                     ),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("entity_search"),
                 )
+            }
+            if (entity.fields.any { EntityFilters.filterable(it) }) {
+                item { EntityFilterBar(entity, filters, onFiltersChange, Modifier.padding(bottom = 10.dp)) }
             }
         }
         state.error?.let { error -> item { Box(Modifier.padding(bottom = 10.dp)) { MoreErrorCard(error, onRetry) } } }
@@ -284,7 +293,14 @@ fun EntityScreen(
                     }
                 }
             }
-            !items.isNullOrEmpty() -> item { MoreEmpty(Icons.Default.Search, "Nothing matches", "Try other words.") }
+            !items.isNullOrEmpty() -> item {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    MoreEmpty(Icons.Default.Search, "Nothing matches", if (filtering) "Try other words or filters." else "Try other words.")
+                    if (filtering) {
+                        OutlinedButton(onClick = { onFiltersChange(emptyMap()) }, modifier = Modifier.testTag("entity_filters_clear_empty")) { Text("Clear filters") }
+                    }
+                }
+            }
             else -> item { MoreEmpty(Icons.AutoMirrored.Filled.Notes, "Nothing in ${entity.label} yet", if (canEdit) "Add the first one with the + button." else "Nothing has been added yet.") }
         }
     }
@@ -345,6 +361,7 @@ private fun ItemRow(entity: UserEntity, item: EntityItem, serverUrl: String, fir
     val meta = remember(entity, item, title) { EntityValues.metaOf(entity, item, title) }
     val ticks = remember(entity, item) { EntityValues.ticksOf(entity, item) }
     val picture = remember(entity, item, serverUrl) { EntityValues.pictureOf(entity, item)?.let { GrocyMapper.buildUserfilePictureUrl(serverUrl, it) } }
+    val code = entity.cardCode(item)
     val shape = RoundedCornerShape(
         topStart = if (first) 18.dp else 0.dp,
         topEnd = if (first) 18.dp else 0.dp,
@@ -384,7 +401,7 @@ private fun ItemRow(entity: UserEntity, item: EntityItem, serverUrl: String, fir
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (meta.isNotEmpty() || ticks.isNotEmpty() || item.code != null) {
+            if (meta.isNotEmpty() || ticks.isNotEmpty() || code != null) {
                 Row(
                     modifier = Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.45f).dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -402,7 +419,7 @@ private fun ItemRow(entity: UserEntity, item: EntityItem, serverUrl: String, fir
                         )
                     }
                     ticks.forEach { Tag(it, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, Icons.Default.Check) }
-                    item.code?.let { ItemCode(it) }
+                    code?.let { ItemCode(it) }
                 }
             }
         }
@@ -480,7 +497,7 @@ private fun ItemTile(entity: UserEntity, item: EntityItem, serverUrl: String, on
         meta.firstOrNull()?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        item.code?.let { ItemCode(it) }
+        entity.cardCode(item)?.let { ItemCode(it) }
     }
 }
 
@@ -519,7 +536,7 @@ private fun ItemCard(entity: UserEntity, item: EntityItem, serverUrl: String, on
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                item.code?.let { ItemCode(it) }
+                entity.cardCode(item)?.let { ItemCode(it) }
                 if (meta.isNotEmpty()) {
                     Text(
                         meta.joinToString(" • "),

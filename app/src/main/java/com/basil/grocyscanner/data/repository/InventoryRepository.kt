@@ -335,6 +335,10 @@ class InventoryRepository(
         settingsStore.setEntityView(entityId, view)
     }
 
+    suspend fun updateEntityFilters(entityId: Int, filters: Map<String, com.basil.grocyscanner.domain.model.EntityFilter>) {
+        settingsStore.setEntityFilters(entityId, filters)
+    }
+
     // The Scan screen's side of the setting: which lookup to use, and Basil's own
     override suspend fun unknownBarcodeLookup(): UnknownBarcodeLookup =
         settingsStore.getCurrentSettings().unknownBarcodeLookup

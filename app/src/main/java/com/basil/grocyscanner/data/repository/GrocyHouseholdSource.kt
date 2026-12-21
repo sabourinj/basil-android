@@ -103,6 +103,7 @@ class GrocyHouseholdSource(
             fieldScan = info?.fieldScan == true,
             fieldLookup = info?.fieldLookup == true,
             itemLabels = info?.itemLabels == true,
+            codesOnCards = info?.codesOnCards == true,
         ).also { features -> saveMenu { it.copy(features = features) } }
     }
 
@@ -286,7 +287,7 @@ class GrocyHouseholdSource(
         numbering: EntityNumbering? = null,
     ): Result<Unit> = call { api ->
         val body = entityBody(caption, description, inMenu)
-        val labels = numbering?.let { ItemLabels.entityFields(it.prefix, it.next) }.orEmpty()
+        val labels = numbering?.let { ItemLabels.entityFields(it.prefix, it.next, it.codesOnCards) }.orEmpty()
         api.updateUserEntity(id, JsonObject(body + labels)).orThrow()
         Unit
     }
@@ -326,6 +327,7 @@ class GrocyHouseholdSource(
             "caption" to JsonPrimitive(draft.caption.trim()),
             "type" to JsonPrimitive(draft.type),
             "input_required" to JsonPrimitive(if (draft.required) 1 else 0),
+            "show_as_column_in_tables" to JsonPrimitive(if (draft.onCards) 1 else 0),
             "config" to (draft.config()?.let { JsonPrimitive(it) } ?: JsonNull),
         ) + FieldLookup.saved(draft, features.fieldScan, features.fieldLookup) + ItemLabels.savedOnLabel(draft, features.itemLabels)
         if (fieldId != null) {
@@ -338,7 +340,6 @@ class GrocyHouseholdSource(
                         "entity" to JsonPrimitive(entity.fieldEntity),
                         "name" to JsonPrimitive(name),
                         "sort_number" to JsonPrimitive(EntitySetup.nextSortNumber(entity.fields)),
-                        "show_as_column_in_tables" to JsonPrimitive(1),
                     ) + common,
                 ),
             ).orThrow()
