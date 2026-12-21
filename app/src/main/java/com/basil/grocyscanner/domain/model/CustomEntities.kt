@@ -26,8 +26,14 @@ data class UserEntity(
     // no prefix, no numbering
     val codePrefix: String? = null,
     val codeNext: Int = 1,
+    // Basil Server only (codes_on_cards, migration 9018): whether its cards show the items' codes;
+    // null where the server has no such setting, and they show
+    val codesOnCards: Boolean? = null,
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
+
+    /** An item's code as its card shows it: none when the list keeps codes off its cards. */
+    fun cardCode(item: EntityItem): String? = item.code?.takeIf { codesOnCards != false }
 
     /** The userfield entity its items' values belong to. */
     val fieldEntity: String get() = "userentity-$name"
@@ -51,6 +57,9 @@ data class UserField(
     val lookup: FieldLookupSetting? = null,
     // Basil Server only (item_labels): it prints on the item's label
     val onLabel: Boolean = false,
+    // Grocy's show_as_column_in_tables: its value shows on the list's cards. Off, it shows only on the
+    // item itself, and search still finds it. The item's title shows whatever this says.
+    val onCards: Boolean = true,
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
 
@@ -115,21 +124,21 @@ object EntityValues {
         return any?.let { shown(it, item.values[it.name], locale) } ?: "${entity.label} #${item.id}"
     }
 
-    /** What a card shows under the title: up to [limit] other values that read as words. */
+    /** What a card shows under the title: up to [limit] other values that read as words, from fields shown on cards. */
     fun metaOf(entity: UserEntity, item: EntityItem, title: String, limit: Int = 3, locale: Locale = Locale.getDefault()): List<String> =
         entity.fields
-            .filter { it.type !in setOf(UserField.IMAGE, UserField.CHECKBOX, UserField.LONG_TEXT) }
+            .filter { it.onCards && it.type !in setOf(UserField.IMAGE, UserField.CHECKBOX, UserField.LONG_TEXT) }
             .map { shown(it, item.values[it.name], locale) }
             .filter { it.isNotEmpty() && it != title }
             .take(limit)
 
-    /** The checkboxes ticked on an item, by their names. */
+    /** The checkboxes ticked on an item that show on cards, by their names. */
     fun ticksOf(entity: UserEntity, item: EntityItem): List<String> =
-        entity.fields.filter { it.type == UserField.CHECKBOX && truthy(item.values[it.name]) }.map { it.label }
+        entity.fields.filter { it.onCards && it.type == UserField.CHECKBOX && truthy(item.values[it.name]) }.map { it.label }
 
-    /** The first picture an item has: the field and its value. */
+    /** The first picture an item has in a field shown on cards: its value. */
     fun pictureOf(entity: UserEntity, item: EntityItem): String? =
-        entity.fields.firstOrNull { it.type == UserField.IMAGE && !item.values[it.name].isNullOrBlank() }?.let { item.values[it.name] }
+        entity.fields.firstOrNull { it.onCards && it.type == UserField.IMAGE && !item.values[it.name].isNullOrBlank() }?.let { item.values[it.name] }
 
     /**
      * The items to show, by title (numbers in order), keeping those with every word of [query]

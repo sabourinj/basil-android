@@ -1281,6 +1281,11 @@ class BasilViewModel(
         viewModelScope.launch { repository.updateEntityView(entityId, view) }
     }
 
+    /** A custom entity's filters, by field name; this device keeps them. */
+    fun setEntityFilters(entityId: Int, filters: Map<String, com.basil.grocyscanner.domain.model.EntityFilter>) {
+        viewModelScope.launch { repository.updateEntityFilters(entityId, filters) }
+    }
+
     // ---- Grocy's own lists, edited from Settings ----
 
     /**

@@ -771,6 +771,8 @@ fun BasilShell(
                                                 canEdit = features.canEntity(entity.id, "edit"),
                                                 onFields = if (features.canEntity(entity.id, "manage")) ({ viewModel.more.openSetup(entity.id) }) else null,
                                                 view = com.basil.grocyscanner.domain.model.EntityView.of(uiState.settings.entityViews, entity.id),
+                                                filters = uiState.settings.entityFilters[entity.id].orEmpty(),
+                                                onFiltersChange = { viewModel.setEntityFilters(entity.id, it) },
                                                 onScanSearch = if (cameraSearch) openListCamera else null,
                                                 onFind = { viewModel.more.findInList(entity.id, it) },
                                                 onAddWithCode = if (features.canEntity(entity.id, "edit")) ({ code -> viewModel.more.openItem(entity.id, null, code) }) else null,
@@ -940,6 +942,7 @@ fun BasilShell(
                 onMoveField = { fieldId, by -> entity?.let { viewModel.more.moveField(it.id, fieldId, by) } },
                 onDismiss = viewModel.more::closeSetup,
                 itemLabels = features.itemLabels,
+                canHideCodes = features.codesOnCards,
                 prefixLocked = entity != null && com.basil.grocyscanner.domain.model.ItemLabels.prefixIssued(entity, entities.items[entity.id]),
             )
         }

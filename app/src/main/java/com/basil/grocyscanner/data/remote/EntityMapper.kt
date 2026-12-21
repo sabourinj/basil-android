@@ -31,6 +31,7 @@ object EntityMapper {
                     showInMenu = e.showInSidebarMenu == 1,
                     codePrefix = e.codePrefix?.trim()?.takeIf { it.isNotEmpty() },
                     codeNext = e.codeNext?.takeIf { it >= 1 } ?: 1,
+                    codesOnCards = e.codesOnCards?.let { it != 0 },
                     fields = byEntity["userentity-${e.name}"].orEmpty()
                         .sortedWith(compareBy<GrocyUserfieldDto>({ it.sortNumber ?: 0 }, { (it.caption ?: it.name).lowercase() }))
                         .map { f ->
@@ -46,6 +47,7 @@ object EntityMapper {
                                 scanBarcode = f.scanBarcode == 1,
                                 lookup = FieldLookupSetting.parse(f.lookup),
                                 onLabel = f.onLabel == 1,
+                                onCards = f.showAsColumnInTables?.let { it != 0 } ?: true,
                             )
                         },
                 )

@@ -21,6 +21,8 @@ data class FieldDraft(
     val lookup: FieldLookupSetting? = null,
     // Basil Server only (item_labels): it prints on the item's label
     val onLabel: Boolean = false,
+    // It shows on the list's cards (Grocy's show_as_column_in_tables)
+    val onCards: Boolean = true,
 ) {
     /** Whether its kind holds a code, so it may scan one and look it up. */
     val holdsCode: Boolean get() = FieldLookup.holdsCode(type)
@@ -56,7 +58,7 @@ data class FieldDraft(
          * ([canScan]) a field saved with a lookup but no scan opens with scan on, its lookup kept.
          */
         fun of(field: UserField?, canScan: Boolean = false): FieldDraft = field?.let {
-            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required, it.scanBarcode || (canScan && it.lookup != null), it.lookup, it.onLabel)
+            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required, it.scanBarcode || (canScan && it.lookup != null), it.lookup, it.onLabel, it.onCards)
         } ?: FieldDraft("")
     }
 }

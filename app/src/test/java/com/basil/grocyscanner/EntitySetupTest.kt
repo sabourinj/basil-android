@@ -106,6 +106,8 @@ class EntitySetupTest {
         val draft = FieldDraft.of(UserField("colour", "Colour", UserField.PRESET, required = true, options = listOf("Red", "Blue")))
         assertEquals(FieldDraft("Colour", UserField.PRESET, "Red\nBlue", required = true), draft)
         assertEquals(FieldDraft(""), FieldDraft.of(null))
+        assertTrue(FieldDraft("").onCards)
+        assertFalse(FieldDraft.of(UserField("isbn", "ISBN", UserField.TEXT, onCards = false)).onCards)
         assertEquals("One from a list: Red, Blue", EntitySetup.describe(UserField("c", null, UserField.PRESET, options = listOf("Red", "Blue"))))
         assertEquals("Date", EntitySetup.describe(UserField("d", null, UserField.DATE)))
         assertEquals("custom-type", EntitySetup.kindLabel("custom-type"))

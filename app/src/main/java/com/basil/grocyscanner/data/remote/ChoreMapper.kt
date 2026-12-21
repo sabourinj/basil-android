@@ -31,6 +31,8 @@ data class GrocyFeatures(
     val fieldLookup: Boolean = false,
     // Basil Server: custom entities' items have codes of their own and print labels (item_labels)
     val itemLabels: Boolean = false,
+    // Basil Server: a custom entity's cards may leave out its items' codes (codes_on_cards)
+    val codesOnCards: Boolean = false,
     // Grocy's label printer is turned on (FEATURE_FLAG_LABEL_PRINTER), so Print label shows
     val labelPrinter: Boolean = true,
 ) {

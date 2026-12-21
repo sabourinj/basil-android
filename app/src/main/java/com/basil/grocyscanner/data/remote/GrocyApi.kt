@@ -79,6 +79,9 @@ data class GrocySystemInfoDto(
      */
     val itemLabels: Boolean get() = server?.features.orEmpty().contains("item_labels")
 
+    /** A custom entity's cards may leave out its items' codes (userentities.codes_on_cards). */
+    val codesOnCards: Boolean get() = itemLabels && server?.features.orEmpty().contains("codes_on_cards")
+
     /**
      * How a barcode the server doesn't know is looked up: Basil Server asks the public catalogs
      * when its admin has that on, and otherwise it's added by hand; grocy has its own lookup.
@@ -465,6 +468,8 @@ data class GrocyUserfieldDto(
     val lookup: JsonElement? = null,
     // Basil Server only (item_labels): 1 when it prints on the item's label
     @SerialName("on_label") val onLabel: GrocyIntOrNull = null,
+    // Grocy's "Show as column in tables", which Basil words as "Show on cards"; missing, it shows
+    @SerialName("show_as_column_in_tables") val showAsColumnInTables: GrocyIntOrNull = null,
 )
 
 /** One of Grocy's custom entities: a list of your own, like a library, with userfields as its fields. */
@@ -478,6 +483,8 @@ data class GrocyUserEntityDto(
     // Basil Server only (item_labels): new items are numbered PREFIX-0001 on, from code_next
     @SerialName("code_prefix") val codePrefix: String? = null,
     @SerialName("code_next") val codeNext: GrocyIntOrNull = null,
+    // Basil Server only (migration 9018): 0 when its cards leave out the items' codes
+    @SerialName("codes_on_cards") val codesOnCards: GrocyIntOrNull = null,
 )
 
 /** Who is signed in to Basil Server; [isAdmin] may add custom entities. */

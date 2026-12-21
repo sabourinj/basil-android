@@ -11,6 +11,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.basil.grocyscanner.data.BasilViewsDto
 import com.basil.grocyscanner.data.LocalViews
 import com.basil.grocyscanner.data.ViewPrefs
+import com.basil.grocyscanner.domain.model.EntityFilter
+import com.basil.grocyscanner.domain.model.EntityFilters
 import com.basil.grocyscanner.domain.model.EntityView
 import com.basil.grocyscanner.domain.model.StockSort
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +66,8 @@ data class BasilSettings(
     val choreAlerts: ChoreAlerts = ChoreAlerts.OFF,
     // Each custom entity's view (List, Grid or Tiles) by entity id
     val entityViews: Map<Int, EntityView> = emptyMap(),
+    // Each custom entity's filters by entity id, then field name; this device's only, as in Basil Web
+    val entityFilters: Map<Int, Map<String, EntityFilter>> = emptyMap(),
     val backendMode: DatabaseBackendMode = DatabaseBackendMode.GROCY,
     val grocyServerUrl: String = "",
     val grocyApiKey: String = "",
@@ -87,6 +91,7 @@ class SettingsDataStore(private val context: Context) {
         val CHORES_MINE = booleanPreferencesKey("chores_mine")
         val CHORE_ALERTS = stringPreferencesKey("chore_alerts")
         val ENTITY_VIEWS = stringPreferencesKey("entity_views")
+        val ENTITY_FILTERS = stringPreferencesKey("entity_filters")
         // View changes Basil Server hasn't taken yet, as a PUT /basil/me/views body (ViewPrefs)
         val VIEWS_PENDING = stringPreferencesKey("views_pending")
         val BACKEND_MODE = stringPreferencesKey("database_backend_mode")
@@ -111,6 +116,7 @@ class SettingsDataStore(private val context: Context) {
             choresMine = prefs[Keys.CHORES_MINE] ?: false,
             choreAlerts = ChoreAlerts.entries.firstOrNull { it.name == prefs[Keys.CHORE_ALERTS] } ?: ChoreAlerts.OFF,
             entityViews = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
+            entityFilters = EntityFilters.decode(prefs[Keys.ENTITY_FILTERS]),
             backendMode = DatabaseBackendMode.GROCY,
             grocyServerUrl = serverUrl,
             grocyApiKey = apiKey,
@@ -165,6 +171,14 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.ENTITY_VIEWS] = EntityView.encode(EntityView.decode(it[Keys.ENTITY_VIEWS]) + (entityId to view))
         }
         saveView(ViewPrefs.entityViewPatch(entityId, view))
+    }
+
+    /** [entityId]'s filters: kept on this device only, so not sent to Basil Server. */
+    suspend fun setEntityFilters(entityId: Int, filters: Map<String, EntityFilter>) {
+        context.basilSettingsStore.edit {
+            val all = EntityFilters.decode(it[Keys.ENTITY_FILTERS])
+            it[Keys.ENTITY_FILTERS] = EntityFilters.encode(if (filters.isEmpty()) all - entityId else all + (entityId to filters))
+        }
     }
 
     // Sends [patch], with any changes the server hasn't taken yet; what it doesn't take waits for the next sync

@@ -98,6 +98,34 @@ class CustomEntitiesTest {
     }
 
     @Test
+    fun `fields off cards leave the card but not the title or search`() {
+        val hidden = setOf("cover", "author", "read", "title")
+        val lib = library.copy(fields = library.fields.map { it.copy(onCards = it.name !in hidden) })
+        val item = book(1, "title" to "Dune", "author" to "Herbert", "year" to "1965", "read" to "1", "cover" to "abc_def")
+        assertEquals("Dune", EntityValues.titleOf(lib, item, locale))
+        assertEquals(listOf("1965"), EntityValues.metaOf(lib, item, "Dune", locale = locale))
+        assertEquals(emptyList<String>(), EntityValues.ticksOf(lib, item))
+        assertNull(EntityValues.pictureOf(lib, item))
+        assertEquals(listOf(1), EntityValues.search(lib, listOf(item), "herbert", locale).map { it.id })
+    }
+
+    @Test
+    fun `a field shows on cards unless Grocy's show_as_column_in_tables says no`() {
+        val fields = GrocyJson.decodeFromString<List<GrocyUserfieldDto>>(
+            """[{"id": 1, "name": "title", "entity": "userentity-library", "show_as_column_in_tables": 1},
+                {"id": 2, "name": "isbn", "entity": "userentity-library", "show_as_column_in_tables": "0"},
+                {"id": 3, "name": "shelf", "entity": "userentity-library", "show_as_column_in_tables": false},
+                {"id": 4, "name": "author", "entity": "userentity-library", "show_as_column_in_tables": true},
+                {"id": 5, "name": "notes", "entity": "userentity-library"}]""",
+        )
+        val lib = EntityMapper.toEntities(listOf(GrocyUserEntityDto(id = 1, name = "library")), fields).single()
+        assertEquals(
+            mapOf("title" to true, "isbn" to false, "shelf" to false, "author" to true, "notes" to true),
+            lib.fields.associate { it.name to it.onCards },
+        )
+    }
+
+    @Test
     fun `search finds every word, and items sort by title with numbers in order`() {
         val items = listOf(
             book(1, "title" to "Book 10", "author" to "Ann"),
