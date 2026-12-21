@@ -96,11 +96,14 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     private var openRestockRequest by mutableStateOf(false)
     // A meal ideas notification was tapped: back to Plan, where the ideas sheet is
     private var openMealIdeasRequest by mutableStateOf(false)
+    // An overdue chores notification was tapped: open Chores
+    private var openChoresRequest by mutableStateOf(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(LowStockNotifier.EXTRA_OPEN_RESTOCK, false)) openRestockRequest = true
         if (intent.getBooleanExtra(MealIdeasNotifier.EXTRA_OPEN_MEAL_IDEAS, false)) openMealIdeasRequest = true
+        if (intent.getBooleanExtra(com.basil.grocyscanner.notifications.ChoreCheckWorker.EXTRA_OPEN_CHORES, false)) openChoresRequest = true
     }
 
     // While scanning with the camera, either volume button starts it: on Scan it turns the
@@ -254,6 +257,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         onBackPressedDispatcher.addCallback(this, homeBackCallback)
         openRestockRequest = intent?.getBooleanExtra(LowStockNotifier.EXTRA_OPEN_RESTOCK, false) == true
         openMealIdeasRequest = intent?.getBooleanExtra(MealIdeasNotifier.EXTRA_OPEN_MEAL_IDEAS, false) == true
+        openChoresRequest = intent?.getBooleanExtra(com.basil.grocyscanner.notifications.ChoreCheckWorker.EXTRA_OPEN_CHORES, false) == true
 
         val sharedPrefs = com.basil.grocyscanner.data.SecurePrefs.get(this)
         val savedUrl = sharedPrefs.getString("API_URL", null)
@@ -742,6 +746,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     },
                                     onCloseSettings = { shellTab = lastBarTab },
                                     deviceSettings = deviceSettings,
+                                    openChores = openChoresRequest && !scanOnly,
+                                    onOpenChoresHandled = { openChoresRequest = false },
                                     productSheet = { target, stock, onEdit, onDismiss ->
                                         ProductStockSheet(
                                             // Scan-only devices look things up; editing products is for the full app

@@ -200,19 +200,43 @@ class DeviceSettings(
 )
 
 
-/** Which tab Settings was opened from: its settings come first, the rest wait behind Show all. */
-enum class SettingsMode { SCAN, STOCK, SHOP, PLAN, MORE }
+/**
+ * Which tab Settings was opened from: its settings come first, the rest wait behind Show all.
+ * LIST is a custom list's screen, under More.
+ */
+enum class SettingsMode { SCAN, STOCK, SHOP, PLAN, MORE, LIST }
 
-private enum class SettingsSection { SCANNING, STOCK, SHOP, NOTIFICATIONS, MEAL_PLANNER, CHORES, INTELLIGENCE, DEVICE, GROCY, ABOUT }
+/** The custom list on screen, for its own card at the top of Settings: how it shows, and its fields. */
+class ListSettings(
+    val label: String,
+    val view: com.basil.grocyscanner.domain.model.EntityView,
+    val onViewChange: (com.basil.grocyscanner.domain.model.EntityView) -> Unit,
+    // Its name and fields; null for a user without Manage on it
+    val onFields: (() -> Unit)?,
+)
+
+private enum class SettingsSection { LIST, MENU, SCANNING, STOCK, SHOP, NOTIFICATIONS, MEAL_PLANNER, CHORES, INTELLIGENCE, DEVICE, GROCY, ABOUT }
 
 private fun SettingsMode.sections(): List<SettingsSection> = when (this) {
     SettingsMode.SCAN -> listOf(SettingsSection.SCANNING)
     SettingsMode.STOCK -> listOf(SettingsSection.STOCK)
     SettingsMode.SHOP -> listOf(SettingsSection.SHOP, SettingsSection.NOTIFICATIONS)
     SettingsMode.PLAN -> listOf(SettingsSection.MEAL_PLANNER)
-    // More's Settings card: this device and the server
-    SettingsMode.MORE -> listOf(SettingsSection.CHORES, SettingsSection.DEVICE, SettingsSection.GROCY)
+    // More's Settings card: the menu, this device and the server
+    SettingsMode.MORE -> listOf(SettingsSection.MENU, SettingsSection.CHORES, SettingsSection.DEVICE, SettingsSection.GROCY)
+    SettingsMode.LIST -> listOf(SettingsSection.LIST)
 }
+
+/**
+ * The menu: which of its items ([items], id to label, in order) Basil opens on ([startId], null for
+ * Scan), and a way into arranging the tab bar.
+ */
+class MenuSettings(
+    val items: List<Pair<String, String>>,
+    val startId: String?,
+    val onStartChange: (String?) -> Unit,
+    val onArrange: (() -> Unit)?,
+)
 
 /** One row of a settings card, and the words a search finds it by besides its card's heading. */
 private class SettingRow(val words: String, val content: @Composable () -> Unit)
@@ -258,11 +282,29 @@ fun SettingsSheet(
     onStockSortChange: (StockSort) -> Unit,
     // Chores' By when or By person; null where Chores is off
     onChoresByPersonChange: ((Boolean) -> Unit)?,
+    // Overdue chore alerts; null where Chores is off
+    onChoreAlertsChange: ((com.basil.grocyscanner.data.local.ChoreAlerts) -> Unit)? = null,
     // Grocy's meal plan sections, in its order
     mealSections: List<MealPlanSection>,
     grocyLists: GrocyListActions,
     onDismiss: () -> Unit,
+    // The custom list on screen (SettingsMode.LIST); null elsewhere
+    list: ListSettings? = null,
+    // The menu's start screen and arranging; null where there's no menu (Scan only)
+    menu: MenuSettings? = null,
 ) {
+    var showStartPicker by remember { mutableStateOf(false) }
+    // Turning an alert on asks Android to allow notifications, if it hasn't yet (the cards that
+    // offer it on Shop and Chores can be swiped away)
+    val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    val notifyContext = LocalContext.current
+    fun withNotify(on: Boolean) {
+        if (on && androidx.core.content.ContextCompat.checkSelfPermission(notifyContext, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
     var showModelPicker by remember { mutableStateOf(false) }
     var showDeviceLocationPicker by remember { mutableStateOf(false) }
     var showScreenTimeoutPicker by remember { mutableStateOf(false) }
@@ -297,6 +339,50 @@ fun SettingsSheet(
 
     // Every setting, as headed cards of rows, each with the words a search finds it by
     val blocks = buildList {
+        // The custom list on screen: List, Grid or Tiles, and its fields
+        list?.let { l ->
+            add(SettingBlock(SettingsSection.LIST, "list", l.label, buildList {
+                add(SettingRow("View list grid tiles layout") { ListViewRow(l.view, l.onViewChange) })
+                l.onFields?.let { onFields ->
+                    add(SettingRow("Fields edit rename name") {
+                        NavRow(
+                            icon = Icons.Default.Edit,
+                            title = "Fields",
+                            subtitle = "Rename ${l.label} and change the fields each item has",
+                            onClick = onFields,
+                            testTag = "settings_list_fields",
+                        )
+                    })
+                }
+            }))
+        }
+
+        // The menu: where Basil opens, and the tab bar's order
+        menu?.let { m ->
+            add(SettingBlock(SettingsSection.MENU, "menu", "Menu", buildList {
+                add(SettingRow("Opens on start screen launch home default") {
+                    ValueRow(
+                        icon = Icons.Default.Home,
+                        title = "Opens on",
+                        subtitle = "The screen Basil starts on",
+                        value = m.items.firstOrNull { it.first == m.startId }?.second ?: "Scan",
+                        onClick = { showStartPicker = true },
+                    )
+                })
+                m.onArrange?.let { onArrange ->
+                    add(SettingRow("Arrange tab bar order reorder icons more") {
+                        NavRow(
+                            icon = Icons.Default.Apps,
+                            title = "Arrange the bar",
+                            subtitle = "Or hold any icon on the bar",
+                            onClick = onArrange,
+                            testTag = "settings_arrange_bar",
+                        )
+                    })
+                }
+            }))
+        }
+
         // Scanning: how barcodes come in, and what a scan does with them
         add(SettingBlock(SettingsSection.SCANNING, "scanning", "Scanning", buildList {
             device.useCamera?.let { useCamera ->
@@ -462,7 +548,7 @@ fun SettingsSheet(
                     title = "Low stock",
                     subtitle = "When a product drops below its minimum stock, plus a 12-hour digest",
                     checked = uiState.settings.notificationsEnabled,
-                    onCheckedChange = onToggleNotifications,
+                    onCheckedChange = { withNotify(it); onToggleNotifications(it) },
                     testTag = "settings_notifications_switch",
                 )
             },
@@ -472,7 +558,7 @@ fun SettingsSheet(
                     title = "Expiring soon",
                     subtitle = "With product photos, for items that are expired or due within ${daysLabel(dueSoonDays)} (Due soon, under Shop)",
                     checked = uiState.settings.expiringAlertsEnabled,
-                    onCheckedChange = onToggleExpiringAlerts,
+                    onCheckedChange = { withNotify(it); onToggleExpiringAlerts(it) },
                     testTag = "settings_expiring_alerts_switch",
                 )
             },
@@ -500,7 +586,9 @@ fun SettingsSheet(
         onChoresByPersonChange?.let { onChange ->
             add(SettingBlock(SettingsSection.CHORES, "chores", "Chores", listOf(
                 SettingRow("Chores view by when by person") { ChoresViewRow(uiState.settings.choresByPerson, onChange) },
-            )))
+            ) + listOfNotNull(onChoreAlertsChange?.let { onAlerts ->
+                SettingRow("Overdue chores alerts notifications mine everyone") { ChoreAlertsRow(uiState.settings.choreAlerts, onAlerts) }
+            })))
         }
 
         // Intelligence: what Basil asks Gemini
@@ -762,6 +850,26 @@ fun SettingsSheet(
                 if (model != device.geminiModel) device.onGeminiModelChange(model)
             },
             onDismiss = { showModelPicker = false },
+        )
+    }
+    if (showStartPicker && menu != null) {
+        AlertDialog(
+            onDismissRequest = { showStartPicker = false },
+            title = { Text("Opens on") },
+            text = {
+                ChoiceChips(
+                    options = listOf(ChoiceChip<String?>(null, "Scan")) +
+                        menu.items.filter { it.first != "scan" }.map { ChoiceChip<String?>(it.first, it.second) },
+                    selected = menu.startId?.takeIf { id -> menu.items.any { it.first == id } },
+                    onSelect = { id ->
+                        showStartPicker = false
+                        menu.onStartChange(id)
+                    },
+                    testTagPrefix = "start_screen",
+                )
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showStartPicker = false }) { Text("Cancel") } },
         )
     }
     if (showScreenTimeoutPicker) {
@@ -1178,6 +1286,67 @@ private fun ChoresViewRow(byPerson: Boolean, onChange: (Boolean) -> Unit) {
             onSelect = { onChange(it == 1) },
             modifier = Modifier.testTag("settings_chores_view"),
         )
+    }
+}
+
+/** Overdue chore alerts: off, only this user's turns, or everyone's. Turning them on asks Android to allow notifications. */
+@Composable
+private fun ChoreAlertsRow(
+    current: com.basil.grocyscanner.data.local.ChoreAlerts,
+    onChange: (com.basil.grocyscanner.data.local.ChoreAlerts) -> Unit,
+) {
+    val options = com.basil.grocyscanner.data.local.ChoreAlerts.entries
+    val askPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    val context = LocalContext.current
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            RowIcon(Icons.Default.NotificationsActive)
+            RowText(
+                "Overdue alerts",
+                when (current) {
+                    com.basil.grocyscanner.data.local.ChoreAlerts.OFF -> "No alerts when chores are late"
+                    com.basil.grocyscanner.data.local.ChoreAlerts.MINE -> "When a chore that's your turn is overdue"
+                    com.basil.grocyscanner.data.local.ChoreAlerts.EVERYONE -> "When anyone's chore is overdue"
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        ChoiceSegments(
+            labels = options.map { it.label },
+            selectedIndex = options.indexOf(current),
+            onSelect = { i ->
+                val picked = options[i]
+                if (picked != com.basil.grocyscanner.data.local.ChoreAlerts.OFF &&
+                    androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                onChange(picked)
+            },
+            modifier = Modifier.testTag("settings_chore_alerts"),
+        )
+    }
+}
+
+/** A custom list's view: compact rows, cards, or tiles with the picture first, as the list's icons. Kept per list. */
+@Composable
+private fun ListViewRow(
+    current: com.basil.grocyscanner.domain.model.EntityView,
+    onChange: (com.basil.grocyscanner.domain.model.EntityView) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        RowIcon(Icons.Default.Apps)
+        RowText("View", current.label, modifier = Modifier.weight(1f))
+        com.basil.grocyscanner.ui.more.EntityViewSwitcher(current, onChange)
     }
 }
 

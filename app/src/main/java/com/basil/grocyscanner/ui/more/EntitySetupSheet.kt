@@ -94,6 +94,8 @@ fun EntitySetupSheet(
     onDismiss: () -> Unit,
     // Basil Server's item_labels: its items are numbered from a code prefix
     itemLabels: Boolean = false,
+    // Labels numbered with its prefix are out (ItemLabels.prefixIssued): the prefix can't change
+    prefixLocked: Boolean = false,
 ) {
     // A new entity is shown again as itself once added, so this starts over then
     var caption by remember(entity?.id) { mutableStateOf(entity?.label.orEmpty()) }
@@ -170,6 +172,7 @@ fun EntitySetupSheet(
                         OutlinedTextField(
                             value = codePrefix,
                             onValueChange = { codePrefix = it.take(9) },
+                            enabled = !prefixLocked,
                             label = { Text("Code prefix") },
                             placeholder = { Text("BK") },
                             isError = ItemLabels.prefixProblem(codePrefix) != null,
@@ -188,7 +191,10 @@ fun EntitySetupSheet(
                         )
                     }
                     Text(
-                        numberingProblem ?: ItemLabels.numberingHint(codePrefix, codeNext),
+                        numberingProblem ?: buildString {
+                            if (prefixLocked) append("Labels with this prefix are out, so it stays. ")
+                            append(ItemLabels.numberingHint(codePrefix, codeNext))
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (numberingProblem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("entity_setup_code_hint"),

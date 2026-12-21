@@ -94,6 +94,16 @@ object ItemLabels {
         ItemCodeChange.Remove -> JsonObject(mapOf("code" to JsonNull))
     }
 
+    /**
+     * Whether [entity] has issued labels under its prefix (an item coded BK-...), so the prefix is
+     * fixed, as Basil Server holds it. With its items not loaded, a next number past 1 says so.
+     */
+    fun prefixIssued(entity: UserEntity, items: List<EntityItem>?): Boolean {
+        val prefix = entity.codePrefix?.takeIf { it.isNotBlank() } ?: return false
+        if (items == null) return entity.codeNext > 1
+        return items.any { it.code?.startsWith("$prefix-", ignoreCase = true) == true }
+    }
+
     /** Whether Give it a number fits: it has no code yet, and its entity numbers items. */
     fun canNumber(entity: UserEntity, item: EntityItem?): Boolean =
         item != null && item.code.isNullOrBlank() && !entity.codePrefix.isNullOrBlank()

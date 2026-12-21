@@ -165,6 +165,9 @@ fun RestockScreen(
         )
     }
 
+    // Swiped away: gone, slot and all
+    var alertsCardDismissed by com.basil.grocyscanner.ui.components.rememberAlertsCardDismissed("dismissed_shop")
+
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -190,49 +193,15 @@ fun RestockScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (!hasNotificationPermission && !alertsCardDismissed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 item(key = "notification_permission_card") {
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        // One row: what it's for on the left, Enable tucked on the right
-                        Row(
-                            modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.NotificationsActive,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.notification_permission_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                                Text(
-                                    text = stringResource(R.string.notification_permission_rationale),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                modifier = Modifier
-                                    .height(40.dp)
-                                    .testTag("enable_notifications_permission_button"),
-                            ) {
-                                Text(stringResource(R.string.enable_notifications))
-                            }
-                        }
-                    }
+                    com.basil.grocyscanner.ui.components.EnableAlertsCard(
+                        text = stringResource(R.string.notification_permission_rationale),
+                        onEnable = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                        testTag = "enable_notifications_permission_button",
+                        dismissKey = "dismissed_shop",
+                        onDismissed = { alertsCardDismissed = true },
+                    )
                 }
             }
 

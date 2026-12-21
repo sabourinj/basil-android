@@ -1,8 +1,11 @@
 package com.basil.grocyscanner.ui.more
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,8 +104,23 @@ fun ChoresScreen(
     onDone: (Int) -> Unit,
     onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    // Enable on the alerts card: turns overdue alerts on (only mine, when chores are assigned)
+    onTurnOnAlerts: ((mineOnly: Boolean) -> Unit)? = null,
 ) {
     val now = LocalDateTime.now()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Android hasn't let Basil notify yet: a card offers it, as on Shop
+    var canNotify by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val askPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted -> canNotify = granted }
+    // Swiped away: gone, slot and all
+    var alertsCardDismissed by com.basil.grocyscanner.ui.components.rememberAlertsCardDismissed("dismissed_chores")
     val byPerson = state.byPerson && state.hasAssignments
     val canMine = state.hasAssignments && state.myUserId != null
     // My turn works in both views: in By person it leaves just your own group
@@ -120,6 +138,20 @@ fun ChoresScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (!canNotify && !alertsCardDismissed && onTurnOnAlerts != null) {
+            item(key = "chores_alerts_card") {
+                com.basil.grocyscanner.ui.components.EnableAlertsCard(
+                    text = "Basil can alert you when a chore is overdue.",
+                    onEnable = {
+                        onTurnOnAlerts(state.hasAssignments && state.myUserId != null)
+                        askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    testTag = "chores_enable_alerts",
+                    dismissKey = "dismissed_chores",
+                    onDismissed = { alertsCardDismissed = true },
+                )
+            }
+        }
         // [By when | By person] and [Everyone's | My turn] on one row, like Basil Web; both only
         // mean something once chores are assigned to people
         if (state.hasAssignments) {
@@ -267,7 +299,7 @@ private fun ChoreCard(chore: Chore, due: ChoreDue, mine: Boolean, enabled: Boole
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            DoneButton(enabled = enabled, onClick = onDone, testTag = "chore_done_${chore.id}")
+            DoneButton(enabled = enabled, onClick = onDone, testTag = "chore_done_${chore.id}", key = chore.id to chore.nextDue)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(chore.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 chore.listed?.let {
@@ -431,12 +463,8 @@ private fun PersonCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
-                    }
+                    // The ticked box, in the same column as the chores' boxes below
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp)) { ChoreBox(ticked = true, enabled = true) }
                     Text("All done!", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                 }
             }
@@ -464,7 +492,7 @@ private fun PersonChoreRow(chore: Chore, due: ChoreDue, now: LocalDateTime, enab
             .padding(horizontal = 6.dp, vertical = 6.dp)
             .testTag("chore_${chore.id}"),
     ) {
-        DoneButton(enabled = enabled, onClick = onDone, testTag = "chore_done_${chore.id}")
+        DoneButton(enabled = enabled, onClick = onDone, testTag = "chore_done_${chore.id}", key = chore.id to chore.nextDue)
         Column(modifier = Modifier.weight(1f)) {
             Text(chore.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             chore.listed?.let {
@@ -480,22 +508,41 @@ private fun PersonChoreRow(chore: Chore, due: ChoreDue, now: LocalDateTime, enab
     }
 }
 
-// The round tick that marks a chore done
+// The box that marks a chore done, as on Basil Web: empty until tapped, then filled with a tick
+// while Grocy records it (the chore then moves on to its next due date)
 @Composable
-private fun DoneButton(enabled: Boolean, onClick: () -> Unit, testTag: String) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = if (enabled) 0.8f else 0.3f)),
+private fun DoneButton(enabled: Boolean, onClick: () -> Unit, testTag: String, key: Any? = null) {
+    var ticked by remember(key) { mutableStateOf(false) }
+    Box(
         modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClickLabel = "Mark done", onClick = onClick)
+            .clickable(enabled = enabled && !ticked, onClickLabel = "Mark done") {
+                ticked = true
+                onClick()
+            }
+            .semantics { contentDescription = "Mark done" }
             .testTag(testTag),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Check, contentDescription = "Mark done", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(22.dp))
-        }
+        ChoreBox(ticked = ticked, enabled = enabled)
+    }
+}
+
+// Basil Web's .check: a rounded square, outlined while not done, filled with a tick once done
+@Composable
+private fun ChoreBox(ticked: Boolean, enabled: Boolean) {
+    val fill = MaterialTheme.colorScheme.secondary
+    val line = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.4f)
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (ticked) fill else Color.Transparent)
+            .border(2.dp, if (ticked) fill else line, RoundedCornerShape(7.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (ticked) Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(18.dp))
     }
 }
 

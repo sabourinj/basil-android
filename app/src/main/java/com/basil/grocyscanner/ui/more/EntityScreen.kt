@@ -1,5 +1,12 @@
 package com.basil.grocyscanner.ui.more
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.basil.grocyscanner.ui.components.PinnedFooterBox
 import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,16 +19,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.filled.Print
@@ -137,8 +137,8 @@ import java.time.ZoneOffset
 
 /**
  * One of Grocy's custom entities, like a library: its items, searched, each opened to change.
- * As in Basil Web they show three ways, chosen beside Add and kept per entity: a list of
- * compact rows, a grid of cards, or tiles with the picture first.
+ * As in Basil Web they show three ways, kept per entity: a list of compact rows, a grid of cards,
+ * or tiles with the picture first. The view and the Fields sheet are in Settings (the header's gear).
  */
 @Composable
 fun EntityScreen(
@@ -150,10 +150,11 @@ fun EntityScreen(
     modifier: Modifier = Modifier,
     // False for a user with View on this entity (Basil Server); the shell's + button adds
     canEdit: Boolean = true,
-    // Opens the entity's own sheet: its name and fields; null for a user without Manage on it
+    // Opens the entity's own sheet: its name and fields; null for a user without Manage on it.
+    // Only a list with no fields yet shows it here; otherwise it's in Settings (the header's gear).
     onFields: (() -> Unit)? = null,
+    // List, Grid or Tiles, chosen in Settings (the header's gear) and kept per entity
     view: EntityView = EntityView.DEFAULT,
-    onViewChange: (EntityView) -> Unit = {},
     // The search's scan button: the camera, its code searching as the hardware scanner's does
     onScanSearch: (() -> Unit)? = null,
     // Enter in the search: a code one item has opens it
@@ -224,16 +225,6 @@ fun EntityScreen(
                     ),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("entity_search"),
                 )
-            }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (onFields != null) FieldsButton(onFields)
-                    Spacer(Modifier.weight(1f))
-                    ViewSwitcher(view, onViewChange)
-                }
             }
         }
         state.error?.let { error -> item { Box(Modifier.padding(bottom = 10.dp)) { MoreErrorCard(error, onRetry) } } }
@@ -308,11 +299,11 @@ private fun FieldsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** List, Grid or Tiles: three icons side by side, the one in use lit. */
+/** List, Grid or Tiles: three icons side by side, the one in use lit. Settings shows it for the list on screen. */
 @Composable
-private fun ViewSwitcher(view: EntityView, onChange: (EntityView) -> Unit) {
+internal fun EntityViewSwitcher(view: EntityView, onChange: (EntityView) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(14.dp))

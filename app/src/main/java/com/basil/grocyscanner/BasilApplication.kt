@@ -74,6 +74,9 @@ class BasilApplication : Application(), ImageLoaderFactory {
             settingsStore.saveGrocyConfig(serverUrl = normalized, apiKey = apiKey)
         }
         LowStockCheckWorker.schedule(this)
+        if (current.choreAlerts != com.basil.grocyscanner.data.local.ChoreAlerts.OFF) {
+            com.basil.grocyscanner.notifications.ChoreCheckWorker.schedule(this)
+        }
     }
 
     /** Logout: forget the server, so the next one connected starts clean. */

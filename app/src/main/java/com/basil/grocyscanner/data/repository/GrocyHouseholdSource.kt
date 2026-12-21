@@ -76,7 +76,11 @@ data class ChoresSnapshot(
  * Grocy's recipes and chores: what Recipes and Chores, under More, read and do. Each call
  * reads the server and API key Basil is set up with.
  */
-class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
+class GrocyHouseholdSource(
+    private val settingsStore: SettingsDataStore,
+    // The menu's flags and lists as last read, so Basil starts from them
+    private val cache: GrocyCache = GrocyCache(null),
+) {
 
     // Products, units and conversions name recipe ingredients; read with the recipes
     private var products: List<GrocyProductDto> = emptyList()
@@ -99,8 +103,27 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
             fieldScan = info?.fieldScan == true,
             fieldLookup = info?.fieldLookup == true,
             itemLabels = info?.itemLabels == true,
-        )
+        ).also { features -> saveMenu { it.copy(features = features) } }
     }
+
+    /** The flags and custom entities last read for this server and user; null parts weren't read yet. */
+    suspend fun cachedMenu(): Pair<GrocyFeatures?, List<UserEntity>?> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.getCurrentSettings()
+        if (!settings.isGrocyConfigured) return@withContext null to null
+        val menu = cache.readMenu(settings.grocyServerUrl, accountOf(settings.grocyApiKey)) ?: return@withContext null to null
+        val entities = menu.entities?.let { runCatching { EntityMapper.toEntities(it, menu.fields) }.getOrNull() }
+        menu.features to entities
+    }
+
+    private suspend fun saveMenu(change: (MenuCacheBundle) -> MenuCacheBundle) {
+        val settings = settingsStore.getCurrentSettings()
+        withContext(Dispatchers.IO) { cache.updateMenu(settings.grocyServerUrl, accountOf(settings.grocyApiKey), change) }
+    }
+
+    // The API key stands for the user; only a hash of it is kept with the cache
+    private fun accountOf(apiKey: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(apiKey.toByteArray())
+            .take(8).joinToString("") { "%02x".format(it) }
 
     suspend fun recipes(): Result<List<Recipe>> = call { api ->
         coroutineScope {
@@ -189,7 +212,10 @@ class GrocyHouseholdSource(private val settingsStore: SettingsDataStore) {
         coroutineScope {
             val entities = async { api.getUserEntities() }
             val fields = async { runCatchingIo { api.getUserfieldDefinitions(emptyList()) } ?: emptyList() }
-            EntityMapper.toEntities(entities.await(), fields.await())
+            val read = entities.await()
+            val readFields = fields.await()
+            saveMenu { it.copy(entities = read, fields = readFields.filter { f -> f.entity.startsWith("userentity-") }) }
+            EntityMapper.toEntities(read, readFields)
         }
     }
 

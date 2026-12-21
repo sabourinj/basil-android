@@ -120,6 +120,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.basil.grocyscanner.ui.screens.SettingsSheet
 import com.basil.grocyscanner.ui.screens.SettingsMode
+import com.basil.grocyscanner.ui.screens.ListSettings
+import com.basil.grocyscanner.ui.screens.MenuSettings
 import com.basil.grocyscanner.ui.screens.GrocyListActions
 
 /** The tabs. Saved by name, so the open tab survives turning the device. */
@@ -187,6 +189,9 @@ fun BasilShell(
     listCameraOpens: Flow<Unit>? = null,
     // Told whether a custom entity's screen is up, so scans go to it rather than to Scan
     onListShown: (Boolean) -> Unit = {},
+    // An overdue chores notification was tapped: open Chores
+    openChores: Boolean = false,
+    onOpenChoresHandled: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var productTarget by remember { mutableStateOf<ProductTarget?>(null) }
@@ -242,6 +247,12 @@ fun BasilShell(
     val choreUndo by viewModel.more.choreUndo.collectAsStateWithLifecycle()
     val entities by viewModel.more.entities.collectAsStateWithLifecycle()
     var morePage by rememberSaveable { mutableStateOf(MorePage.HUB) }
+    LaunchedEffect(openChores) {
+        if (!openChores) return@LaunchedEffect
+        morePage = MorePage.CHORES
+        onSelectTab(BasilTab.MORE)
+        onOpenChoresHandled()
+    }
     // The custom entity open under More
     var entityId by rememberSaveable { mutableStateOf<Int?>(null) }
     // The shopping list's add box, opened by the floating + button
@@ -316,7 +327,7 @@ fun BasilShell(
 
     // What is still to buy: items on the shopping list not yet ticked off
     val restockBadge = uiState.shoppingListItems.count { !it.isDone }
-    // The menu in this user's order (NavOrder, set by holding a tab): the first four are the tab
+    // The menu in this user's order (NavOrder, arranged by holding a tab: NavEditBar): the first four are the tab
     // bar's, the rest are on More, after any tab moved there
     val navOrder by NavOrder.ids.collectAsStateWithLifecycle()
     val navItems = listOf(BasilTab.SCAN, BasilTab.INVENTORY, BasilTab.PLAN, BasilTab.RESTOCK)
@@ -338,13 +349,22 @@ fun BasilShell(
         onSelectTab(item.tab)
     }
     val moreOn = selectedTab == BasilTab.MORE && barItems.none { isOn(it) }
+    // The bar's items wait for the menu (the device's copy or the server), so they don't shift
+    val menuReady by viewModel.more.menuReady.collectAsStateWithLifecycle()
+    // More's tab only when its list has something: an item past the bar's four, or Add a list. Kept
+    // until More has loaded, so it doesn't flash in once the lists arrive.
+    val moreLoaded by viewModel.more.loaded.collectAsStateWithLifecycle()
+    val showMoreTab = !moreLoaded || moreItems.isNotEmpty() || features.canAddEntity
+    // An empty More (the tab gone) opens the first tab instead
+    LaunchedEffect(showMoreTab, moreOn) {
+        if (!showMoreTab && moreOn) barItems.firstOrNull()?.let(::open)
+    }
 
     // On launch, the user's start screen (StartScreen), once the server has said what it is and what
     // this user may open. Only from Scan, where Basil starts: a notification that opened Shop or Plan
     // wins, and so does a tab tapped while waiting. Too slow, and Basil stays where it is.
     val startId by StartScreen.id.collectAsStateWithLifecycle()
     val startReady by StartScreen.ready.collectAsStateWithLifecycle()
-    val moreLoaded by viewModel.more.loaded.collectAsStateWithLifecycle()
     var startDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(8_000)
@@ -362,7 +382,6 @@ fun BasilShell(
             scanOnly = deviceSettings.isScanOnly,
         )?.let { open(it) }
     }
-    var arranging by remember { mutableStateOf(false) }
     val navScope = rememberCoroutineScope()
     val navContext = LocalContext.current
 
@@ -439,22 +458,29 @@ fun BasilShell(
         val result = snackbarHostState.showSnackbar(BasilSnackbarVisuals(undo.message, isError = false, actionLabel = "Undo"))
         if (result == SnackbarResult.ActionPerformed) viewModel.more.undoChore(undo.logId, undo.choreId)
     }
-    if (arranging) {
-        ArrangeMenuDialog(
-            items = arranged,
-            followsYou = NavOrder.serverSave != null,
-            startId = startId,
-            onSave = { ids, start ->
-                arranging = false
-                navScope.launch {
-                    val prefs = SecurePrefs.get(navContext)
-                    if (ids != navOrder && !NavOrder.save(prefs, ids)) showMessage("Couldn't save the menu order to Basil Server", true)
-                    if (start != startId && !StartScreen.save(prefs, start)) showMessage("Couldn't save the start screen to Basil Server", true)
-                }
-            },
-            onDismiss = { arranging = false },
-        )
+    // Holding a tab on the bar: its icons shake and can be dragged to and from a tray of the rest
+    var editingNav by remember { mutableStateOf(false) }
+    var navDraft by remember { mutableStateOf(arranged) }
+    var startDraft by remember { mutableStateOf<String?>(null) }
+    val buzz = rememberBuzz()
+    fun startEditingNav() {
+        if (editingNav) return
+        navDraft = arranged
+        startDraft = startId
+        editingNav = true
+        buzz()
     }
+    fun finishEditingNav() {
+        editingNav = false
+        val ids = navDraft.map { it.id }
+        val start = startDraft
+        navScope.launch {
+            val prefs = SecurePrefs.get(navContext)
+            if (ids != arranged.map { it.id } && !NavOrder.save(prefs, ids)) showMessage("Couldn't save the menu order to Basil Server", true)
+            if (start != startId && !StartScreen.save(prefs, start)) showMessage("Couldn't save the start screen to Basil Server", true)
+        }
+    }
+    BackHandler(enabled = editingNav) { finishEditingNav() }
     CompositionLocalProvider(LocalBasilMessage provides showMessage) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             // Scan only (a dedicated scanner): no tab bar or rail, just Scan and Settings
@@ -479,25 +505,37 @@ fun BasilShell(
                     }
                 },
                 bottomBar = {
-                    if (showTabs && !useRail) {
+                    // Arranging shows at the bottom, on a tablet's rail too
+                    if (showTabs && editingNav) {
+                        NavEditBar(
+                            items = navDraft,
+                            defaults = navItems,
+                            onChange = { navDraft = it },
+                            startId = startDraft,
+                            onStart = { startDraft = it },
+                            onDone = { finishEditingNav() },
+                        )
+                    } else if (showTabs && !useRail) {
                         NavigationBar {
-                            barItems.forEach { item ->
+                            if (menuReady) barItems.forEach { item ->
                                 val selected = isOn(item)
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { open(item) },
                                     icon = { NavIcon(item, selected) },
                                     label = { Text(item.label, maxLines = 1) },
-                                    modifier = Modifier.onHold { arranging = true }.testTag(navTag(item)),
+                                    modifier = Modifier.onHold { startEditingNav() }.testTag(navTag(item)),
                                 )
                             }
-                            NavigationBarItem(
-                                selected = moreOn,
-                                onClick = { morePage = MorePage.HUB; onSelectTab(BasilTab.MORE) },
-                                icon = { TabIcon(BasilTab.MORE, moreOn) },
-                                label = { Text(stringResource(BasilTab.MORE.labelRes)) },
-                                modifier = Modifier.onHold { arranging = true }.testTag("nav_more"),
-                            )
+                            if (menuReady && showMoreTab) {
+                                NavigationBarItem(
+                                    selected = moreOn,
+                                    onClick = { morePage = MorePage.HUB; onSelectTab(BasilTab.MORE) },
+                                    icon = { TabIcon(BasilTab.MORE, moreOn) },
+                                    label = { Text(stringResource(BasilTab.MORE.labelRes)) },
+                                    modifier = Modifier.onHold { startEditingNav() }.testTag("nav_more"),
+                                )
+                            }
                         }
                     }
                 },
@@ -511,23 +549,25 @@ fun BasilShell(
                 ) {
                     if (showTabs && useRail) {
                         NavigationRail {
-                            barItems.forEach { item ->
+                            if (menuReady) barItems.forEach { item ->
                                 val selected = isOn(item)
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { open(item) },
                                     icon = { NavIcon(item, selected) },
                                     label = { Text(item.label, maxLines = 1) },
-                                    modifier = Modifier.onHold { arranging = true },
+                                    modifier = Modifier.onHold { startEditingNav() },
                                 )
                             }
-                            NavigationRailItem(
-                                selected = moreOn,
-                                onClick = { morePage = MorePage.HUB; onSelectTab(BasilTab.MORE) },
-                                icon = { TabIcon(BasilTab.MORE, moreOn) },
-                                label = { Text(stringResource(BasilTab.MORE.labelRes)) },
-                                modifier = Modifier.onHold { arranging = true },
-                            )
+                            if (menuReady && showMoreTab) {
+                                NavigationRailItem(
+                                    selected = moreOn,
+                                    onClick = { morePage = MorePage.HUB; onSelectTab(BasilTab.MORE) },
+                                    icon = { TabIcon(BasilTab.MORE, moreOn) },
+                                    label = { Text(stringResource(BasilTab.MORE.labelRes)) },
+                                    modifier = Modifier.onHold { startEditingNav() },
+                                )
+                            }
                         }
                     }
 
@@ -705,6 +745,14 @@ fun BasilShell(
                                         onByPerson = viewModel.more::setByPerson,
                                         onDone = { edit(choresEdit, "Chores") { viewModel.more.trackChore(it) } },
                                         onOpen = viewModel.more::openChore,
+                                        onTurnOnAlerts = { mineOnly ->
+                                            if (uiState.settings.choreAlerts == com.basil.grocyscanner.data.local.ChoreAlerts.OFF) {
+                                                viewModel.setChoreAlerts(
+                                                    if (mineOnly) com.basil.grocyscanner.data.local.ChoreAlerts.MINE
+                                                    else com.basil.grocyscanner.data.local.ChoreAlerts.EVERYONE,
+                                                )
+                                            }
+                                        },
                                     )
                                 }
                                 MorePage.ENTITY -> {
@@ -723,7 +771,6 @@ fun BasilShell(
                                                 canEdit = features.canEntity(entity.id, "edit"),
                                                 onFields = if (features.canEntity(entity.id, "manage")) ({ viewModel.more.openSetup(entity.id) }) else null,
                                                 view = com.basil.grocyscanner.domain.model.EntityView.of(uiState.settings.entityViews, entity.id),
-                                                onViewChange = { viewModel.setEntityView(entity.id, it) },
                                                 onScanSearch = if (cameraSearch) openListCamera else null,
                                                 onFind = { viewModel.more.findInList(entity.id, it) },
                                                 onAddWithCode = if (features.canEntity(entity.id, "edit")) ({ code -> viewModel.more.openItem(entity.id, null, code) }) else null,
@@ -801,9 +848,32 @@ fun BasilShell(
                 BasilTab.INVENTORY, BasilTab.AUDIT -> SettingsMode.STOCK
                 BasilTab.RESTOCK -> SettingsMode.SHOP
                 BasilTab.PLAN -> SettingsMode.PLAN
-                BasilTab.MORE -> SettingsMode.MORE
+                BasilTab.MORE -> if (entities.entity(listOnScreen) != null) SettingsMode.LIST else SettingsMode.MORE
                 BasilTab.SCAN, BasilTab.SETTINGS -> SettingsMode.SCAN
             },
+            // A custom list's view and fields, which its screen leaves to the gear
+            list = entities.entity(listOnScreen)?.let { entity ->
+                ListSettings(
+                    label = entity.label,
+                    view = com.basil.grocyscanner.domain.model.EntityView.of(uiState.settings.entityViews, entity.id),
+                    onViewChange = { viewModel.setEntityView(entity.id, it) },
+                    onFields = if (features.canEntity(entity.id, "manage")) ({
+                        settingsOpen = false
+                        viewModel.more.openSetup(entity.id)
+                    }) else null,
+                )
+            },
+            // Where Basil opens, and arranging the bar; a scan-only device has neither
+            menu = if (deviceSettings.isScanOnly) null else MenuSettings(
+                items = arranged.map { it.id to it.label },
+                startId = startId,
+                onStartChange = { id ->
+                    navScope.launch {
+                        if (!StartScreen.save(SecurePrefs.get(navContext), id)) showMessage("Couldn't save the start screen to Basil Server", true)
+                    }
+                },
+                onArrange = { settingsOpen = false; startEditingNav() },
+            ),
             uiState = uiState,
             device = deviceSettings,
             onRefreshBackend = { viewModel.refreshBackend() },
@@ -812,6 +882,7 @@ fun BasilShell(
             onChangeExpiringSoonDays = viewModel::setExpiringSoonDays,
             onStockSortChange = viewModel::setStockSort,
             onChoresByPersonChange = if (features.chores) viewModel.more::setByPerson else null,
+            onChoreAlertsChange = if (features.chores) viewModel::setChoreAlerts else null,
             mealSections = mealPlan.week?.sections.orEmpty(),
             grocyLists = remember(viewModel) {
                 GrocyListActions(
@@ -869,6 +940,7 @@ fun BasilShell(
                 onMoveField = { fieldId, by -> entity?.let { viewModel.more.moveField(it.id, fieldId, by) } },
                 onDismiss = viewModel.more::closeSetup,
                 itemLabels = features.itemLabels,
+                prefixLocked = entity != null && com.basil.grocyscanner.domain.model.ItemLabels.prefixIssued(entity, entities.items[entity.id]),
             )
         }
     }
