@@ -974,6 +974,7 @@ fun BasilShell(
             EntityItemSheet(
                 entity = entity,
                 edit = edit,
+                items = entities.items[entity.id].orEmpty(),
                 isSaving = entities.isSaving,
                 serverUrl = entities.serverUrl,
                 onSave = viewModel.more::saveItem,

@@ -147,7 +147,7 @@ object EntitySetup {
             .associate { (k, f) -> f.id to (k + 1) * 10 }
     }
 
-    /** What a field reads as in the entity's list: its kind, and a list's choices. */
-    fun describe(field: UserField): String =
-        kindLabel(field.type) + if (field.options.isNotEmpty()) ": " + field.options.joinToString(", ") else ""
+    /** What a field reads as in the entity's list: its kind. A list's choices aren't spelled out: a long one
+     *  (every series in a library) would bury the other fields. */
+    fun describe(field: UserField): String = kindLabel(field.type)
 }
