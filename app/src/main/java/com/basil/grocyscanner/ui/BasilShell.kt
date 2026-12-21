@@ -636,7 +636,9 @@ fun BasilShell(
                                         leftoverAction()
                                         transferAction()
                                     }
-                                    BasilTab.RESTOCK, BasilTab.PLAN, BasilTab.MORE, BasilTab.SETTINGS, BasilTab.AUDIT -> Unit
+                                    // Leftovers from the meal just eaten, where the meals are
+                                    BasilTab.PLAN -> if (stockEdit) leftoverAction()
+                                    BasilTab.RESTOCK, BasilTab.MORE, BasilTab.SETTINGS, BasilTab.AUDIT -> Unit
                                 }
                                 settingsAction()
                             },
