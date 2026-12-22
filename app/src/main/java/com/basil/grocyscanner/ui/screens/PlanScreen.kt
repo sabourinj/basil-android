@@ -132,6 +132,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
@@ -181,6 +183,8 @@ fun PlanScreen(
     // A school meal (Basil Server's school menu) stays on its day: it's hidden for the day, and shown again
     onHideSchoolMeal: (MealPlanEntry) -> Unit = {},
     onShowSchoolMeal: (HiddenSchoolMeal) -> Unit = {},
+    // A school meal's kid is having it, or isn't: the entry and the kid's user id
+    onToggleSchoolKid: (MealPlanEntry, Int) -> Unit = { _, _ -> },
     // What's in stock, for the leftovers the open meal offers
     stock: List<com.basil.grocyscanner.domain.model.InventoryItem> = emptyList(),
     onPlanLeftover: (com.basil.grocyscanner.domain.model.InventoryItem, MealSlot) -> Unit = { _, _ -> },
@@ -364,6 +368,7 @@ fun PlanScreen(
                     onDelete = { deleting = entry },
                     onHide = { onHideSchoolMeal(entry) },
                     hideLabel = entry.day?.let { dayWord(it, today) },
+                    onToggleKid = { onToggleSchoolKid(entry, it) },
                     // Eaten at school: no leftovers to save
                     onSaveLeftovers = if (look == EntryLook.HERO && !entry.school) onSaveLeftovers else null,
                     lifted = drag?.entry?.id == entry.id,
@@ -597,6 +602,7 @@ fun PlanScreen(
             recipesLoading = recipesLoading,
             stock = stock,
             showStock = showStock,
+            day = target.slot?.date ?: today,
             onAdd = { addition ->
                 adding = null
                 val slot = target.slot
@@ -1191,6 +1197,8 @@ private fun EntryCard(
     // A school meal's: hide it for its day ("Hide for tomorrow")
     onHide: () -> Unit = {},
     hideLabel: String? = null,
+    // A school meal's kid (user id) tapped: having it, or not
+    onToggleKid: (Int) -> Unit = {},
     // The meal under way's button to save what's left of it
     onSaveLeftovers: (() -> Unit)? = null,
     // Being dragged: it stays in its place, faded, while a copy follows the finger
@@ -1308,13 +1316,21 @@ private fun EntryCard(
                         color = if (entry.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     )
                     val chips = buildList {
-                        if (entry.done) add(Chip("DONE", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant))
+                        // A school meal is done on its own once it's eaten: the struck-through name says so
+                        if (entry.done) { if (!entry.school) add(Chip("DONE", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)) }
                         else when {
                             entry.missingCount == 0 -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
                             (entry.missingCount ?: 0) > 0 -> add(Chip("MISSING ${entry.missingCount}", MissingContainer, MissingContent))
                             stock == ProductStock.Enough -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
                             stock is ProductStock.Some -> add(Chip("ONLY ${stock.have} ${stock.unit}".trim().uppercase(), MissingContainer, MissingContent))
                             stock == ProductStock.Out -> add(Chip("OUT OF STOCK", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer))
+                        }
+                    }
+                    // A school meal's kids: filled for those having it, an outline (struck through) for one
+                    // who isn't; a tap changes it
+                    if (entry.kids.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            entry.kids.forEach { kid -> KidChip(kid, onClick = { onToggleKid(kid.id) }, testTag = "plan_kid_${entry.id}_${kid.id}") }
                         }
                     }
                     if (entry.detail != null || chips.isNotEmpty()) {
@@ -1529,7 +1545,7 @@ private fun EntryMenu(
             Icon(Icons.Default.MoreVert, contentDescription = "Meal options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            // A school meal is only hidden: it's eaten at school, not marked done
+            // A school meal is only hidden: it's done on its own once it's eaten
             if (hideFor != null) {
                 DropdownMenuItem(
                     text = { Text("Hide for $hideFor") },
@@ -1577,6 +1593,31 @@ private class Chip(val label: String, val container: Color, val content: Color)
 
 private val MissingContainer = Color(0xFF5A4317)
 private val MissingContent = Color(0xFFFFD08A)
+
+/** One of a school meal's kids, as a small pill: filled when they're having it, outlined and struck through when not. */
+@Composable
+private fun KidChip(kid: com.basil.grocyscanner.domain.model.SchoolKid, onClick: () -> Unit, testTag: String) {
+    val on = kid.on
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        border = if (on) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.testTag(testTag).semantics {
+            contentDescription = if (on) "${kid.name} is having it" else "${kid.name} isn't having it"
+        },
+    ) {
+        Text(
+            kid.name,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            textDecoration = if (on) null else TextDecoration.LineThrough,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+        )
+    }
+}
 
 @Composable
 private fun EntryPicture(entry: MealPlanEntry, size: androidx.compose.ui.unit.Dp = 56.dp) {

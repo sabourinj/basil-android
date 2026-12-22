@@ -159,6 +159,8 @@ data class MealPlanEntry(
     val stockNeeded: Double? = null,
     // From the school's menu (Basil Server): it stays on the school's day, and is hidden, not deleted
     val school: Boolean = false,
+    // A school meal's school's users (Basil Server), each having it or not
+    val kids: List<SchoolKid> = emptyList(),
 ) {
     /**
      * A planned product against [stock] (Basil's stock rows, a row per location): enough, only
@@ -203,3 +205,6 @@ data class MealPlanIdeaOutcome(
     val instructionsSaved: Boolean,
     val pictureSaved: Boolean,
 )
+
+/** One of a school's users on one of its meals: [on] when they're having it. */
+data class SchoolKid(val id: Int, val name: String, val on: Boolean)

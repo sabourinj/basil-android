@@ -440,7 +440,20 @@ data class GrocyMealPlanEntryDto(
     val userfields: GrocyFieldsOrNull = null,
     // Basil Server's: a meal from the school's menu, which stays on its day (null on grocy)
     @SerialName("basil_school") val basilSchool: Boolean? = null,
+    // Basil Server's: a school meal's school's users, and whether each is having it
+    @SerialName("basil_school_kids") val basilSchoolKids: List<SchoolKidDto>? = null,
 )
+
+@Serializable
+data class SchoolKidDto(
+    val id: GrocyInt = 0,
+    val name: String = "",
+    val on: Boolean = true,
+)
+
+/** Basil Server's PUT /api/basil/school-meals/{id}/kids: who's having a school meal. */
+@Serializable
+data class SchoolKidsRequest(val kids: List<Int>)
 
 /** Basil Server's /api/basil/school-meals/hidden: school meals hidden for their day, to show again. */
 @Serializable
@@ -980,6 +993,10 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** Puts a hidden school meal back in the plan. */
     suspend fun showSchoolMeal(body: ShowSchoolMealRequest): GrocyReply =
         send(HttpMethod.Post, "basil/school-meals/show", json(body))
+
+    /** Who's having a school meal: some of its school's users (Basil Server). */
+    suspend fun setSchoolMealKids(entryId: Int, body: SchoolKidsRequest): GrocyReply =
+        send(HttpMethod.Put, "basil/school-meals/$entryId/kids", json(body))
 
     // A product's stock entries, each with its numeric id for printing its label
     suspend fun getProductStockEntries(productId: Int): List<GrocyProductStockEntryDto> =

@@ -1917,6 +1917,14 @@ class BasilViewModel(
         writeMeal(entry, suspend { repository.deleteMealPlanEntry(entry.id) }, "Hid ${entry.title}")
     }
 
+    /** A school meal's kid [kidId] is having it, or isn't (e.g. brought lunch from home). */
+    fun toggleSchoolKid(entry: MealPlanEntry, kidId: Int) {
+        if (needsServer("Changing the meal plan")) return
+        val kids = entry.kids.map { if (it.id == kidId) it.copy(on = !it.on) else it }
+        editMealPlanLocally { e -> if (e.id == entry.id) e.copy(kids = kids) else e }
+        writeMeal(entry, suspend { repository.setSchoolMealKids(entry.id, kids.filter { it.on }.map { it.id }) }, null)
+    }
+
     /** Puts [meal], hidden for its day, back on the plan. */
     fun showSchoolMeal(meal: com.basil.grocyscanner.domain.model.HiddenSchoolMeal) {
         if (needsServer("Changing the meal plan")) return

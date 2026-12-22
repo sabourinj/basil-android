@@ -89,11 +89,18 @@ class NextOpenMealTest {
     @Test
     fun `school meals are marked, and aren't where leftovers come from`() {
         val today = sunday.plusDays(2)
-        val school = note(5, today, 1).copy(note = "Cheese Pizza", basilSchool = true)
+        val school = note(5, today, 1).copy(note = "Cheese Pizza", basilSchool = true, basilSchoolKids = listOf(
+            com.basil.grocyscanner.data.remote.SchoolKidDto(2, "Sam", on = true),
+            com.basil.grocyscanner.data.remote.SchoolKidDto(3, "Alex", on = false),
+        ))
         val w = week(listOf(school, note(3, today.minusDays(1), 2), note(4, today.minusDays(1), 1)))
         val entry = w.days.first { it.date == today }.sections.single().entries.single()
         assertEquals(true, entry.school)
-        assertEquals("School menu", entry.detail)
+        assertEquals(null, entry.detail)  // its icon says so
+        assertEquals(
+            listOf(com.basil.grocyscanner.domain.model.SchoolKid(2, "Sam", true), com.basil.grocyscanner.domain.model.SchoolKid(3, "Alex", false)),
+            entry.kids,
+        )
         // Breakfast's time has come, but it was the school's: last night's dinner and breakfast instead
         assertEquals(listOf(3, 4), w.lastMealEntries(today, LocalTime.of(12, 0)).map { it.id })
     }

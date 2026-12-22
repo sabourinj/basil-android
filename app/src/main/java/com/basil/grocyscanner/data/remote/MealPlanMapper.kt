@@ -140,7 +140,8 @@ object MealPlanMapper {
                     id = row.id,
                     kind = MealPlanKind.NOTE,
                     title = note,
-                    detail = if (row.basilSchool == true) "School menu" else null,
+                    // A school meal says so with its icon
+                    detail = null,
                     imageUrl = GrocyMapper.buildUserfilePictureUrl(
                         serverUrl,
                         userfields[GrocyMapper.USERFIELD_MEAL_PICTURE]?.toString(),
@@ -152,6 +153,9 @@ object MealPlanMapper {
                     sectionId = row.sectionId,
                     instructions = userfields[GrocyMapper.USERFIELD_MEAL_INSTRUCTIONS]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
                     school = row.basilSchool == true,
+                    kids = row.basilSchoolKids.orEmpty().map {
+                        com.basil.grocyscanner.domain.model.SchoolKid(it.id, it.name, it.on)
+                    },
                 )
             }
             else -> null
