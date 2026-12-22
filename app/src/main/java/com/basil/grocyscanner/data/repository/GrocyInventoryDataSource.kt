@@ -1449,6 +1449,11 @@ class GrocyInventoryDataSource(
         api.deleteMealPlanEntry(entryId)
     }
 
+    /** Who's having school meal [entryId]: [kids], user ids of its school's (Basil Server). */
+    suspend fun setSchoolMealKids(entryId: Int, kids: List<Int>): Result<Unit> = mealPlanWrite("Couldn't save who's having it") { api ->
+        api.setSchoolMealKids(entryId, com.basil.grocyscanner.data.remote.SchoolKidsRequest(kids))
+    }
+
     /** Puts a school meal hidden on [day] back in [sectionId] (Basil Server). */
     suspend fun showSchoolMeal(day: LocalDate, sectionId: Int): Result<Unit> = mealPlanWrite("Couldn't show the school meal") { api ->
         api.showSchoolMeal(com.basil.grocyscanner.data.remote.ShowSchoolMealRequest(day.toString(), sectionId))

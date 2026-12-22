@@ -153,6 +153,9 @@ object MealPlanMapper {
                     sectionId = row.sectionId,
                     instructions = userfields[GrocyMapper.USERFIELD_MEAL_INSTRUCTIONS]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
                     school = row.basilSchool == true,
+                    kids = row.basilSchoolKids.orEmpty().map {
+                        com.basil.grocyscanner.domain.model.SchoolKid(it.id, it.name, it.on)
+                    },
                 )
             }
             else -> null
