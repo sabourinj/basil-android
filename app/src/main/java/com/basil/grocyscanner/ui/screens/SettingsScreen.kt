@@ -31,6 +31,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.basil.grocyscanner.ui.scan.ProduceIcon
 import com.basil.grocyscanner.data.repository.GrocyEntity
+import com.basil.grocyscanner.domain.model.ApiKeyEntry
+import com.basil.grocyscanner.domain.model.ServerLists
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.launch
 import com.basil.grocyscanner.domain.model.MealPlanSection
 import com.basil.grocyscanner.domain.model.StockSort
 import com.basil.grocyscanner.domain.model.UNGROUPED_CATEGORY_ID
@@ -269,6 +285,24 @@ class GrocyListActions(
 )
 
 /**
+ * What Settings shows from the server besides locations, groups and meals, as Basil Web does: quantity
+ * units, unit conversions, shopping lists and stores, the chores' Due soon, and on Basil Server the
+ * admin page and your API keys.
+ */
+class ServerSettings(
+    val lists: ServerLists,
+    // Grocy's several shopping lists are on (or there are several anyway), and stores with prices
+    val showShoppingLists: Boolean,
+    val showStores: Boolean,
+    val basilServer: Boolean,
+    // How far ahead Chores shows what's coming up; null where Chores is off
+    val choresSoonDays: Int?,
+    val onChoresSoonDaysChange: (Int) -> Unit,
+    val loadApiKeys: suspend () -> Result<List<ApiKeyEntry>>,
+    val revokeApiKey: suspend (Int) -> Result<Unit>,
+)
+
+/**
  * Settings, in a sheet that comes up to just below the header; swipe it down to close.
  * It opens on the settings for [mode], the tab it was opened from, with every other
  * setting one tap away.
@@ -298,6 +332,8 @@ fun SettingsSheet(
     list: ListSettings? = null,
     // The menu's start screen and arranging; null where there's no menu (Scan only)
     menu: MenuSettings? = null,
+    // Units, conversions, shopping lists, stores, Chores' Due soon and the Basil Server rows
+    server: ServerSettings? = null,
 ) {
     var showStartPicker by remember { mutableStateOf(false) }
     // Turning an alert on asks Android to allow notifications, if it hasn't yet (the cards that
@@ -323,6 +359,9 @@ fun SettingsSheet(
     var deleting by remember { mutableStateOf<ListEdit?>(null) }
     var showAll by rememberSaveable { mutableStateOf(false) }
     var showDueSoonPicker by remember { mutableStateOf(false) }
+    var showChoresSoonPicker by remember { mutableStateOf(false) }
+    var showApiKeys by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
     var showPlanDaysPicker by remember { mutableStateOf(false) }
     // Searches every section, not just the tab's own
     var query by rememberSaveable { mutableStateOf("") }
@@ -345,6 +384,19 @@ fun SettingsSheet(
         }
     val meals = mealSections.map { ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, it.id, it.name, timeInfo = it.timeInfo.orEmpty()) }
     val dueSoonDays = uiState.settings.expiringSoonDays
+    val lists = server?.lists ?: ServerLists()
+    val units = lists.sortedUnits.map {
+        ListEdit(GrocyEntity.QUANTITY_UNITS, it.id, it.name, plural = it.plural, description = it.description, originalDescription = it.description)
+    }
+    val conversions = lists.sharedConversions.map {
+        ListEdit(GrocyEntity.QUANTITY_UNIT_CONVERSIONS, it.id, lists.conversionText(it), fromId = it.fromId, toId = it.toId, factor = it.factor)
+    }
+    val shoppingLists = lists.shoppingLists.map { ListEdit(GrocyEntity.SHOPPING_LISTS, it.id, it.name) }
+    val stores = lists.stores.map {
+        ListEdit(GrocyEntity.STORES, it.id, it.name, description = it.description, originalDescription = it.description)
+    }
+    val account = lists.account
+    val adminAddress = ServerLists.adminAddress(account?.publicUrl, uiState.settings.grocyServerUrl)
 
     // Every setting, as headed cards of rows, each with the words a search finds it by
     val blocks = buildList {
@@ -537,6 +589,30 @@ fun SettingsSheet(
             onAdd = { editing = ListEdit(GrocyEntity.PRODUCT_GROUPS, null, "") },
             testTagPrefix = "settings_group",
         )))
+        if (server != null) {
+            add(SettingBlock(SettingsSection.STOCK, "units", "Quantity units", grocyListRows(
+                entries = units,
+                icon = { Icons.Default.Inventory2 },
+                subtitle = { ServerLists.pluralLabel(com.basil.grocyscanner.domain.model.QuantityUnit(0, it.name, it.plural)) },
+                addLabel = "Add unit",
+                onEdit = { editing = it },
+                onAdd = { editing = ListEdit(GrocyEntity.QUANTITY_UNITS, null, "") },
+                testTagPrefix = "settings_unit",
+            )))
+            add(SettingBlock(SettingsSection.STOCK, "conversions", "Unit conversions", grocyListRows(
+                entries = conversions,
+                icon = { Icons.Default.SwapHoriz },
+                subtitle = { "Every product" },
+                addLabel = "Add conversion",
+                addSubtitle = "Like 1 pack = 6 cans",
+                onEdit = { editing = it },
+                onAdd = { editing = ListEdit(GrocyEntity.QUANTITY_UNIT_CONVERSIONS, null, "") },
+                testTagPrefix = "settings_conversion",
+                note = lists.productConversionCount.takeIf { it > 0 }?.let { n ->
+                    "$n more for single products are in their Edit product on Basil Web."
+                },
+            )))
+        }
 
         add(SettingBlock(SettingsSection.SHOP, "shop", "Shop", listOf(
             SettingRow("Due soon expiring days") {
@@ -549,6 +625,29 @@ fun SettingsSheet(
                 )
             },
         )))
+        if (server?.showShoppingLists == true) {
+            add(SettingBlock(SettingsSection.SHOP, "shopping_lists", "Shopping lists", grocyListRows(
+                entries = shoppingLists,
+                icon = { Icons.Default.ShoppingCart },
+                subtitle = { null },
+                addLabel = "Add shopping list",
+                onEdit = { editing = it },
+                onAdd = { editing = ListEdit(GrocyEntity.SHOPPING_LISTS, null, "") },
+                testTagPrefix = "settings_shopping_list",
+            )))
+        }
+        if (server?.showStores == true) {
+            add(SettingBlock(SettingsSection.SHOP, "stores", "Stores", grocyListRows(
+                entries = stores,
+                icon = { Icons.Default.Storefront },
+                subtitle = { it.description.ifBlank { null } },
+                addLabel = "Add store",
+                addSubtitle = "Where you buy things; a product can name its usual store",
+                onEdit = { editing = it },
+                onAdd = { editing = ListEdit(GrocyEntity.STORES, null, "") },
+                testTagPrefix = "settings_store",
+            )))
+        }
 
         // Notifications: what Basil tells you about on its own
         add(SettingBlock(SettingsSection.NOTIFICATIONS, "notifications", "Notifications", listOf(
@@ -605,8 +704,19 @@ fun SettingsSheet(
         )))
 
         onChoresByPersonChange?.let { onChange ->
-            add(SettingBlock(SettingsSection.CHORES, "chores", "Chores", listOf(
-                SettingRow("Chores view by when by person") { ChoresViewRow(uiState.settings.choresByPerson, onChange) },
+            add(SettingBlock(SettingsSection.CHORES, "chores", "Chores", listOfNotNull(
+                server?.choresSoonDays?.let { soon ->
+                    SettingRow("Due soon chores days coming up ahead") {
+                        ValueRow(
+                            icon = Icons.Default.Timer,
+                            title = "Due soon",
+                            subtitle = "How far ahead Chores shows what's coming up. Kept on the server, for every Basil app.",
+                            value = daysLabel(soon),
+                            onClick = { showChoresSoonPicker = true },
+                        )
+                    }
+                },
+                SettingRow("Show chores view by when by person") { ChoresViewRow(uiState.settings.choresByPerson, onChange) },
             ) + listOfNotNull(onChoreAlertsChange?.let { onAlerts ->
                 SettingRow("Overdue chores alerts notifications mine everyone") { ChoreAlertsRow(uiState.settings.choreAlerts, onAlerts) }
             })))
@@ -691,6 +801,30 @@ fun SettingsSheet(
         add(SettingBlock(SettingsSection.GROCY, "server", "Server", listOf(
             SettingRow("Basil Server Grocy address API key user sync now disconnect ${uiState.settings.grocyServerUrl} ${device.apiKeyUser.orEmpty()}") {
                 GrocyServerRow(uiState, device, onRefreshBackend, onDisconnect = { confirmDisconnect = true })
+            },
+        ) + listOfNotNull(
+            adminAddress?.takeIf { server?.basilServer == true && account?.isAdmin == true }?.let { url ->
+                SettingRow("Server admin page users API keys AI product lookup school menu") {
+                    NavRow(
+                        icon = Icons.Default.AdminPanelSettings,
+                        title = "Server admin page",
+                        subtitle = "Users, API keys, AI, product lookup, the school menu and more, in your browser",
+                        onClick = { runCatching { uriHandler.openUri(url) } },
+                        testTag = "settings_admin_page",
+                    )
+                }
+            },
+            // An admin acting as someone else signs nothing in as them
+            server?.takeIf { it.basilServer && account != null && account.actingBy == null }?.let {
+                SettingRow("Your API keys phones apps signed in revoke") {
+                    NavRow(
+                        icon = Icons.Default.Key,
+                        title = "Your API keys",
+                        subtitle = "The phones and apps signed in as you",
+                        onClick = { showApiKeys = true },
+                        testTag = "settings_api_keys",
+                    )
+                }
             },
         )))
 
@@ -853,21 +987,70 @@ fun SettingsSheet(
         )
     }
 
-    editing?.let { edit ->
-        ListEditDialog(
-            edit = edit,
-            onSave = { saved ->
-                editing = null
-                grocyLists.onSave(saved.entity, saved.id, saved.fields(meals.size), saved.name)
-                // The device location picker reads Basil's own copy of the locations
-                if (saved.entity == GrocyEntity.LOCATIONS) device.onGrocyListsChanged()
+    if (showChoresSoonPicker && server?.choresSoonDays != null) {
+        val now = server.choresSoonDays
+        AlertDialog(
+            onDismissRequest = { showChoresSoonPicker = false },
+            title = { Text("Chores due soon") },
+            text = {
+                Column {
+                    Text(
+                        "Chores due within this many days show as coming up. It's kept on the server, so Basil's other apps use it too.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    ChoiceChips(
+                        options = (listOf(1, 2, 3, 5, 7, 14) + now).distinct().sorted().map { ChoiceChip(it, daysLabel(it)) },
+                        selected = now,
+                        onSelect = { days ->
+                            showChoresSoonPicker = false
+                            if (days != now) server.onChoresSoonDaysChange(days)
+                        },
+                        testTagPrefix = "chores_soon",
+                    )
+                }
             },
-            onDelete = {
-                editing = null
-                deleting = edit
-            },
-            onDismiss = { editing = null },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showChoresSoonPicker = false }) { Text("Cancel") } },
         )
+    }
+    if (showApiKeys && server != null) {
+        ApiKeysDialog(
+            load = server.loadApiKeys,
+            revoke = server.revokeApiKey,
+            onRevokedThisDevice = { showApiKeys = false; device.onLogout() },
+            onDismiss = { showApiKeys = false },
+        )
+    }
+
+    editing?.let { edit ->
+        val save = { saved: ListEdit ->
+            editing = null
+            grocyLists.onSave(saved.entity, saved.id, saved.fields(meals.size), saved.name)
+            // The device location picker reads Basil's own copy of the locations
+            if (saved.entity == GrocyEntity.LOCATIONS) device.onGrocyListsChanged()
+        }
+        val delete = {
+            editing = null
+            deleting = edit
+        }
+        if (edit.entity == GrocyEntity.QUANTITY_UNIT_CONVERSIONS) {
+            ConversionEditDialog(
+                edit = edit,
+                lists = lists,
+                onSave = save,
+                onDelete = delete,
+                onDismiss = { editing = null },
+            )
+        } else {
+            ListEditDialog(
+                edit = edit,
+                onSave = save,
+                onDelete = delete,
+                onDismiss = { editing = null },
+            )
+        }
     }
     deleting?.let { edit ->
         AlertDialog(
@@ -1323,7 +1506,7 @@ private fun ChoresViewRow(byPerson: Boolean, onChange: (Boolean) -> Unit) {
         ) {
             RowIcon(Icons.Default.Groups)
             RowText(
-                "Chores view",
+                "Show chores",
                 if (byPerson) "A card per person, once chores are assigned" else "Overdue, today, soon and later",
                 modifier = Modifier.weight(1f),
             )
@@ -1457,7 +1640,10 @@ private fun ChoiceSegments(
     }
 }
 
-/** A location, product group or meal plan section in Grocy, as Settings edits it; [id] null is a new one. */
+/**
+ * One row of Grocy's lists as Settings edits it (a location, product group, meal, unit, conversion,
+ * shopping list or store); [id] null is a new one. A conversion's [name] is how it reads, "1 Pack = 6 Cans".
+ */
 private data class ListEdit(
     val entity: GrocyEntity,
     val id: Int?,
@@ -1465,13 +1651,41 @@ private data class ListEdit(
     val isFreezer: Boolean = false,
     val timeInfo: String = "",
     val strategy: String? = null,
+    // A unit's plural; a unit's or store's description, and what it was, so it's only sent when changed
+    // (grocy keeps it as HTML, which plain text would replace)
+    val plural: String = "",
+    val description: String = "",
+    val originalDescription: String = "",
+    // A conversion: 1 [fromId] is [factor] [toId]
+    val fromId: Int? = null,
+    val toId: Int? = null,
+    val factor: Double? = null,
 ) {
     val what: String
         get() = when (entity) {
             GrocyEntity.LOCATIONS -> "location"
             GrocyEntity.PRODUCT_GROUPS -> "product group"
             GrocyEntity.MEAL_PLAN_SECTIONS -> "meal"
+            GrocyEntity.QUANTITY_UNITS -> "unit"
+            GrocyEntity.QUANTITY_UNIT_CONVERSIONS -> "conversion"
+            GrocyEntity.SHOPPING_LISTS -> "shopping list"
+            GrocyEntity.STORES -> "store"
         }
+
+    /** Grocy's first shopping list is the one every app falls back to, so it stays. */
+    val canDelete: Boolean get() = id != null && !(entity == GrocyEntity.SHOPPING_LISTS && id == 1)
+
+    /** The dialog's title: a shopping list has only its name, so changing it is renaming it. */
+    val dialogTitle: String
+        get() = when {
+            id == null -> "Add $what"
+            entity == GrocyEntity.SHOPPING_LISTS -> "Rename shopping list"
+            else -> "Edit $what"
+        }
+
+    private fun MutableMap<String, Any?>.putDescription() {
+        if (description != originalDescription) put("description", description)
+    }
 
     /** What Grocy is sent; a new meal goes after the [mealCount] there are. */
     fun fields(mealCount: Int): Map<String, Any?> = when (entity) {
@@ -1483,12 +1697,28 @@ private data class ListEdit(
             put("time_info", timeInfo.ifBlank { null })
             if (id == null) put("sort_number", (mealCount + 1) * 10)
         }
+        GrocyEntity.QUANTITY_UNITS -> buildMap {
+            put("name", name)
+            put("name_plural", plural.ifBlank { name })
+            putDescription()
+        }
+        // From Settings, a conversion is for every product
+        GrocyEntity.QUANTITY_UNIT_CONVERSIONS -> mapOf("from_qu_id" to fromId, "to_qu_id" to toId, "factor" to factor, "product_id" to null)
+        GrocyEntity.SHOPPING_LISTS -> mapOf("name" to name)
+        GrocyEntity.STORES -> buildMap {
+            put("name", name)
+            putDescription()
+        }
     }
 
     fun deleteNote(): String = when (entity) {
         GrocyEntity.LOCATIONS -> "It comes off the server, which won't delete a location that still holds stock or is a product's default."
         GrocyEntity.PRODUCT_GROUPS -> "It comes off the server, and its products are left without a group."
         GrocyEntity.MEAL_PLAN_SECTIONS -> "It comes out of the meal planner. Meals planned in it lose their section."
+        GrocyEntity.QUANTITY_UNITS -> "It comes off the server, which won't delete a unit a product still uses."
+        GrocyEntity.QUANTITY_UNIT_CONVERSIONS -> "It comes off the server; every product stops converting these units."
+        GrocyEntity.SHOPPING_LISTS -> "It comes off the server, and its items are deleted with it."
+        GrocyEntity.STORES -> "It comes off the server, and products that name it as their store are left without one."
     }
 }
 
@@ -1541,6 +1771,9 @@ private fun grocyListRows(
     onAdd: () -> Unit,
     testTagPrefix: String,
     onMove: ((ListEdit, by: Int) -> Unit)? = null,
+    addSubtitle: String? = null,
+    // A line of words after the rows, before Add
+    note: String? = null,
 ): List<SettingRow> = entries.mapIndexed { index, entry ->
     SettingRow("${entry.name} ${subtitle(entry).orEmpty()}") {
         Row(
@@ -1572,10 +1805,20 @@ private fun grocyListRows(
             }
         }
     }
-} + SettingRow(addLabel) {
+} + listOfNotNull(note?.let { text ->
+    SettingRow(text) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 54.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        )
+    }
+}) + SettingRow("$addLabel ${addSubtitle.orEmpty()}") {
     NavRow(
         icon = Icons.Default.Add,
         title = addLabel,
+        subtitle = addSubtitle,
         onClick = onAdd,
         showChevron = false,
         testTag = "${testTagPrefix}_add",
@@ -1595,14 +1838,24 @@ private fun ListEditDialog(
     var freezer by remember(edit) { mutableStateOf(edit.isFreezer) }
     var time by remember(edit) { mutableStateOf(edit.timeInfo) }
     var strategy by remember(edit) { mutableStateOf(edit.strategy ?: STRATEGIES.first().first) }
+    var plural by remember(edit) { mutableStateOf(edit.plural) }
+    var description by remember(edit) { mutableStateOf(edit.description) }
+    // What Basil Web suggests in an empty name
+    val example = when (edit.entity) {
+        GrocyEntity.MEAL_PLAN_SECTIONS -> "Dinner"
+        GrocyEntity.QUANTITY_UNITS -> "Can"
+        GrocyEntity.SHOPPING_LISTS -> "Costco run"
+        GrocyEntity.STORES -> "Costco"
+        else -> null
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             EditTitleRow(
-                title = if (edit.id == null) "Add ${edit.what}" else "Edit ${edit.what}",
+                title = edit.dialogTitle,
                 deleteDescription = "Delete ${edit.what}",
                 deleteTag = "settings_edit_delete",
-                onDelete = if (edit.id != null) onDelete else null,
+                onDelete = if (edit.canDelete) onDelete else null,
             )
         },
         text = {
@@ -1612,12 +1865,34 @@ private fun ListEditDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Name") },
+                    placeholder = example?.let { { Text(it) } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("settings_edit_name"),
                 )
+                if (edit.entity == GrocyEntity.QUANTITY_UNITS) {
+                    OutlinedTextField(
+                        value = plural,
+                        onValueChange = { plural = it },
+                        label = { Text("Plural") },
+                        placeholder = { Text("Cans") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                        modifier = Modifier.fillMaxWidth().testTag("settings_edit_plural"),
+                    )
+                }
+                if (edit.entity == GrocyEntity.QUANTITY_UNITS || edit.entity == GrocyEntity.STORES) {
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("Description") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        modifier = Modifier.fillMaxWidth().testTag("settings_edit_description"),
+                    )
+                }
                 if (edit.entity == GrocyEntity.LOCATIONS) {
                     Row(
                         modifier = Modifier
@@ -1669,11 +1944,209 @@ private fun ListEditDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(edit.copy(name = name.trim(), isFreezer = freezer, timeInfo = time.trim(), strategy = strategy)) },
+                onClick = {
+                    onSave(
+                        edit.copy(
+                            name = name.trim(), isFreezer = freezer, timeInfo = time.trim(), strategy = strategy,
+                            plural = plural.trim(), description = description.trim(),
+                        )
+                    )
+                },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("settings_edit_save"),
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** A conversion for every product: 1 of one unit is so many of another, as Basil Web edits it. */
+@Composable
+private fun ConversionEditDialog(
+    edit: ListEdit,
+    lists: ServerLists,
+    onSave: (ListEdit) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val units = lists.sortedUnits
+    var from by remember(edit) { mutableStateOf(edit.fromId) }
+    var to by remember(edit) { mutableStateOf(edit.toId) }
+    var amount by remember(edit) { mutableStateOf(edit.factor?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }.orEmpty()) }
+    val factor = amount.trim().replace(',', '.').toDoubleOrNull()
+    val problem = ServerLists.conversionProblem(from, to, factor)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            EditTitleRow(
+                title = edit.dialogTitle,
+                subtitle = "For every product that uses these units",
+                deleteDescription = "Delete conversion",
+                deleteTag = "settings_edit_delete",
+                onDelete = if (edit.canDelete) onDelete else null,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (units.isEmpty()) {
+                    Text("Add a quantity unit first.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    UnitPicker("1 of this unit", units, from, { from = it }, "settings_conversion_from")
+                    OutlinedTextField(
+                        value = amount,
+                        onValueChange = { amount = it },
+                        label = { Text("is this many") },
+                        placeholder = { Text("6") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth().testTag("settings_conversion_factor"),
+                    )
+                    UnitPicker("of this unit", units, to, { to = it }, "settings_conversion_to")
+                    // Says what's missing once something is picked or typed
+                    if (problem != null && (from != null || to != null || amount.isNotBlank())) {
+                        Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val saved = edit.copy(fromId = from, toId = to, factor = factor)
+                    val text = lists.conversionText(
+                        com.basil.grocyscanner.domain.model.UnitConversion(0, null, from ?: 0, to ?: 0, factor ?: 0.0),
+                    )
+                    onSave(saved.copy(name = text))
+                },
+                enabled = problem == null,
+                modifier = Modifier.testTag("settings_edit_save"),
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A quantity unit, picked from a menu of them by name. */
+@Composable
+private fun UnitPicker(
+    label: String,
+    units: List<com.basil.grocyscanner.domain.model.QuantityUnit>,
+    selected: Int?,
+    onSelect: (Int) -> Unit,
+    testTag: String,
+) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box {
+            OutlinedButton(
+                onClick = { open = true },
+                modifier = Modifier.fillMaxWidth().testTag(testTag),
+            ) {
+                Text(
+                    units.firstOrNull { it.id == selected }?.name ?: "Pick a unit",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                units.forEach { unit ->
+                    DropdownMenuItem(text = { Text(unit.name) }, onClick = { open = false; onSelect(unit.id) })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The phones and apps signed in as you on Basil Server, each by its name, last four characters and
+ * when it was last used, with Revoke. Revoking the key this device uses signs Basil out here too.
+ */
+@Composable
+private fun ApiKeysDialog(
+    load: suspend () -> Result<List<ApiKeyEntry>>,
+    revoke: suspend (Int) -> Result<Unit>,
+    onRevokedThisDevice: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var keys by remember { mutableStateOf<List<ApiKeyEntry>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var revoking by remember { mutableStateOf<ApiKeyEntry?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        load().onSuccess { keys = it }.onFailure { error = "Couldn't list your keys: " + (it.message ?: "the server said no") }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Key, contentDescription = null) },
+        title = { Text("Your API keys") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Each phone or app signed in as you has its own key. Revoke one and it's signed out at once.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                when {
+                    error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    keys == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp).align(Alignment.CenterHorizontally))
+                    keys.orEmpty().isEmpty() -> Text("No keys.", style = MaterialTheme.typography.bodyMedium)
+                    else -> keys.orEmpty().forEach { key ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("settings_api_key_${key.id}")) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(key.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    listOfNotNull(key.preview, ServerLists.lastUsedLabel(key.lastUsed), "this device".takeIf { key.thisDevice })
+                                        .joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                onClick = { revoking = key },
+                                enabled = !busy,
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            ) { Text("Revoke") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+    revoking?.let { key ->
+        AlertDialog(
+            onDismissRequest = { revoking = null },
+            title = { Text("Revoke ${key.name}?") },
+            text = {
+                Text(
+                    if (key.thisDevice) "This device uses this key: Basil signs out here too."
+                    else "Whatever uses it is signed out at once. This can't be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        revoking = null
+                        busy = true
+                        scope.launch {
+                            revoke(key.id)
+                                .onSuccess {
+                                    if (key.thisDevice) onRevokedThisDevice()
+                                    else load().onSuccess { keys = it }
+                                }
+                                .onFailure { error = "Couldn't revoke it: " + (it.message ?: "the server said no") }
+                            busy = false
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("settings_api_key_revoke_confirm"),
+                ) { Text("Revoke") }
+            },
+            dismissButton = { TextButton(onClick = { revoking = null }) { Text("Cancel") } },
+        )
+    }
 }

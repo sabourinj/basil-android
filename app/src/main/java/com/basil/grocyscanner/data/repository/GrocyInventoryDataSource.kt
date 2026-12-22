@@ -2662,4 +2662,9 @@ enum class GrocyEntity(val path: String) {
     LOCATIONS("locations"),
     PRODUCT_GROUPS("product_groups"),
     MEAL_PLAN_SECTIONS("meal_plan_sections"),
+    QUANTITY_UNITS("quantity_units"),
+    QUANTITY_UNIT_CONVERSIONS("quantity_unit_conversions"),
+    SHOPPING_LISTS("shopping_lists"),
+    // Grocy's name for a store
+    STORES("shopping_locations"),
 }

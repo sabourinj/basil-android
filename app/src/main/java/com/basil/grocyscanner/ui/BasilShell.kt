@@ -112,6 +112,7 @@ import com.basil.grocyscanner.ui.screens.RestockScreen
 import com.basil.grocyscanner.ui.screens.PlanScreen
 import com.basil.grocyscanner.ui.components.StockIcons
 import com.basil.grocyscanner.ui.screens.DeviceSettings
+import com.basil.grocyscanner.ui.screens.ServerSettings
 import com.basil.grocyscanner.ui.inventory.ProductTarget
 import com.basil.grocyscanner.ui.inventory.SheetStock
 import com.basil.grocyscanner.domain.model.StockGroup
@@ -859,6 +860,12 @@ fun BasilShell(
     if (settingsOpen) {
         // The meal planner's sections come with the plan, which only loads with the Plan tab
         LaunchedEffect(Unit) { if (mealPlan.week == null) viewModel.loadMealPlan() }
+        // Units, conversions, lists, stores and the account, read each time; Chores' Due soon comes with the chores
+        LaunchedEffect(Unit) {
+            viewModel.loadServerLists()
+            if (features.chores && !chores.loaded) viewModel.more.loadChores()
+        }
+        val serverLists by viewModel.serverLists.collectAsStateWithLifecycle()
         SettingsSheet(
             mode = when (selectedTab) {
                 BasilTab.INVENTORY, BasilTab.AUDIT -> SettingsMode.STOCK
@@ -909,6 +916,16 @@ fun BasilShell(
                 )
             },
             onDismiss = { settingsOpen = false },
+            server = ServerSettings(
+                lists = serverLists,
+                showShoppingLists = features.multipleLists || serverLists.shoppingLists.size > 1,
+                showStores = features.priceTracking,
+                basilServer = features.basilServer,
+                choresSoonDays = if (features.chores) chores.soonDays else null,
+                onChoresSoonDaysChange = viewModel.more::setSoonDays,
+                loadApiKeys = { viewModel.yourApiKeys(deviceSettings.apiKeyEnding) },
+                revokeApiKey = viewModel::revokeApiKey,
+            ),
         )
     }
 

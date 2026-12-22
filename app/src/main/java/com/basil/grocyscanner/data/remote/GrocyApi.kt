@@ -201,6 +201,8 @@ data class GrocyQuantityUnitDto(
     val id: GrocyInt = 0,
     val name: String = "",
     @SerialName("name_plural") val namePlural: String? = null,
+    // Settings shows and edits it, as Basil Web does (HTML on grocy)
+    val description: String? = null,
 )
 
 @Serializable
@@ -574,6 +576,39 @@ data class GrocyUserEntityDto(
 @Serializable
 data class BasilAdminMeDto(
     @SerialName("is_admin") val isAdmin: Boolean = false,
+    val user: BasilPublicUserDto? = null,
+    // The admin behind an Act as, or null
+    @SerialName("acting_by") val actingBy: BasilPublicUserDto? = null,
+    // The address its admin set for the server, which its admin page and phones use
+    @SerialName("public_url") val publicUrl: String? = null,
+)
+
+@Serializable
+data class BasilPublicUserDto(
+    val id: GrocyInt = 0,
+    val username: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+)
+
+/** One of Basil Server's API keys, without its secret: [preview] is "****" and its last four characters. */
+@Serializable
+data class BasilApiKeyDto(
+    val id: GrocyInt = 0,
+    val description: String? = null,
+    @SerialName("user_id") val userId: GrocyInt = 0,
+    @SerialName("key_type") val keyType: String = "default",
+    @SerialName("last_used") val lastUsed: String? = null,
+    @SerialName("api_key_preview") val preview: String = "",
+)
+
+/** A row of Grocy's quantity_unit_conversions: 1 [fromQuId] is [factor] [toQuId], for one product or (null) every one. */
+@Serializable
+data class GrocyQuantityUnitConversionDto(
+    val id: GrocyInt = 0,
+    @SerialName("product_id") val productId: GrocyIntOrNull = null,
+    @SerialName("from_qu_id") val fromQuId: GrocyInt = 0,
+    @SerialName("to_qu_id") val toQuId: GrocyInt = 0,
+    val factor: GrocyDoubleOrNull = null,
 )
 
 @Serializable
@@ -808,6 +843,8 @@ data class GrocyShoppingListDto(
 data class GrocyShoppingLocationDto(
     val id: GrocyInt = 0,
     val name: String = "",
+    // Settings shows and edits it (HTML on grocy)
+    val description: String? = null,
 )
 
 @Serializable
@@ -918,6 +955,12 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     /** Whether the signed-in user is an admin (Basil Server): only an admin adds a custom entity. */
     suspend fun getAdminMe(): BasilAdminMeDto = get("admin/me")
+
+    /** The caller's API keys (every key, for an admin), without their secrets (Basil Server). */
+    suspend fun getApiKeys(): List<BasilApiKeyDto> = get("admin/api-keys")
+
+    /** Revokes a key: whatever uses it is signed out at once (Basil Server). */
+    suspend fun revokeApiKey(id: Int): GrocyReply = send(HttpMethod.Delete, "admin/api-keys/$id")
 
     suspend fun getCurrentStock(): List<GrocyStockEntryDto> = get("stock")
 
@@ -1247,6 +1290,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun getShoppingLists(): List<GrocyShoppingListDto> = get("objects/shopping_lists")
 
     suspend fun getShoppingLocations(): List<GrocyShoppingLocationDto> = get("objects/shopping_locations")
+
+    // The conversions as set, with their ids, for Settings to change (not the resolved ones)
+    suspend fun getQuantityUnitConversions(): List<GrocyQuantityUnitConversionDto> = get("objects/quantity_unit_conversions")
 
     // A shopping list's own fields; Basil writes only its Notes (description)
     suspend fun updateShoppingListNotes(id: Int, body: GrocyShoppingListNotesRequest): GrocyReply =
