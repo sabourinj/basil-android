@@ -7,7 +7,7 @@ enum class RecipeReadiness {
     // What's missing is on the shopping list
     ON_LIST,
     MISSING,
-    // Grocy couldn't say
+    // Grocy couldn't say, or the recipe has no ingredients yet
     UNKNOWN,
 }
 
@@ -91,7 +91,8 @@ object RecipeList {
                 when (filter) {
                     RecipeFilter.ALL -> true
                     RecipeFilter.READY -> ready
-                    RecipeFilter.MISSING -> !ready
+                    // A recipe with no ingredients is neither
+                    RecipeFilter.MISSING -> recipe.readiness == RecipeReadiness.ON_LIST || recipe.readiness == RecipeReadiness.MISSING
                 }
             }
             .filter { recipe ->

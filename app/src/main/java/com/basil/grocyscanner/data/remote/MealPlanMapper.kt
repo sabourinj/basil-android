@@ -29,7 +29,7 @@ object MealPlanMapper {
         hiddenSchool: List<HiddenSchoolMealDto> = emptyList(),
     ): MealPlanWeek {
         val recipesById = recipes.associateBy { it.id }
-        val missingByRecipe = fulfillment.associate { it.recipeId to it.missingProductsCount }
+        val missingByRecipe = fulfillment.associate { it.recipeId to it.missingProductsCount?.takeIf { _ -> it.hasIngredients } }
         val productsById = products.associateBy { it.id }
         val unitsById = quantityUnits.associateBy { it.id }
         val sectionsById = sections.associateBy { it.id }
