@@ -49,6 +49,7 @@ object EntityMapper {
                                 lookup = FieldLookupSetting.parse(f.lookup),
                                 onLabel = f.onLabel == 1,
                                 onCards = f.showAsColumnInTables?.let { it != 0 } ?: true,
+                                log = com.basil.grocyscanner.domain.model.FieldLogSetting.parse(f.log),
                             )
                         },
                 )

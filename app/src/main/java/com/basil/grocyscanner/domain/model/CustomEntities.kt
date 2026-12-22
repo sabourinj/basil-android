@@ -62,6 +62,8 @@ data class UserField(
     // Grocy's show_as_column_in_tables: its value shows on the list's cards. Off, it shows only on the
     // item itself, and search still finds it. The item's title shows whatever this says.
     val onCards: Boolean = true,
+    // Basil Server only (field_log): a Log field, its value the total of what was logged
+    val log: FieldLogSetting? = null,
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
 
@@ -80,6 +82,9 @@ data class UserField(
         const val LINK_WITH_TITLE = "link-with-title"
         const val IMAGE = "image"
         const val FILE = "file"
+
+        // Not Grocy's: a Log field's kind in its dialog, saved as a number field with a log setting
+        const val LOG = "basil-log"
 
         /** A preset list's options from Grocy's config: one per line. */
         fun optionsOf(config: String?): List<String> =
@@ -102,6 +107,7 @@ object EntityValues {
     fun shown(field: UserField, value: String?, locale: Locale = Locale.getDefault()): String {
         val v = value?.trim().orEmpty()
         if (v.isEmpty()) return ""
+        field.log?.let { log -> return FieldLogs.amount(v.toDoubleOrNull() ?: 0.0, log.unit, locale) }
         return when (field.type) {
             UserField.CHECKBOX -> if (truthy(v)) field.label else ""
             // Whole numbers are often years or counts: 1964, not 1,964
@@ -122,7 +128,8 @@ object EntityValues {
     fun titleOf(entity: UserEntity, item: EntityItem, locale: Locale = Locale.getDefault()): String {
         val fields = entity.fields
         val text = fields.firstOrNull { (it.type == UserField.TEXT || it.type == UserField.PRESET) && !item.values[it.name].isNullOrBlank() }
-        val any = text ?: fields.firstOrNull { it.type != UserField.IMAGE && it.type != UserField.CHECKBOX && shown(it, item.values[it.name], locale).isNotEmpty() }
+        // A log's total ("57 minutes") names nothing
+        val any = text ?: fields.firstOrNull { it.type != UserField.IMAGE && it.type != UserField.CHECKBOX && it.log == null && shown(it, item.values[it.name], locale).isNotEmpty() }
         return any?.let { shown(it, item.values[it.name], locale) } ?: "${entity.label} #${item.id}"
     }
 

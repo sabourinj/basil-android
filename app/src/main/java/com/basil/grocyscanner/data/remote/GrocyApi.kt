@@ -73,6 +73,9 @@ data class GrocySystemInfoDto(
     /** A custom field's code can be looked up to fill the others (userfields.lookup, /basil/lookup). */
     val fieldLookup: Boolean get() = server?.features.orEmpty().contains("field_lookup")
 
+    /** A custom field can be a Log, adding up entries with who and when (userfields.log, /basil/field-log). */
+    val fieldLog: Boolean get() = server?.features.orEmpty().contains("field_log")
+
     /**
      * A custom entity's items carry codes of their own and print labels (Basil Server's
      * /basil/items/...: userentities.code_prefix, userfields.on_label, basil_code on each item).
@@ -455,6 +458,42 @@ data class SchoolKidDto(
 @Serializable
 data class SchoolKidsRequest(val kids: List<Int>)
 
+/** Basil Server's /api/basil/field-log/{entity}: a custom entity's log fields, its people and their entries. */
+@Serializable
+data class FieldLogDto(
+    val people: List<FieldLogPersonDto> = emptyList(),
+    val entries: List<FieldLogEntryDto> = emptyList(),
+    val me: Int? = null,
+)
+
+@Serializable
+data class FieldLogPersonDto(val id: Int, val name: String = "")
+
+@Serializable
+data class FieldLogEntryDto(
+    val id: Int,
+    @SerialName("field_id") val fieldId: Int,
+    @SerialName("object_id") val objectId: String,
+    @SerialName("user_id") val userId: Int? = null,
+    val amount: Double,
+    val at: String = "",
+    val note: String? = null,
+)
+
+@Serializable
+data class FieldLogAddRequest(
+    @SerialName("field_id") val fieldId: Int,
+    @SerialName("object_id") val objectId: Int,
+    @SerialName("user_id") val userId: Int?,
+    val amount: Double,
+)
+
+@Serializable
+data class FieldLogAddedDto(val entry: FieldLogEntryDto, val total: Double)
+
+@Serializable
+data class FieldLogRemovedDto(@SerialName("object_id") val objectId: String = "", val total: Double = 0.0)
+
 /** Basil Server's /api/basil/school-meals/hidden: school meals hidden for their day, to show again. */
 @Serializable
 data class HiddenSchoolMealsDto(val meals: List<HiddenSchoolMealDto> = emptyList())
@@ -502,6 +541,8 @@ data class GrocyUserfieldDto(
     @SerialName("on_label") val onLabel: GrocyIntOrNull = null,
     // Grocy's "Show as column in tables", which Basil words as "Show on cards"; missing, it shows
     @SerialName("show_as_column_in_tables") val showAsColumnInTables: GrocyIntOrNull = null,
+    // Basil Server only (field_log): {"unit", "step"} on a Log field
+    val log: JsonElement? = null,
 )
 
 /** One of Grocy's custom entities: a list of your own, like a library, with userfields as its fields. */
@@ -989,6 +1030,16 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** School meals hidden from [from] to [to] (Basil Server; grocy has no such route). */
     suspend fun getHiddenSchoolMeals(from: String, to: String): HiddenSchoolMealsDto =
         send(HttpMethod.Get, "basil/school-meals/hidden", query = listOf("from" to from, "to" to to)).orThrow().decode()
+
+    /** A custom entity's log, of one item or all (Basil Server's field_log). */
+    suspend fun getFieldLog(entityId: Int, objectId: Int? = null): FieldLogDto =
+        send(HttpMethod.Get, "basil/field-log/$entityId", query = listOfNotNull(objectId?.let { "object_id" to "$it" })).orThrow().decode()
+
+    suspend fun addFieldLog(body: FieldLogAddRequest): FieldLogAddedDto =
+        send(HttpMethod.Post, "basil/field-log", json(body)).orThrow().decode()
+
+    suspend fun deleteFieldLog(entryId: Int): FieldLogRemovedDto =
+        send(HttpMethod.Delete, "basil/field-log/$entryId").orThrow().decode()
 
     /** Puts a hidden school meal back in the plan. */
     suspend fun showSchoolMeal(body: ShowSchoolMealRequest): GrocyReply =

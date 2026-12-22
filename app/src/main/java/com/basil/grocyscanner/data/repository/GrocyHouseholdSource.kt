@@ -102,6 +102,7 @@ class GrocyHouseholdSource(
             admin = admin,
             fieldScan = info?.fieldScan == true,
             fieldLookup = info?.fieldLookup == true,
+            fieldLog = info?.fieldLog == true,
             itemLabels = info?.itemLabels == true,
             codesOnCards = info?.codesOnCards == true,
         ).also { features -> saveMenu { it.copy(features = features) } }
@@ -327,11 +328,13 @@ class GrocyHouseholdSource(
     suspend fun saveField(entity: UserEntity, fieldId: Int?, draft: FieldDraft, features: GrocyFeatures = GrocyFeatures()): Result<Unit> = call { api ->
         val common = mapOf(
             "caption" to JsonPrimitive(draft.caption.trim()),
-            "type" to JsonPrimitive(draft.type),
+            "type" to JsonPrimitive(draft.savedType),
             "input_required" to JsonPrimitive(if (draft.required) 1 else 0),
             "show_as_column_in_tables" to JsonPrimitive(if (draft.onCards) 1 else 0),
             "config" to (draft.config()?.let { JsonPrimitive(it) } ?: JsonNull),
-        ) + FieldLookup.saved(draft, features.fieldScan, features.fieldLookup) + ItemLabels.savedOnLabel(draft, features.itemLabels)
+        ) + FieldLookup.saved(draft, features.fieldScan, features.fieldLookup) + ItemLabels.savedOnLabel(draft, features.itemLabels) +
+            // Only Basil Server knows a log; null makes a Log a plain number again
+            (if (!features.fieldLog) emptyMap() else mapOf("log" to (draft.logSetting?.let { JsonObject(mapOf("unit" to JsonPrimitive(it.unit), "step" to JsonPrimitive(it.step))) } ?: JsonNull)))
         if (fieldId != null) {
             api.updateUserfield(fieldId, JsonObject(common)).orThrow()
         } else {
@@ -363,6 +366,28 @@ class GrocyHouseholdSource(
     }
 
     /** [code] looked up in [source]; a failure's message is the server's reason ("No match for ISBN ..."). */
+    /** A custom entity's log, of [itemId] or of all its items (Basil Server's field_log). */
+    suspend fun fieldLog(entityId: Int, itemId: Int?): Result<com.basil.grocyscanner.domain.model.FieldLogData> = call { api ->
+        val dto = api.getFieldLog(entityId, itemId)
+        com.basil.grocyscanner.domain.model.FieldLogData(
+            people = dto.people.map { com.basil.grocyscanner.domain.model.LogPerson(it.id, it.name) },
+            entries = dto.entries.map { it.toEntry() },
+            me = dto.me,
+        )
+    }
+
+    /** Logs [amount] on an item's field for [userId]: the entry and the item's new total. */
+    suspend fun addFieldLog(fieldId: Int, itemId: Int, userId: Int?, amount: Double): Result<Pair<com.basil.grocyscanner.domain.model.LogEntry, Double>> = call { api ->
+        val r = api.addFieldLog(com.basil.grocyscanner.data.remote.FieldLogAddRequest(fieldId, itemId, userId, amount))
+        r.entry.toEntry() to r.total
+    }
+
+    /** Deletes an entry: the item's new total. */
+    suspend fun deleteFieldLog(entryId: Int): Result<Double> = call { api -> api.deleteFieldLog(entryId).total }
+
+    private fun com.basil.grocyscanner.data.remote.FieldLogEntryDto.toEntry() =
+        com.basil.grocyscanner.domain.model.LogEntry(id, fieldId, objectId.toIntOrNull() ?: 0, userId, amount, at, note)
+
     suspend fun lookUp(source: String, code: String): Result<LookupResult> = call { api ->
         val reply = api.lookUpCode(source, code)
         if (!reply.isSuccessful) {
