@@ -149,6 +149,9 @@ object EntityValues {
     fun pictureOf(entity: UserEntity, item: EntityItem): String? =
         entity.fields.firstOrNull { it.onCards && it.type == UserField.IMAGE && !item.values[it.name].isNullOrBlank() }?.let { item.values[it.name] }
 
+    /** The item's own picture: its entity's first picture field, shown at the top of its sheet rather than among the fields. */
+    fun pictureField(entity: UserEntity): UserField? = entity.fields.firstOrNull { it.type == UserField.IMAGE }
+
     /**
      * The items to show, by title (numbers in order), keeping those with every word of [query]
      * somewhere in their title, values or label code, or with [query] as a code (EntityScan): an
@@ -194,6 +197,13 @@ object EntityValues {
     }
 
     fun checklistOf(value: String?): Set<String> = value.orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+
+    /** What a pick-from-a-list field has chosen, in the options' order ("Fiction, Signed"), or null for none. */
+    fun pickedSummary(field: UserField, value: String?): String? {
+        val on = if (field.type == UserField.CHECKLIST) checklistOf(value) else setOfNotNull(value?.takeIf { it.isNotBlank() })
+        val chosen = field.options.filter { it in on } + on.filter { it !in field.options }
+        return chosen.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }
 
     fun parseLink(value: String?): TitledLink {
         val v = value?.trim().orEmpty()

@@ -470,6 +470,8 @@ data class FieldLogDto(
     val people: List<FieldLogPersonDto> = emptyList(),
     val entries: List<FieldLogEntryDto> = emptyList(),
     val me: Int? = null,
+    // Basil Server 0.8.11: whether the caller manages the list, so logs for others; older servers leave it out
+    val manage: Boolean = true,
 )
 
 @Serializable

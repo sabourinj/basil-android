@@ -143,7 +143,14 @@ internal fun LogInput(
         when {
             data == null -> Text("Loading the log…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             canEdit -> {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!data.manage) {
+                    Text(
+                        "Logging as ${FieldLogs.personName(data, who)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("entity_log_as_${field.name}"),
+                    )
+                } else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     data.people.forEach { person ->
                         FilterChip(
                             selected = person.id == who,
@@ -258,7 +265,7 @@ private fun LogHistoryDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                if (canEdit) {
+                                if (canEdit && data.owns(entry)) {
                                     IconButton(onClick = { onDelete(entry) }, modifier = Modifier.testTag("entity_log_delete_${entry.id}")) {
                                         Icon(Icons.Default.Delete, contentDescription = "Delete")
                                     }

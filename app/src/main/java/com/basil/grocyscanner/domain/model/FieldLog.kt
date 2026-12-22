@@ -50,8 +50,15 @@ data class LogEntry(
     val note: String? = null,
 )
 
-/** An entity's log: its people, the entries (newest first), and [me], the signed-in user. */
-data class FieldLogData(val people: List<LogPerson>, val entries: List<LogEntry>, val me: Int?)
+/**
+ * An entity's log: its people, the entries (newest first), and [me], the signed-in user. [manage] says whether
+ * they manage the list (Basil Server 0.8.11): only then do they log for, and delete entries of, anyone else.
+ * An older server doesn't say, so it's taken as yes, as before.
+ */
+data class FieldLogData(val people: List<LogPerson>, val entries: List<LogEntry>, val me: Int?, val manage: Boolean = true) {
+    /** Whether [entry] can be deleted by the signed-in user: any, when they manage the list; else only their own. */
+    fun owns(entry: LogEntry): Boolean = manage || (me != null && entry.userId == me)
+}
 
 enum class LogPeriod(val label: String) { WEEK("This week"), MONTH("This month"), YEAR("This year"), ALL("All time") }
 
@@ -74,8 +81,12 @@ object FieldLogs {
     fun personName(data: FieldLogData, id: Int?): String =
         if (id == null) "Before the log" else data.people.firstOrNull { it.id == id }?.name ?: "Someone"
 
-    /** Who a tap logs for: [saved] (the last picked on this field) if still a person, else the signed-in user, else the first. */
+    /**
+     * Who a tap logs for: [saved] (the last picked on this field) if still a person, else the signed-in user, else the
+     * first. Someone who doesn't manage the list always logs for themselves.
+     */
     fun who(data: FieldLogData, saved: Int?): Int? {
+        if (!data.manage) return data.me
         val ids = data.people.map { it.id }
         return saved?.takeIf { it in ids } ?: data.me?.takeIf { it in ids } ?: ids.firstOrNull()
     }
