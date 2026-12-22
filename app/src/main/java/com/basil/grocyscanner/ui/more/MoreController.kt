@@ -833,6 +833,16 @@ class MoreController(
     /** [code] looked up in [sourceId], for an item's sheet to fill its fields from. */
     suspend fun lookUp(sourceId: String, code: String): Result<LookupResult> = source.lookUp(sourceId, code)
 
+    /** A custom entity's log, of one item or all (Basil Server's field_log). */
+    suspend fun fieldLog(entityId: Int, itemId: Int?): Result<com.basil.grocyscanner.domain.model.FieldLogData> = source.fieldLog(entityId, itemId)
+
+    /** Logs on an item's field; the list's cards are read again for the new total. */
+    suspend fun addFieldLog(entityId: Int, fieldId: Int, itemId: Int, userId: Int?, amount: Double): Result<Pair<com.basil.grocyscanner.domain.model.LogEntry, Double>> =
+        source.addFieldLog(fieldId, itemId, userId, amount).onSuccess { loadItems(entityId) }
+
+    suspend fun deleteFieldLog(entityId: Int, entryId: Int): Result<Double> =
+        source.deleteFieldLog(entryId).onSuccess { loadItems(entityId) }
+
     /** A picture a lookup found, as JPEG bytes to save with the item. */
     suspend fun downloadPicture(url: String): Result<ByteArray> = source.downloadPicture(url)
 

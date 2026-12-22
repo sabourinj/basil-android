@@ -23,7 +23,21 @@ data class FieldDraft(
     val onLabel: Boolean = false,
     // It shows on the list's cards (Grocy's show_as_column_in_tables)
     val onCards: Boolean = true,
+    // Basil Server only (field_log): a Log's unit and step, while its kind is UserField.LOG
+    val unit: String = "",
+    val step: String = "1",
 ) {
+    val isLog: Boolean get() = type == UserField.LOG
+
+    /** The step as a number; null when it isn't one above 0. */
+    val stepValue: Double? get() = step.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
+
+    /** Grocy's type to save: a Log is a whole number field when its step is whole, else a number. */
+    val savedType: String get() = if (!isLog) type else if (stepValue?.let { it % 1.0 == 0.0 } != false) UserField.WHOLE_NUMBER else UserField.NUMBER
+
+    /** The log setting to save, or null for a field that isn't one. */
+    val logSetting: FieldLogSetting? get() = if (isLog) FieldLogSetting(unit.trim().take(24), stepValue ?: 1.0) else null
+
     /** Whether its kind holds a code, so it may scan one and look it up. */
     val holdsCode: Boolean get() = FieldLookup.holdsCode(type)
 
@@ -46,6 +60,7 @@ data class FieldDraft(
         others.any { it.label.equals(caption.trim(), ignoreCase = true) } ->
             FieldProblem("$listName already has a field called ${caption.trim()}.", onName = true)
         isList && choices.isEmpty() -> FieldProblem("Add at least one choice.")
+        isLog && stepValue == null -> FieldProblem("Each tap must add more than 0.")
         else -> null
     }
 
@@ -58,7 +73,12 @@ data class FieldDraft(
          * ([canScan]) a field saved with a lookup but no scan opens with scan on, its lookup kept.
          */
         fun of(field: UserField?, canScan: Boolean = false): FieldDraft = field?.let {
-            FieldDraft(it.label, it.type, it.options.joinToString("\n"), it.required, it.scanBarcode || (canScan && it.lookup != null), it.lookup, it.onLabel, it.onCards)
+            FieldDraft(
+                it.label, if (it.log != null) UserField.LOG else it.type, it.options.joinToString("\n"), it.required,
+                it.scanBarcode || (canScan && it.lookup != null), it.lookup, it.onLabel, it.onCards,
+                unit = it.log?.unit.orEmpty(),
+                step = it.log?.step?.let { s -> if (s % 1.0 == 0.0) s.toLong().toString() else s.toString() } ?: "1",
+            )
         } ?: FieldDraft("")
     }
 }
@@ -87,7 +107,10 @@ object EntitySetup {
         FieldKind(UserField.FILE, "File"),
     )
 
-    fun kindLabel(type: String): String = KINDS.firstOrNull { it.type == type }?.label ?: type
+    /** Basil Server's Log (field_log), offered after the others where the server has it. */
+    val LOG_KIND = FieldKind(UserField.LOG, "Log")
+
+    fun kindLabel(type: String): String = if (type == UserField.LOG) LOG_KIND.label else KINDS.firstOrNull { it.type == type }?.label ?: type
 
     // JavaScript's \s: Java's own leaves out Unicode spaces like the no-break space
     private const val SPACE = "\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF"

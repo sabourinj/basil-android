@@ -29,6 +29,8 @@ data class GrocyFeatures(
     // Basil Server: custom fields that scan a barcode, and that look their code up (grocy has neither)
     val fieldScan: Boolean = false,
     val fieldLookup: Boolean = false,
+    // Basil Server: a custom field can be a Log (field_log)
+    val fieldLog: Boolean = false,
     // Basil Server: custom entities' items have codes of their own and print labels (item_labels)
     val itemLabels: Boolean = false,
     // Basil Server: a custom entity's cards may leave out its items' codes (codes_on_cards)

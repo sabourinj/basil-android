@@ -3,6 +3,7 @@ package com.basil.grocyscanner.ui.more
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -121,6 +122,7 @@ import com.basil.grocyscanner.ui.CameraScanning
 import com.basil.grocyscanner.ui.rememberCameraScanner
 import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.focus.onFocusChanged
 import com.basil.grocyscanner.domain.model.UserEntity
@@ -170,7 +172,13 @@ fun EntityScreen(
     onFind: (String) -> Unit = {},
     // A scanned code nothing has: a new item with it in its scan field (null: no button)
     onAddWithCode: ((String) -> Unit)? = null,
+    // Basil Server's Log fields: the list's Report reads its log (null hides Report)
+    logReport: (suspend (entityId: Int, itemId: Int?) -> Result<com.basil.grocyscanner.domain.model.FieldLogData>)? = null,
 ) {
+    var reporting by remember { mutableStateOf(false) }
+    if (reporting && logReport != null) {
+        FieldLogReportDialog(entity, state.items[entity.id].orEmpty(), logReport, onDismiss = { reporting = false })
+    }
     val focusManager = LocalFocusManager.current
     val items = state.items[entity.id]
     val shown = remember(entity, items, state.query, filters) { items?.let { EntityFilters.apply(entity, EntityValues.search(entity, it, state.query), filters) } }
@@ -188,6 +196,14 @@ fun EntityScreen(
         }
         if (entity.fields.isEmpty() && onFields != null) {
             item { FieldsButton(onFields, Modifier.padding(bottom = 12.dp)) }
+        }
+        if (logReport != null && entity.fields.any { it.log != null }) {
+            item {
+                OutlinedButton(onClick = { reporting = true }, modifier = Modifier.padding(bottom = 10.dp).testTag("entity_log_report_open")) {
+                    Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Report", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
         }
         if (entity.fields.isNotEmpty()) {
             item {
@@ -589,11 +605,20 @@ fun EntityItemSheet(
     scans: Flow<String>? = null,
     // The list's items: a text field suggests the values they already use
     items: List<EntityItem> = emptyList(),
+    // Basil Server's Log fields (field_log): null where the server has none
+    logs: FieldLogActions? = null,
 ) {
     val values = remember(edit) { mutableStateMapOf<String, String>().apply { putAll(edit.values) } }
+    val logFields = remember(entity) { entity.fields.filter { it.log != null }.map { it.name }.toSet() }
+    var logData by remember(edit) { mutableStateOf<com.basil.grocyscanner.domain.model.FieldLogData?>(null) }
+    LaunchedEffect(edit, logs) {
+        val itemId = edit.itemId
+        if (logs != null && itemId != null && logFields.isNotEmpty()) logs.load(entity.id, itemId).onSuccess { logData = it }
+    }
     val pools = remember(edit, entity) { entity.fields.mapNotNull { f -> FieldSuggestions.pool(f, items, edit.itemId)?.let { f.name to it } }.toMap() }
     // Saved values: a field still being typed in gets the list's spelling too, since tapping Save keeps its focus
-    fun saving(): Map<String, String> = values.toMap().mapValues { (name, v) -> pools[name]?.let { FieldSuggestions.match(it, v)?.snap } ?: v }
+    // A log's value is its total, which the server keeps: it's never sent
+    fun saving(): Map<String, String> = values.toMap().filterKeys { it !in logFields }.mapValues { (name, v) -> pools[name]?.let { FieldSuggestions.match(it, v)?.snap } ?: v }
     // New pictures by field, waiting to be uploaded with the item
     val pictures = remember(edit) { mutableStateMapOf<String, ByteArray>() }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -670,6 +695,27 @@ fun EntityItemSheet(
                 )
                 if (edit.itemId != null && labelActions != null) ItemLabelSection(code, labelActions)
                 FieldLookup.formOrder(entity.fields, canScan).forEach { field ->
+                    if (field.log != null && logs != null) {
+                        LogInput(
+                            entity = entity,
+                            field = field,
+                            itemId = edit.itemId,
+                            total = values[field.name].orEmpty(),
+                            data = logData,
+                            canEdit = canEdit,
+                            actions = logs,
+                            onLogged = { entry, total ->
+                                values[field.name] = total.toString()
+                                logData = logData?.let { it.copy(entries = listOf(entry) + it.entries) }
+                            },
+                            onDeleted = { entryId, total ->
+                                values[field.name] = total.toString()
+                                logData = logData?.let { it.copy(entries = it.entries.filter { e -> e.id != entryId }) }
+                            },
+                            onMessage = { text, error -> sheetMessage(text, error) },
+                        )
+                        return@forEach
+                    }
                     val scans = canEdit && canScan && hasCamera && field.scanBarcode && FieldLookup.holdsCode(field.type)
                     FieldInput(
                         field = field,
@@ -739,7 +785,7 @@ private fun FieldInput(
     // Leaving the field: the list's spelling of the same value, or one a letter or two away to offer
     var matched by remember(field.name) { mutableStateOf<ValueMatch?>(null) }
     @Composable
-    fun text(keyboard: KeyboardType = KeyboardType.Text, multiLine: Boolean = false, placeholder: String? = null) {
+    fun text(keyboard: KeyboardType = KeyboardType.Text, multiLine: Boolean = false, placeholder: String? = null, stepper: Boolean = false) {
         var focused by remember { mutableStateOf(false) }
         Column {
             OutlinedTextField(
@@ -755,6 +801,18 @@ private fun FieldInput(
                     onScan != null -> ({
                         IconButton(onClick = onScan, modifier = Modifier.testTag("entity_field_scan_${field.name}")) {
                             Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan a barcode into ${field.label}", tint = MaterialTheme.colorScheme.secondary)
+                        }
+                    })
+                    // A whole number counts down and up with − and + at the field's end
+                    stepper -> ({
+                        val step = { by: Long -> onChange(((value.trim().toLongOrNull() ?: 0L) + by).toString()) }
+                        Row {
+                            IconButton(onClick = { step(-1) }, modifier = Modifier.testTag("entity_field_less_${field.name}")) {
+                                Icon(Icons.Default.Remove, contentDescription = "One less")
+                            }
+                            IconButton(onClick = { step(1) }, modifier = Modifier.testTag("entity_field_more_${field.name}")) {
+                                Icon(Icons.Default.Add, contentDescription = "One more")
+                            }
                         }
                     })
                     else -> null
@@ -789,7 +847,7 @@ private fun FieldInput(
     }
     when (field.type) {
         UserField.LONG_TEXT -> text(multiLine = true)
-        UserField.WHOLE_NUMBER -> text(KeyboardType.Number)
+        UserField.WHOLE_NUMBER -> text(KeyboardType.Number, stepper = true)
         UserField.NUMBER, UserField.MONEY -> text(KeyboardType.Decimal)
         UserField.LINK -> Column {
             text(KeyboardType.Uri, placeholder = "https://")

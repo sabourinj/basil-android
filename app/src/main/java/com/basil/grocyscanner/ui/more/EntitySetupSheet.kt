@@ -486,6 +486,8 @@ fun FieldDialog(
     sources: List<FieldLookupSource>? = null,
     // Basil Server's item_labels: Print on label
     canLabel: Boolean = false,
+    // Basil Server's field_log: the Log kind
+    canLog: Boolean = false,
     // What stopped the last save: shown here, the dialog and what was typed staying
     error: FieldProblem? = null,
     onEdited: () -> Unit = {},
@@ -527,12 +529,37 @@ fun FieldDialog(
                 )
                 Text("Kind", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    EntitySetup.KINDS.forEach { kind ->
+                    (EntitySetup.KINDS + listOfNotNull(EntitySetup.LOG_KIND.takeIf { canLog || draft.isLog })).forEach { kind ->
                         FilterChip(
                             selected = draft.type == kind.type,
                             onClick = { draft = draft.copy(type = kind.type) },
                             label = { Text(kind.label) },
                             modifier = Modifier.testTag("entity_field_kind_${kind.type}"),
+                        )
+                    }
+                }
+                if (draft.isLog) {
+                    Text(
+                        "Each time is logged with who and when, like minutes read or a tool used, and the field shows the total. The list's Report adds them up by person.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = draft.unit,
+                            onValueChange = { draft = draft.copy(unit = it.take(24)) },
+                            label = { Text("Counts") },
+                            placeholder = { Text("minutes") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("entity_field_log_unit"),
+                        )
+                        OutlinedTextField(
+                            value = draft.step,
+                            onValueChange = { draft = draft.copy(step = it) },
+                            label = { Text("Each tap adds") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f).testTag("entity_field_log_step"),
                         )
                     }
                 }

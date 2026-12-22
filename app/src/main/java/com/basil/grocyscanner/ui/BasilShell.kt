@@ -29,6 +29,7 @@ import com.basil.grocyscanner.ui.more.ChoresScreen
 import com.basil.grocyscanner.ui.more.EntityItemSheet
 import com.basil.grocyscanner.ui.more.EntitySetupSheet
 import com.basil.grocyscanner.ui.more.FieldDialog
+import com.basil.grocyscanner.ui.more.FieldLogActions
 import com.basil.grocyscanner.ui.more.ItemLabelActions
 import com.basil.grocyscanner.domain.model.ItemLabels
 import com.basil.grocyscanner.ui.more.EntityScreen
@@ -786,6 +787,7 @@ fun BasilShell(
                                                 onScanSearch = if (cameraSearch) openListCamera else null,
                                                 onFind = { viewModel.more.findInList(entity.id, it) },
                                                 onAddWithCode = if (features.canEntity(entity.id, "edit")) ({ code -> viewModel.more.openItem(entity.id, null, code) }) else null,
+                                                logReport = if (features.fieldLog) viewModel.more::fieldLog else null,
                                             )
                                         }
                                     }
@@ -974,6 +976,7 @@ fun BasilShell(
                 canLookUp = features.fieldLookup,
                 sources = entities.lookupSources,
                 canLabel = features.itemLabels,
+                canLog = features.fieldLog,
             )
         }
     }
@@ -1016,6 +1019,11 @@ fun BasilShell(
                     viewModel.more.saveItem(values, pictures, print = true)
                 }) else null,
                 scans = viewModel.more.sheetScans,
+                logs = if (!features.fieldLog) null else FieldLogActions(
+                    load = viewModel.more::fieldLog,
+                    add = viewModel.more::addFieldLog,
+                    delete = viewModel.more::deleteFieldLog,
+                ),
             )
         }
     }
