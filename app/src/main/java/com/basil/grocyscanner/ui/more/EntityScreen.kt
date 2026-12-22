@@ -121,6 +121,7 @@ import com.basil.grocyscanner.ui.CameraScanning
 import com.basil.grocyscanner.ui.rememberCameraScanner
 import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.focus.onFocusChanged
 import com.basil.grocyscanner.domain.model.UserEntity
@@ -739,7 +740,7 @@ private fun FieldInput(
     // Leaving the field: the list's spelling of the same value, or one a letter or two away to offer
     var matched by remember(field.name) { mutableStateOf<ValueMatch?>(null) }
     @Composable
-    fun text(keyboard: KeyboardType = KeyboardType.Text, multiLine: Boolean = false, placeholder: String? = null) {
+    fun text(keyboard: KeyboardType = KeyboardType.Text, multiLine: Boolean = false, placeholder: String? = null, stepper: Boolean = false) {
         var focused by remember { mutableStateOf(false) }
         Column {
             OutlinedTextField(
@@ -755,6 +756,18 @@ private fun FieldInput(
                     onScan != null -> ({
                         IconButton(onClick = onScan, modifier = Modifier.testTag("entity_field_scan_${field.name}")) {
                             Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan a barcode into ${field.label}", tint = MaterialTheme.colorScheme.secondary)
+                        }
+                    })
+                    // A whole number counts down and up with − and + at the field's end
+                    stepper -> ({
+                        val step = { by: Long -> onChange(((value.trim().toLongOrNull() ?: 0L) + by).toString()) }
+                        Row {
+                            IconButton(onClick = { step(-1) }, modifier = Modifier.testTag("entity_field_less_${field.name}")) {
+                                Icon(Icons.Default.Remove, contentDescription = "One less")
+                            }
+                            IconButton(onClick = { step(1) }, modifier = Modifier.testTag("entity_field_more_${field.name}")) {
+                                Icon(Icons.Default.Add, contentDescription = "One more")
+                            }
                         }
                     })
                     else -> null
@@ -789,7 +802,7 @@ private fun FieldInput(
     }
     when (field.type) {
         UserField.LONG_TEXT -> text(multiLine = true)
-        UserField.WHOLE_NUMBER -> text(KeyboardType.Number)
+        UserField.WHOLE_NUMBER -> text(KeyboardType.Number, stepper = true)
         UserField.NUMBER, UserField.MONEY -> text(KeyboardType.Decimal)
         UserField.LINK -> Column {
             text(KeyboardType.Uri, placeholder = "https://")
