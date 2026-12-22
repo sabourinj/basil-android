@@ -388,6 +388,7 @@ class GrocyHouseholdSource(
             people = dto.people.map { com.basil.grocyscanner.domain.model.LogPerson(it.id, it.name) },
             entries = dto.entries.map { it.toEntry() },
             me = dto.me,
+            manage = dto.manage,
         )
     }
 

@@ -89,4 +89,18 @@ class FieldLogTest {
         assertEquals("Before the log", FieldLogs.personName(data, null))
         assertEquals("1.5 hours", FieldLogs.amount(1.5, "hours", Locale.US))
     }
+
+    @Test
+    fun `without manage you log for yourself and delete only your own`() {
+        val people = listOf(LogPerson(2, "Sam"), LogPerson(3, "Alex"))
+        val mine = LogEntry(1, 10, 7, 2, 20.0, "2030-03-04 18:00:00")
+        val theirs = LogEntry(2, 10, 7, 3, 35.0, "2030-03-05 18:00:00")
+        val sam = FieldLogData(people, listOf(theirs, mine), me = 2, manage = false)
+        assertEquals(2, FieldLogs.who(sam, saved = 3))  // a pick saved earlier doesn't count
+        assertEquals(true, sam.owns(mine))
+        assertEquals(false, sam.owns(theirs))
+        val manager = sam.copy(manage = true)
+        assertEquals(3, FieldLogs.who(manager, saved = 3))
+        assertEquals(true, manager.owns(theirs))
+    }
 }
