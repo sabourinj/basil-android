@@ -140,7 +140,8 @@ object MealPlanMapper {
                     id = row.id,
                     kind = MealPlanKind.NOTE,
                     title = note,
-                    detail = if (row.basilSchool == true) "School menu" else null,
+                    // A school meal says so with its icon
+                    detail = null,
                     imageUrl = GrocyMapper.buildUserfilePictureUrl(
                         serverUrl,
                         userfields[GrocyMapper.USERFIELD_MEAL_PICTURE]?.toString(),

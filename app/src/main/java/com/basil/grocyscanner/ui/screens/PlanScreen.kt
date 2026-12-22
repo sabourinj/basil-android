@@ -1308,7 +1308,8 @@ private fun EntryCard(
                         color = if (entry.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     )
                     val chips = buildList {
-                        if (entry.done) add(Chip("DONE", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant))
+                        // A school meal is done on its own once it's eaten: the struck-through name says so
+                        if (entry.done) { if (!entry.school) add(Chip("DONE", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)) }
                         else when {
                             entry.missingCount == 0 -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
                             (entry.missingCount ?: 0) > 0 -> add(Chip("MISSING ${entry.missingCount}", MissingContainer, MissingContent))
@@ -1529,7 +1530,7 @@ private fun EntryMenu(
             Icon(Icons.Default.MoreVert, contentDescription = "Meal options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            // A school meal is only hidden: it's eaten at school, not marked done
+            // A school meal is only hidden: it's done on its own once it's eaten
             if (hideFor != null) {
                 DropdownMenuItem(
                     text = { Text("Hide for $hideFor") },

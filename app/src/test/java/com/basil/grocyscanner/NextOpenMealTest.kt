@@ -93,7 +93,7 @@ class NextOpenMealTest {
         val w = week(listOf(school, note(3, today.minusDays(1), 2), note(4, today.minusDays(1), 1)))
         val entry = w.days.first { it.date == today }.sections.single().entries.single()
         assertEquals(true, entry.school)
-        assertEquals("School menu", entry.detail)
+        assertEquals(null, entry.detail)  // its icon says so
         // Breakfast's time has come, but it was the school's: last night's dinner and breakfast instead
         assertEquals(listOf(3, 4), w.lastMealEntries(today, LocalTime.of(12, 0)).map { it.id })
     }
