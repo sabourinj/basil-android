@@ -632,10 +632,11 @@ fun BasilShell(
                                 when (selectedTab) {
                                     // Stock, Shop and Plan refresh with a pull down, so no sync button
                                     BasilTab.INVENTORY -> if (stockEdit) auditAction()
+                                    // Leftovers sit beside the gear, where Plan has them
                                     BasilTab.SCAN -> {
                                         scanActions()
-                                        leftoverAction()
                                         transferAction()
+                                        leftoverAction()
                                     }
                                     // Leftovers from the meal just eaten, where the meals are
                                     BasilTab.PLAN -> if (stockEdit) leftoverAction()
