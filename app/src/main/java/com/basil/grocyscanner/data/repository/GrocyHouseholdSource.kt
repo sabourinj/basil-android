@@ -44,6 +44,7 @@ import com.basil.grocyscanner.domain.model.ChoreLogEntry
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeIngredients
+import com.basil.grocyscanner.domain.model.RecipeSteps
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -105,6 +106,7 @@ class GrocyHouseholdSource(
             fieldLog = info?.fieldLog == true,
             itemLabels = info?.itemLabels == true,
             codesOnCards = info?.codesOnCards == true,
+            recipeSteps = info?.recipeSteps == true,
         ).also { features -> saveMenu { it.copy(features = features) } }
     }
 
@@ -144,6 +146,19 @@ class GrocyHouseholdSource(
 
     suspend fun ingredients(recipeId: Int): Result<RecipeIngredients> = call { api ->
         RecipeMapper.toIngredients(api.getRecipeIngredients(recipeId), products, units, conversions)
+    }
+
+    /** A recipe's steps: Basil Server's, or read from its description on Grocy. */
+    suspend fun steps(recipe: Recipe, onServer: Boolean): Result<List<String>> = call { api ->
+        if (onServer) runCatchingIo { api.getRecipeSteps(recipe.id).steps } ?: RecipeSteps.split(recipe.description)
+        else RecipeSteps.split(recipe.description)
+    }
+
+    /** Saves a recipe's steps, and Grocy's description to match: by Basil Server, or as a numbered list. */
+    suspend fun saveSteps(recipeId: Int, steps: List<String>, onServer: Boolean): Result<Unit> = call { api ->
+        if (onServer) api.putRecipeSteps(recipeId, steps)
+        else api.updateObject("recipes", recipeId, JsonObject(mapOf("description" to kotlinx.serialization.json.JsonPrimitive(RecipeSteps.render(steps))))).orThrow()
+        Unit
     }
 
     suspend fun setServings(recipeId: Int, servings: Double): Result<Unit> = call { api ->

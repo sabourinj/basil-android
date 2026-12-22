@@ -23,6 +23,7 @@ import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeFilter
 import com.basil.grocyscanner.domain.model.RecipeIngredients
 import com.basil.grocyscanner.domain.model.RecipeList
+import com.basil.grocyscanner.domain.model.RecipeSteps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import com.basil.grocyscanner.domain.model.EntityScan
@@ -55,6 +56,12 @@ data class RecipesUiState(
     val ingredientsError: String? = null,
     // Cooking, adding to the list or planning: its buttons wait
     val isBusy: Boolean = false,
+    // The open recipe's instructions as steps; null until read
+    val steps: List<String>? = null,
+    // Cooking mode: the open recipe full screen, one step at a time
+    val cooking: Boolean = false,
+    // The open recipe's steps in their editor
+    val editingSteps: Boolean = false,
 ) {
     val shown: List<Recipe> get() = RecipeList.filter(recipes, filter, query, ingredientNames)
     val open: Recipe? get() = openId?.let { id -> recipes.firstOrNull { it.id == id } }
@@ -246,11 +253,48 @@ class MoreController(
     fun setRecipeFilter(filter: RecipeFilter) = _recipes.update { it.copy(filter = filter) }
 
     fun openRecipe(id: Int) {
-        _recipes.update { it.copy(openId = id, ingredients = null, ingredientsError = null) }
+        _recipes.update { it.copy(openId = id, ingredients = null, ingredientsError = null, steps = null, cooking = false, editingSteps = false) }
         loadIngredients(id)
+        loadSteps(id)
     }
 
-    fun closeRecipe() = _recipes.update { it.copy(openId = null, ingredients = null, ingredientsError = null) }
+    fun closeRecipe() = _recipes.update {
+        it.copy(openId = null, ingredients = null, ingredientsError = null, steps = null, cooking = false, editingSteps = false)
+    }
+
+    private fun loadSteps(id: Int) {
+        val recipe = _recipes.value.recipes.firstOrNull { it.id == id } ?: return
+        scope.launch {
+            val steps = source.steps(recipe, _features.value.recipeSteps).getOrElse { RecipeSteps.split(recipe.description) }
+            _recipes.update { if (it.openId == id) it.copy(steps = steps) else it }
+        }
+    }
+
+    /** Cooking mode for the open recipe, or out of it. */
+    fun setCooking(on: Boolean) = _recipes.update { it.copy(cooking = on && !it.steps.isNullOrEmpty()) }
+
+    fun setEditingSteps(on: Boolean) = _recipes.update { it.copy(editingSteps = on) }
+
+    /** Saves the open recipe's steps (Basil Server keeps them; on Grocy, its description). */
+    fun saveSteps(id: Int, steps: List<String>) {
+        if (needsServer("Saving the steps")) return
+        val recipe = _recipes.value.recipes.firstOrNull { it.id == id } ?: return
+        val clean = RecipeSteps.clean(steps)
+        busyRecipe {
+            source.saveSteps(id, clean, _features.value.recipeSteps)
+                .onSuccess {
+                    _recipes.update { state ->
+                        state.copy(
+                            steps = if (state.openId == id) clean else state.steps,
+                            editingSteps = false,
+                            recipes = state.recipes.map { if (it.id == id) it.copy(description = RecipeSteps.render(clean), instructions = clean.joinToString("\n")) else it },
+                        )
+                    }
+                    message("Saved the steps of ${recipe.name}")
+                }
+                .onFailure { e -> message("Couldn't save the steps: ${e.message}") }
+        }
+    }
 
     private fun loadIngredients(id: Int) {
         scope.launch {

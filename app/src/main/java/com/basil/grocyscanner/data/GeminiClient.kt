@@ -43,16 +43,21 @@ class GeminiClient(private val client: HttpClient) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** The reply to [prompt] as text: JSON text when [jsonReply], which Gemini then guarantees. */
+    /**
+     * The reply to [prompt] as text: JSON text when [jsonReply], which Gemini then guarantees, in
+     * the shape of [schema] when one is given (Gemini's structured output).
+     */
     suspend fun generateText(
         access: GeminiAccess,
         model: String,
         prompt: String,
         temperature: Float = 0.0f,
         jsonReply: Boolean = true,
+        schema: JsonObject? = null,
     ): String {
         val body = request(prompt) {
             if (jsonReply) put("responseMimeType", "application/json")
+            if (jsonReply && schema != null) put("responseSchema", schema)
             put("temperature", temperature)
         }
         return replyText(post(access, model, body))

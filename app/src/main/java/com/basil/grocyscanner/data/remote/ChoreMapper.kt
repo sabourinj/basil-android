@@ -37,6 +37,8 @@ data class GrocyFeatures(
     val codesOnCards: Boolean = false,
     // Grocy's label printer is turned on (FEATURE_FLAG_LABEL_PRINTER), so Print label shows
     val labelPrinter: Boolean = true,
+    // Basil Server: recipes keep their instructions as steps (recipe_steps)
+    val recipeSteps: Boolean = false,
 ) {
     /** Whether this user has at least [level] ("view", "edit" or "manage") in [module]. */
     fun can(module: String, level: String): Boolean {

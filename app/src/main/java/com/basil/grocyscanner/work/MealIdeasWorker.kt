@@ -48,7 +48,9 @@ class MealIdeasWorker(context: Context, params: WorkerParameters) : CoroutineWor
             ?: return fail("Couldn't get meal ideas: the request went missing. Try again.")
 
         return try {
-            val reply = EnrichmentWorker.askGeminiJsonText(key, GeminiConfig.model(prefs), prompt, temperature = 0.7f)
+            val reply = EnrichmentWorker.askGeminiJsonText(
+                key, GeminiConfig.model(prefs), prompt, temperature = 0.7f, schema = MealSuggestions.SCHEMA,
+            )
             val suggestions = MealSuggestions.parse(reply)
             if (suggestions.isEmpty()) return fail("Gemini didn't come up with anything. Try again.")
             replyFile(applicationContext).writeText(reply)

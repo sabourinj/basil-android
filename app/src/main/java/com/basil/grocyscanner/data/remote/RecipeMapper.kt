@@ -32,6 +32,7 @@ object RecipeMapper {
                     missingCount = f?.takeIf { it.hasIngredients }?.missingProductsCount,
                     costs = f?.costs?.takeIf { it > 0 },
                     dueScore = f?.dueScore ?: 0.0,
+                    description = dto.description.orEmpty(),
                 )
             }
     }

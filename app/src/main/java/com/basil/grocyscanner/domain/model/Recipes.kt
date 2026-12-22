@@ -29,6 +29,8 @@ data class Recipe(
     val costs: Double?,
     // Higher when ingredients are due soon
     val dueScore: Double,
+    // Grocy's description, as HTML: the instructions, which the steps are read from on Grocy
+    val description: String = "",
 )
 
 /** One ingredient of a recipe as it shows: how much, and whether stock covers it. */

@@ -119,6 +119,28 @@ class GeminiClientTest {
     }
 
     @Test
+    fun `meal ideas send the reply's shape for structured output`() = runBlocking {
+        val reply = """{"candidates":[{"content":{"parts":[{"text":"{}"}]}}]}"""
+        gemini(reply).generateText(
+            GeminiAccess.OwnKey("k"), "gemini-flash-latest", "ideas", temperature = 0.7f,
+            schema = com.basil.grocyscanner.domain.model.MealSuggestions.SCHEMA,
+        )
+        val schema = sentConfig()["responseSchema"]!!.jsonObject
+        assertEquals("OBJECT", schema["type"]!!.jsonPrimitive.content)
+        val idea = schema["properties"]!!.jsonObject["suggestions"]!!.jsonObject["items"]!!.jsonObject
+        val ingredient = idea["properties"]!!.jsonObject["ingredients"]!!.jsonObject["items"]!!.jsonObject
+        assertEquals(
+            listOf("stock", "staple", "buy"),
+            ingredient["properties"]!!.jsonObject["from"]!!.jsonObject["enum"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals("NUMBER", ingredient["properties"]!!.jsonObject["amount"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+
+        // Without one, no schema goes
+        gemini(reply).generateText(GeminiAccess.OwnKey("k"), "m", "x")
+        assertFalse(sentConfig().containsKey("responseSchema"))
+    }
+
+    @Test
     fun `picture comes back decoded, under either field name`() = runBlocking {
         val bytes = byteArrayOf(1, 2, 3, 4, 5)
         val b64 = java.util.Base64.getEncoder().encodeToString(bytes)

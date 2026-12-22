@@ -61,6 +61,12 @@ data class GrocySystemInfoDto(
     /** Each user's sort, Chores view and list views, kept by the server (Basil Server's /basil/me/views). */
     val viewPrefs: Boolean get() = server?.features.orEmpty().contains("view_prefs")
 
+    /**
+     * Recipes keep their instructions as steps (Basil Server's /basil/recipes/{id}/steps), and a meal
+     * idea becomes a recipe with its ingredients matched to products (POST /basil/recipes).
+     */
+    val recipeSteps: Boolean get() = server?.features.orEmpty().contains("recipe_steps")
+
     /** A phone names its own API key after pairing (Basil Server's PUT /basil/me/key). */
     val keyNames: Boolean get() = server?.features.orEmpty().contains("key_names")
 
@@ -650,6 +656,51 @@ data class GrocyUnitConversionDto(
     val factor: GrocyDoubleOrNull = null,
 )
 
+/** Basil Server's /api/basil/recipes/{id}/steps: a recipe's instructions as steps. */
+@Serializable
+data class BasilRecipeStepsDto(
+    val steps: List<String> = emptyList(),
+    // Basil's saved steps; false when read from the description
+    val saved: Boolean = false,
+)
+
+/** One ingredient of a meal idea for Basil Server's POST /api/basil/recipes. */
+@Serializable
+data class BasilIdeaIngredientDto(
+    val name: String,
+    val amount: Double? = null,
+    val unit: String = "",
+    @SerialName("stock_item") val stockItem: String = "",
+    // stock, staple or buy
+    val from: String = "stock",
+)
+
+/** A meal idea to make into a recipe (Basil Server's POST /api/basil/recipes). */
+@Serializable
+data class BasilRecipeFromIdeaDto(
+    val name: String,
+    val servings: Double,
+    val steps: List<String>,
+    val ingredients: List<BasilIdeaIngredientDto>,
+)
+
+@Serializable
+data class BasilMadeIngredientDto(
+    val name: String = "",
+    @SerialName("product_id") val productId: Int? = null,
+    @SerialName("product_name") val productName: String? = null,
+    // A new product was made for it
+    val created: Boolean = false,
+    // Left out: a pantry staple no product matches
+    val skipped: Boolean = false,
+)
+
+@Serializable
+data class BasilRecipeMadeDto(
+    @SerialName("created_object_id") val createdObjectId: Int = 0,
+    val ingredients: List<BasilMadeIngredientDto> = emptyList(),
+)
+
 @Serializable
 data class GrocyRecipeShoppingListRequest(
     val excludedProductIds: List<Int> = emptyList(),
@@ -1121,6 +1172,16 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
             "recipes/$recipeId/add-not-fulfilled-products-to-shoppinglist",
             json(GrocyRecipeShoppingListRequest()),
         )
+
+    // Basil Server: a recipe's steps, and a meal idea as a recipe
+    suspend fun getRecipeSteps(recipeId: Int): BasilRecipeStepsDto = get("basil/recipes/$recipeId/steps")
+
+    suspend fun putRecipeSteps(recipeId: Int, steps: List<String>): BasilRecipeStepsDto =
+        send(HttpMethod.Put, "basil/recipes/$recipeId/steps", json(JsonObject(mapOf("steps" to JsonArray(steps.map { JsonPrimitive(it) })))))
+            .orThrow().decode()
+
+    suspend fun createRecipeFromIdea(body: BasilRecipeFromIdeaDto): BasilRecipeMadeDto =
+        send(HttpMethod.Post, "basil/recipes", json(body)).orThrow().decode()
 
     suspend fun createMealPlanRecipe(body: GrocyMealPlanRecipeRequest): GrocyReply =
         send(HttpMethod.Post, "objects/meal_plan", json(body))
