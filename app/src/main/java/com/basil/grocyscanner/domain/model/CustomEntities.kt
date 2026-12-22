@@ -149,6 +149,9 @@ object EntityValues {
     fun pictureOf(entity: UserEntity, item: EntityItem): String? =
         entity.fields.firstOrNull { it.onCards && it.type == UserField.IMAGE && !item.values[it.name].isNullOrBlank() }?.let { item.values[it.name] }
 
+    /** The item's own picture: its entity's first picture field, shown at the top of its sheet rather than among the fields. */
+    fun pictureField(entity: UserEntity): UserField? = entity.fields.firstOrNull { it.type == UserField.IMAGE }
+
     /**
      * The items to show, by title (numbers in order), keeping those with every word of [query]
      * somewhere in their title, values or label code, or with [query] as a code (EntityScan): an

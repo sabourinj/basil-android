@@ -103,4 +103,16 @@ class FieldLogTest {
         assertEquals(3, FieldLogs.who(manager, saved = 3))
         assertEquals(true, manager.owns(theirs))
     }
+
+    @Test
+    fun `an item's picture is its list's first picture field`() {
+        val fields = listOf(
+            UserField("title", "Title", UserField.TEXT),
+            UserField("cover", "Cover", UserField.IMAGE),
+            UserField("back", "Back", UserField.IMAGE),
+        )
+        val books = UserEntity(id = 2, name = "books", caption = "Books", description = null, fields = fields)
+        assertEquals("cover", EntityValues.pictureField(books)?.name)
+        assertEquals(null, EntityValues.pictureField(books.copy(fields = fields.take(1))))
+    }
 }
