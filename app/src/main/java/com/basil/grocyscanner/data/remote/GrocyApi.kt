@@ -554,7 +554,16 @@ data class GrocyRecipeFulfillmentDto(
     val costs: GrocyDoubleOrNull = null,
     // Higher when ingredients are due soon
     @SerialName("due_score") val dueScore: GrocyDoubleOrNull = null,
-)
+    // Null for a recipe with no ingredients yet; left out by an older cache or server
+    @SerialName("product_names_comma_separated") val productNames: String? = NOT_SENT,
+) {
+    /** Grocy calls a recipe with no ingredients fulfilled, though there's nothing to have in stock. */
+    val hasIngredients: Boolean get() = !productNames.isNullOrBlank()
+
+    companion object {
+        const val NOT_SENT = "?"
+    }
+}
 
 /** One ingredient of a recipe with what stock has of it (Grocy's recipes_pos_resolved). */
 @Serializable

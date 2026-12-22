@@ -29,7 +29,7 @@ object RecipeMapper {
                     servings = dto.desiredServings?.takeIf { it > 0 } ?: base,
                     instructions = ShoppingListNote.htmlToPlainText(dto.description.orEmpty()),
                     readiness = readinessOf(f),
-                    missingCount = f?.missingProductsCount,
+                    missingCount = f?.takeIf { it.hasIngredients }?.missingProductsCount,
                     costs = f?.costs?.takeIf { it > 0 },
                     dueScore = f?.dueScore ?: 0.0,
                 )
@@ -37,7 +37,7 @@ object RecipeMapper {
     }
 
     fun readinessOf(f: GrocyRecipeFulfillmentDto?): RecipeReadiness = when {
-        f == null -> RecipeReadiness.UNKNOWN
+        f == null || !f.hasIngredients -> RecipeReadiness.UNKNOWN
         f.needFulfilled == 1 -> RecipeReadiness.READY
         f.needFulfilledWithShoppingList == 1 -> RecipeReadiness.ON_LIST
         else -> RecipeReadiness.MISSING

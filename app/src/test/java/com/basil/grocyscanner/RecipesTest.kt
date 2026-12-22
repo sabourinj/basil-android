@@ -70,6 +70,22 @@ class RecipesTest {
         assertEquals(7.0, dto.dueScore!!, 0.0)
     }
 
+    @Test
+    fun `a recipe with no ingredients isn't ready or missing anything`() {
+        val json = """[{"recipe_id":5,"need_fulfilled":1,"need_fulfilled_with_shopping_list":1,"missing_products_count":0,"product_names_comma_separated":null},
+            {"recipe_id":6,"need_fulfilled":1,"missing_products_count":0,"product_names_comma_separated":"Eggs,Milk"},
+            {"recipe_id":7,"need_fulfilled":1,"missing_products_count":0}]"""
+        val rows = GrocyJson.decodeFromString<List<GrocyRecipeFulfillmentDto>>(json)
+        val recipes = RecipeMapper.toRecipes((5..7).map { GrocyRecipeDto(id = it, name = "R$it") }, rows, server)
+        assertEquals(RecipeReadiness.UNKNOWN, recipes[0].readiness)
+        assertNull(recipes[0].missingCount)
+        assertEquals(RecipeReadiness.READY, recipes[1].readiness)
+        // From a cache or server that doesn't send the names: as before
+        assertEquals(RecipeReadiness.READY, recipes[2].readiness)
+        assertEquals(0, RecipeList.count(recipes, RecipeFilter.MISSING))
+        assertEquals(2, RecipeList.count(recipes, RecipeFilter.READY))
+    }
+
     private fun recipe(id: Int, name: String, readiness: RecipeReadiness, dueScore: Double = 0.0, instructions: String = "") = Recipe(
         id = id, name = name, pictureUrl = null, baseServings = 1.0, servings = 1.0, instructions = instructions,
         readiness = readiness, missingCount = null, costs = null, dueScore = dueScore,
