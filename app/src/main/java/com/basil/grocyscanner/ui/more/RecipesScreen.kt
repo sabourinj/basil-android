@@ -189,7 +189,12 @@ private fun RecipeCard(recipe: Recipe, onClick: () -> Unit) {
 private fun ReadinessTag(recipe: Recipe) {
     when (recipe.readiness) {
         RecipeReadiness.READY -> Tag("READY TO COOK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
-        RecipeReadiness.ON_LIST -> Tag("MISSING ONES ON THE LIST", AmberContainer, AmberContent)
+        // What's missing is already on the shopping list, as Basil Web says it
+        RecipeReadiness.ON_LIST -> Tag(
+            recipe.missingCount?.takeIf { it > 0 }?.let { "MISSING $it, ON YOUR LIST" } ?: "MISSING ITEMS ON YOUR LIST",
+            AmberContainer,
+            AmberContent,
+        )
         RecipeReadiness.MISSING -> Tag(
             recipe.missingCount?.takeIf { it > 0 }?.let { "MISSING $it" } ?: "MISSING SOME",
             RedContainer,
