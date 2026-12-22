@@ -438,6 +438,25 @@ data class GrocyMealPlanEntryDto(
     val done: GrocyIntOrNull = null,
     // Grocy adds the entry's userfields, e.g. Basil's instructions and picture
     val userfields: GrocyFieldsOrNull = null,
+    // Basil Server's: a meal from the school's menu, which stays on its day (null on grocy)
+    @SerialName("basil_school") val basilSchool: Boolean? = null,
+)
+
+/** Basil Server's /api/basil/school-meals/hidden: school meals hidden for their day, to show again. */
+@Serializable
+data class HiddenSchoolMealsDto(val meals: List<HiddenSchoolMealDto> = emptyList())
+
+@Serializable
+data class HiddenSchoolMealDto(
+    val day: String = "",
+    @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
+    val note: String = "",
+)
+
+@Serializable
+data class ShowSchoolMealRequest(
+    val day: String,
+    @SerialName("section_id") val sectionId: Int,
 )
 
 // A note on a day of the meal planner, in a section or none
@@ -944,6 +963,14 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         send(HttpMethod.Put, "objects/meal_plan/$id", json(body))
 
     suspend fun deleteMealPlanEntry(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/meal_plan/$id")
+
+    /** School meals hidden from [from] to [to] (Basil Server; grocy has no such route). */
+    suspend fun getHiddenSchoolMeals(from: String, to: String): HiddenSchoolMealsDto =
+        send(HttpMethod.Get, "basil/school-meals/hidden", query = listOf("from" to from, "to" to to)).orThrow().decode()
+
+    /** Puts a hidden school meal back in the plan. */
+    suspend fun showSchoolMeal(body: ShowSchoolMealRequest): GrocyReply =
+        send(HttpMethod.Post, "basil/school-meals/show", json(body))
 
     // A product's stock entries, each with its numeric id for printing its label
     suspend fun getProductStockEntries(productId: Int): List<GrocyProductStockEntryDto> =

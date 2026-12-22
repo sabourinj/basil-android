@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.data.remote
 
+import com.basil.grocyscanner.domain.model.HiddenSchoolMeal
 import com.basil.grocyscanner.domain.model.MealPlanDay
 import com.basil.grocyscanner.domain.model.MealPlanEntry
 import com.basil.grocyscanner.domain.model.MealPlanKind
@@ -25,6 +26,7 @@ object MealPlanMapper {
         products: List<GrocyProductDto>,
         quantityUnits: List<GrocyQuantityUnitDto>,
         serverUrl: String,
+        hiddenSchool: List<HiddenSchoolMealDto> = emptyList(),
     ): MealPlanWeek {
         val recipesById = recipes.associateBy { it.id }
         val missingByRecipe = fulfillment.associate { it.recipeId to it.missingProductsCount }
@@ -67,7 +69,12 @@ object MealPlanMapper {
             .filter { !it.name.isNullOrBlank() }
             .sortedWith(compareBy({ it.sortNumber ?: 0 }, { it.id }))
             .map { MealPlanSection(id = it.id, name = it.name!!.trim(), timeInfo = it.timeInfo?.takeIf { t -> t.isNotBlank() }) }
-        return MealPlanWeek(start = start, days = days, sections = named, dayBefore = dayOf(start.minusDays(1)))
+        val hidden = hiddenSchool.mapNotNull { h ->
+            val date = runCatching { LocalDate.parse(h.day.take(10)) }.getOrNull() ?: return@mapNotNull null
+            val section = h.sectionId?.takeIf { it in sectionsById } ?: return@mapNotNull null
+            HiddenSchoolMeal(date = date, sectionId = section, note = h.note)
+        }
+        return MealPlanWeek(start = start, days = days, sections = named, dayBefore = dayOf(start.minusDays(1)), hiddenSchool = hidden)
     }
 
     private fun toEntry(
@@ -133,7 +140,7 @@ object MealPlanMapper {
                     id = row.id,
                     kind = MealPlanKind.NOTE,
                     title = note,
-                    detail = null,
+                    detail = if (row.basilSchool == true) "School menu" else null,
                     imageUrl = GrocyMapper.buildUserfilePictureUrl(
                         serverUrl,
                         userfields[GrocyMapper.USERFIELD_MEAL_PICTURE]?.toString(),
@@ -144,6 +151,7 @@ object MealPlanMapper {
                     day = day,
                     sectionId = row.sectionId,
                     instructions = userfields[GrocyMapper.USERFIELD_MEAL_INSTRUCTIONS]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+                    school = row.basilSchool == true,
                 )
             }
             else -> null

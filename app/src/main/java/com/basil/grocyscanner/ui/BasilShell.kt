@@ -691,6 +691,8 @@ fun BasilShell(
                                 onSetMealDone = { meal, done -> edit(planEdit, "the meal plan") { viewModel.setMealDone(meal, done) } },
                                 onDeleteMeal = { edit(planEdit, "the meal plan") { viewModel.deleteMeal(it) } },
                                 onMoveMeal = { meal, day, section -> edit(planEdit, "the meal plan") { viewModel.moveMeal(meal, day, section) } },
+                                onHideSchoolMeal = { edit(planEdit, "the meal plan") { viewModel.hideSchoolMeal(it) } },
+                                onShowSchoolMeal = { edit(planEdit, "the meal plan") { viewModel.showSchoolMeal(it) } },
                                 canAdd = planEdit,
                                 recipes = recipes.recipes,
                                 recipesLoading = recipes.isLoading,

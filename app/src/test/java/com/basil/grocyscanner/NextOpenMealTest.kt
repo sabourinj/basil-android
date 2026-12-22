@@ -87,6 +87,36 @@ class NextOpenMealTest {
     }
 
     @Test
+    fun `school meals are marked, and aren't where leftovers come from`() {
+        val today = sunday.plusDays(2)
+        val school = note(5, today, 1).copy(note = "Cheese Pizza", basilSchool = true)
+        val w = week(listOf(school, note(3, today.minusDays(1), 2), note(4, today.minusDays(1), 1)))
+        val entry = w.days.first { it.date == today }.sections.single().entries.single()
+        assertEquals(true, entry.school)
+        assertEquals("School menu", entry.detail)
+        // Breakfast's time has come, but it was the school's: last night's dinner and breakfast instead
+        assertEquals(listOf(3, 4), w.lastMealEntries(today, LocalTime.of(12, 0)).map { it.id })
+    }
+
+    @Test
+    fun `hidden school meals are kept by day and meal`() {
+        val today = sunday.plusDays(2)
+        val w = MealPlanMapper.toWeek(
+            start = sunday, entries = emptyList(), sections = sections, recipes = emptyList(), fulfillment = emptyList(),
+            products = emptyList(), quantityUnits = emptyList(), serverUrl = "",
+            hiddenSchool = listOf(
+                com.basil.grocyscanner.data.remote.HiddenSchoolMealDto(day = today.toString(), sectionId = 1, note = "Tacos"),
+                // A meal that's gone isn't kept
+                com.basil.grocyscanner.data.remote.HiddenSchoolMealDto(day = today.toString(), sectionId = 9, note = "Soup"),
+            ),
+        )
+        assertEquals("Tacos", w.hiddenSchoolMeal(today, 1)?.note)
+        assertNull(w.hiddenSchoolMeal(today, 2))
+        assertNull(w.hiddenSchoolMeal(today, null))
+        assertEquals(1, w.hiddenSchool.size)
+    }
+
+    @Test
     fun `an empty last meal falls back to the one before it`() {
         val today = sunday.plusDays(2)
         val w = week(listOf(note(1, today, 1)))

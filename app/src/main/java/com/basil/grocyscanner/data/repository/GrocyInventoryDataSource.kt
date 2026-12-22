@@ -1449,6 +1449,11 @@ class GrocyInventoryDataSource(
         api.deleteMealPlanEntry(entryId)
     }
 
+    /** Puts a school meal hidden on [day] back in [sectionId] (Basil Server). */
+    suspend fun showSchoolMeal(day: LocalDate, sectionId: Int): Result<Unit> = mealPlanWrite("Couldn't show the school meal") { api ->
+        api.showSchoolMeal(com.basil.grocyscanner.data.remote.ShowSchoolMealRequest(day.toString(), sectionId))
+    }
+
     /**
      * Adds ([id] null), changes or deletes ([fields] null) one of Grocy's own lists: a
      * location, product group or meal plan section. Locations and groups are read again
@@ -1544,6 +1549,7 @@ class GrocyInventoryDataSource(
         products = raw.products,
         quantityUnits = raw.units,
         serverUrl = raw.serverUrl,
+        hiddenSchool = raw.hiddenSchool,
     )
 
     suspend fun fetchMealPlanWeek(start: LocalDate): Result<MealPlanWeek> {
@@ -1568,15 +1574,25 @@ class GrocyInventoryDataSource(
                     }
                     val products = async { api.getProducts() }
                     val units = async { api.getQuantityUnits() }
+                    val rows = entries.await()
+                    // Basil Server marks each row basil_school; grocy has no school meals to hide
+                    val hiddenSchool = if (rows.isNotEmpty() && rows.all { it.basilSchool == null }) emptyList() else try {
+                        api.getHiddenSchoolMeals(start.toString(), start.plusDays(6).toString()).meals
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
                     MealPlanCacheBundle(
                         serverUrl = settings.grocyServerUrl,
                         start = start.toString(),
-                        entries = entries.await(),
+                        entries = rows,
                         sections = sections.await(),
                         recipes = recipes.await(),
                         fulfillment = fulfillment.await(),
                         products = products.await(),
                         units = units.await(),
+                        hiddenSchool = hiddenSchool,
                     )
                 }
             }

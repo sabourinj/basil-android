@@ -11,7 +11,13 @@ data class MealPlanWeek(
     val sections: List<MealPlanSection> = emptyList(),
     // The day before [start], read for its meals nobody marked done
     val dayBefore: MealPlanDay? = null,
+    // School meals (Basil Server's school menu) hidden for their day, which can be shown again
+    val hiddenSchool: List<HiddenSchoolMeal> = emptyList(),
 ) {
+    /** The school meal hidden on [date] in [sectionId], if one is. */
+    fun hiddenSchoolMeal(date: LocalDate, sectionId: Int?): HiddenSchoolMeal? =
+        sectionId?.let { id -> hiddenSchool.firstOrNull { it.date == date && it.sectionId == id } }
+
     val mealCount: Int get() = days.sumOf { day -> day.sections.sumOf { it.entries.size } }
 
     /** The day before's meals that aren't marked done. */
@@ -53,10 +59,12 @@ data class MealPlanWeek(
             val time = section.timeInfo?.let(::parseMealTime)
             if (time != null) !now.isBefore(time) else section.entries.any { it.done }
         }
+        // A school meal is eaten at school: nothing comes home to save
         return (begun.asReversed() + yesterdays?.sections.orEmpty().asReversed())
-            .filter { it.entries.isNotEmpty() }
+            .map { section -> section.entries.filter { !it.school } }
+            .filter { it.isNotEmpty() }
             .take(2)
-            .flatMap { it.entries }
+            .flatten()
     }
 }
 
@@ -125,6 +133,9 @@ data class MealPlanSection(
 
 enum class MealPlanKind { RECIPE, PRODUCT, NOTE }
 
+/** A school meal hidden for its day: what the school serves then, in [sectionId]. */
+data class HiddenSchoolMeal(val date: LocalDate, val sectionId: Int, val note: String)
+
 data class MealPlanEntry(
     val id: Int,
     val kind: MealPlanKind,
@@ -146,6 +157,8 @@ data class MealPlanEntry(
     val productId: Int? = null,
     // How much of it the meal takes in its stock unit; null when it's planned in another unit
     val stockNeeded: Double? = null,
+    // From the school's menu (Basil Server): it stays on the school's day, and is hidden, not deleted
+    val school: Boolean = false,
 ) {
     /**
      * A planned product against [stock] (Basil's stock rows, a row per location): enough, only

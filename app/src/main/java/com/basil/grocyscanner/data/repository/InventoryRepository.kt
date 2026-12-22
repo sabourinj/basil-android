@@ -274,6 +274,8 @@ class InventoryRepository(
 
     suspend fun deleteMealPlanEntry(entryId: Int) = grocyDataSource.deleteMealPlanEntry(entryId)
 
+    suspend fun showSchoolMeal(day: java.time.LocalDate, sectionId: Int) = grocyDataSource.showSchoolMeal(day, sectionId)
+
     suspend fun addMealPlanRecipe(day: java.time.LocalDate, sectionId: Int?, recipeId: Int, servings: Double) =
         grocyDataSource.addMealPlanRecipe(day, sectionId, recipeId, servings)
 

@@ -1902,6 +1902,31 @@ class BasilViewModel(
         writeMeal(entry, suspend { repository.deleteMealPlanEntry(entry.id) }, "Deleted ${entry.title}")
     }
 
+    /** Hides a school meal for its day: off the plan, and the server doesn't add it back until shown. */
+    fun hideSchoolMeal(entry: MealPlanEntry) {
+        if (needsServer("Changing the meal plan")) return
+        val day = entry.day
+        val sectionId = entry.sectionId
+        editMealPlanLocally { e -> e.takeIf { it.id != entry.id } }
+        if (day != null && sectionId != null) {
+            _mealPlan.update { state ->
+                val week = state.week ?: return@update state
+                state.copy(week = week.copy(hiddenSchool = week.hiddenSchool + com.basil.grocyscanner.domain.model.HiddenSchoolMeal(day, sectionId, entry.title)))
+            }
+        }
+        writeMeal(entry, suspend { repository.deleteMealPlanEntry(entry.id) }, "Hid ${entry.title}")
+    }
+
+    /** Puts [meal], hidden for its day, back on the plan. */
+    fun showSchoolMeal(meal: com.basil.grocyscanner.domain.model.HiddenSchoolMeal) {
+        if (needsServer("Changing the meal plan")) return
+        viewModelScope.launch {
+            repository.showSchoolMeal(meal.date, meal.sectionId)
+                .onFailure { error -> sheetState.update { it.copy(snackbarMessage = "${meal.note}: ${error.localizedMessage ?: "Couldn't save"}") } }
+            loadMealPlan()
+        }
+    }
+
     /** Moves [entry] to [day], in [sectionId] when one is given. */
     fun moveMeal(entry: MealPlanEntry, day: LocalDate, sectionId: Int?) {
         if (needsServer("Changing the meal plan")) return

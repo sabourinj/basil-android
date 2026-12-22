@@ -110,6 +110,9 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.VisibilityOff
+import com.basil.grocyscanner.domain.model.HiddenSchoolMeal
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -175,6 +178,9 @@ fun PlanScreen(
     onDeleteMeal: (MealPlanEntry) -> Unit = {},
     // The entry, its new day, and its new section (null: leave it be)
     onMoveMeal: (MealPlanEntry, LocalDate, Int?) -> Unit = { _, _, _ -> },
+    // A school meal (Basil Server's school menu) stays on its day: it's hidden for the day, and shown again
+    onHideSchoolMeal: (MealPlanEntry) -> Unit = {},
+    onShowSchoolMeal: (HiddenSchoolMeal) -> Unit = {},
     // What's in stock, for the leftovers the open meal offers
     stock: List<com.basil.grocyscanner.domain.model.InventoryItem> = emptyList(),
     onPlanLeftover: (com.basil.grocyscanner.domain.model.InventoryItem, MealSlot) -> Unit = { _, _ -> },
@@ -356,9 +362,13 @@ fun PlanScreen(
                     onToggleDone = { onSetMealDone(entry, !entry.done) },
                     onMove = { moving = entry },
                     onDelete = { deleting = entry },
-                    onSaveLeftovers = if (look == EntryLook.HERO) onSaveLeftovers else null,
+                    onHide = { onHideSchoolMeal(entry) },
+                    hideLabel = entry.day?.let { dayWord(it, today) },
+                    // Eaten at school: no leftovers to save
+                    onSaveLeftovers = if (look == EntryLook.HERO && !entry.school) onSaveLeftovers else null,
                     lifted = drag?.entry?.id == entry.id,
-                    dragEnabled = drag == null || drag?.entry?.id == entry.id,
+                    // A school meal stays on the school's day
+                    dragEnabled = !entry.school && (drag == null || drag?.entry?.id == entry.id),
                     onDragStart = { pointer, grab ->
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         dragX = pointer.x
@@ -381,8 +391,10 @@ fun PlanScreen(
                 val dayPast = day.date.isBefore(today)
                 val addTo = if (canAdd) day.open else emptyList()
                 val onAdd: (MealPlanSection?) -> Unit = { section -> adding = AddTarget(MealSlot(day.date, section)) }
+                // School meals hidden for the day, each with a chip to show it again
+                val shows = if (canAdd && !dayPast) day.meals.mapNotNull { m -> week?.hiddenSchoolMeal(day.date, m.section?.id)?.let { it to m.section } } else emptyList()
                 if (day.planned.isEmpty()) {
-                    BareDay(day, today, addTo, dropZones, target, onAdd)
+                    BareDay(day, today, addTo, dropZones, target, onAdd, shows, onShowSchoolMeal)
                 } else {
                     Card(
                         shape = RoundedCornerShape(20.dp),
@@ -405,8 +417,8 @@ fun PlanScreen(
                                     Column { meal.entries.forEachIndexed { j, entry -> entryCard(entry, meal, EntryLook.LINE, j == 0) } }
                                 }
                             }
-                            if (addTo.isNotEmpty()) {
-                                AddChips(addTo, dropZones, target, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp), onAdd = onAdd)
+                            if (addTo.isNotEmpty() || shows.isNotEmpty()) {
+                                AddChips(addTo, dropZones, target, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp), onAdd = onAdd, shows = shows, onShow = onShowSchoolMeal)
                             }
                         }
                     }
@@ -451,6 +463,9 @@ fun PlanScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
                                     if (meal.open) {
                                         NothingPlannedCard(meal.section, canAdd) { adding = AddTarget(MealSlot(today, meal.section)) }
+                                        week.hiddenSchoolMeal(today, meal.section?.id)?.takeIf { canAdd }?.let { hidden ->
+                                            ShowSchoolChip(hidden, meal.section) { onShowSchoolMeal(hidden) }
+                                        }
                                     } else {
                                         meal.entries.forEach { entryCard(it, meal, EntryLook.HERO, false) }
                                     }
@@ -944,6 +959,8 @@ private fun AddChips(
     target: MealPeriod?,
     modifier: Modifier = Modifier,
     onAdd: (MealPlanSection?) -> Unit,
+    shows: List<Pair<HiddenSchoolMeal, MealPlanSection?>> = emptyList(),
+    onShow: (HiddenSchoolMeal) -> Unit = {},
 ) {
     androidx.compose.foundation.layout.FlowRow(
         modifier = modifier,
@@ -951,7 +968,35 @@ private fun AddChips(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         meals.forEach { meal -> OpenMealChip(meal, zones, target, onAdd = onAdd) }
+        shows.forEach { (hidden, section) -> ShowSchoolChip(hidden, section) { onShow(hidden) } }
     }
+}
+
+/** A school meal hidden for its day: "Show lunch" puts it back. */
+@Composable
+private fun ShowSchoolChip(hidden: HiddenSchoolMeal, section: MealPlanSection?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        contentPadding = PaddingValues(start = 8.dp, end = 12.dp),
+        modifier = modifier.height(34.dp).testTag("plan_show_school_${hidden.date}_${hidden.sectionId}"),
+    ) {
+        Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.size(4.dp))
+        Text(
+            "Show " + (section?.name?.lowercase(Locale.getDefault()) ?: "school meal"),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** "today", "tomorrow" or the weekday, for "Hide for tomorrow". */
+private fun dayWord(day: LocalDate, today: LocalDate): String = when (day) {
+    today -> "today"
+    today.plusDays(1) -> "tomorrow"
+    else -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
 }
 
 /** A day with nothing planned: one dashed line, with a chip for each meal still to come ([addTo]). */
@@ -964,6 +1009,8 @@ private fun BareDay(
     zones: MutableMap<MealPeriod, androidx.compose.ui.geometry.Rect>,
     target: MealPeriod?,
     onAdd: (MealPlanSection?) -> Unit,
+    shows: List<Pair<HiddenSchoolMeal, MealPlanSection?>> = emptyList(),
+    onShow: (HiddenSchoolMeal) -> Unit = {},
 ) {
     val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
     androidx.compose.foundation.layout.FlowRow(
@@ -993,6 +1040,7 @@ private fun BareDay(
             )
         }
         addTo.forEach { meal -> OpenMealChip(meal, zones, target, Modifier.align(Alignment.CenterVertically), onAdd) }
+        shows.forEach { (hidden, section) -> ShowSchoolChip(hidden, section, Modifier.align(Alignment.CenterVertically)) { onShow(hidden) } }
     }
 }
 
@@ -1140,6 +1188,9 @@ private fun EntryCard(
     onToggleDone: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    // A school meal's: hide it for its day ("Hide for tomorrow")
+    onHide: () -> Unit = {},
+    hideLabel: String? = null,
     // The meal under way's button to save what's left of it
     onSaveLeftovers: (() -> Unit)? = null,
     // Being dragged: it stays in its place, faded, while a copy follows the finger
@@ -1300,7 +1351,15 @@ private fun EntryCard(
                         modifier = Modifier.size(22.dp).testTag("plan_entry_ai_${entry.id}"),
                     )
                 }
-                EntryMenu(done = entry.done, entryId = entry.id, onToggleDone = onToggleDone, onMove = onMove, onDelete = onDelete)
+                EntryMenu(
+                    done = entry.done,
+                    entryId = entry.id,
+                    onToggleDone = onToggleDone,
+                    onMove = onMove,
+                    onDelete = onDelete,
+                    hideFor = if (entry.school) hideLabel ?: "the day" else null,
+                    onHide = onHide,
+                )
             }
             val inset = if (hero) 16.dp else LabelWidth + 10.dp
             if (entry.instructions != null) {
@@ -1454,7 +1513,16 @@ private val ShelfCardHeight = 212.dp
 
 // Done, move or delete: behind the three dots, so a tap on the card still opens its instructions
 @Composable
-private fun EntryMenu(done: Boolean, entryId: Int, onToggleDone: () -> Unit, onMove: () -> Unit, onDelete: () -> Unit) {
+private fun EntryMenu(
+    done: Boolean,
+    entryId: Int,
+    onToggleDone: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+    // A school meal: hidden for [hideFor] ("tomorrow") instead of moved or deleted
+    hideFor: String? = null,
+    onHide: () -> Unit = {},
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(36.dp).testTag("plan_entry_menu_$entryId")) {
@@ -1470,6 +1538,18 @@ private fun EntryMenu(done: Boolean, entryId: Int, onToggleDone: () -> Unit, onM
                 },
                 modifier = Modifier.testTag("plan_entry_done"),
             )
+            if (hideFor != null) {
+                DropdownMenuItem(
+                    text = { Text("Hide for $hideFor") },
+                    leadingIcon = { Icon(Icons.Default.VisibilityOff, contentDescription = null) },
+                    onClick = {
+                        open = false
+                        onHide()
+                    },
+                    modifier = Modifier.testTag("plan_entry_hide"),
+                )
+                return@DropdownMenu
+            }
             DropdownMenuItem(
                 text = { Text("Change day or meal") },
                 leadingIcon = { Icon(Icons.Default.EditCalendar, contentDescription = null) },
@@ -1499,10 +1579,13 @@ private val MissingContent = Color(0xFFFFD08A)
 
 @Composable
 private fun EntryPicture(entry: MealPlanEntry, size: androidx.compose.ui.unit.Dp = 56.dp) {
-    val icon: ImageVector = when (entry.kind) {
-        MealPlanKind.RECIPE -> Icons.Default.Restaurant
+    val icon: ImageVector = when {
+        entry.school -> Icons.Default.School
+        else -> when (entry.kind) {
+            MealPlanKind.RECIPE -> Icons.Default.Restaurant
         MealPlanKind.PRODUCT -> StockIcons.Filled
-        MealPlanKind.NOTE -> Icons.AutoMirrored.Filled.StickyNote2
+            MealPlanKind.NOTE -> Icons.AutoMirrored.Filled.StickyNote2
+        }
     }
     // No picture: a small gray icon, so the meals with pictures stand out
     val fallback: @Composable () -> Unit = {

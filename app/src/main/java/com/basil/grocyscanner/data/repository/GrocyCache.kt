@@ -50,6 +50,8 @@ data class MealPlanCacheBundle(
     val fulfillment: List<GrocyRecipeFulfillmentDto>,
     val products: List<GrocyProductDto>,
     val units: List<GrocyQuantityUnitDto>,
+    // Basil Server's school meals hidden for the week's days
+    val hiddenSchool: List<com.basil.grocyscanner.data.remote.HiddenSchoolMealDto> = emptyList(),
 )
 
 /**
