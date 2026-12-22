@@ -304,9 +304,9 @@ fun ScanScreen(
         viewModel.setMode(AppMode.PURCHASE)
     }
 
-    // 12dp under the header, as on Stock, so the two boxes sit in the same place. Below
-    // that, one even 20dp gap between the entry, the camera, the modes and the tab bar:
-    // the 12dp spacing plus 8dp under the entry, 8dp over the modes and 20dp under them.
+    // 12dp under the header and 12dp under the entry, as on Stock's search, so the two boxes
+    // sit in the same place with the same room under them. Then 20dp between the camera, the
+    // modes and the tab bar: the 12dp spacing plus 8dp over the modes, and 20dp under them.
     val focusManager = LocalFocusManager.current
     Column(
         modifier = modifier
@@ -813,7 +813,6 @@ private fun ManualEntryRow(accent: Color, enabled: Boolean, onSubmit: (String) -
         keyboardActions = KeyboardActions(onGo = { submit() }),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp)
             .onFocusChanged { focused = it.isFocused }
             .clearFocusOnKeyboardClose()
             .onPreviewKeyEvent { event ->
