@@ -56,6 +56,9 @@ class InventoryRepository(
     /** Grocy's recipes and chores, for the pages under More. */
     val household = GrocyHouseholdSource(settingsStore, GrocyCache(cacheDir))
 
+    /** Grocy's units, conversions, shopping lists and stores, and Basil Server's account and API keys, for Settings. */
+    val serverLists = ServerListsSource(settingsStore)
+
     fun observeItems(userId: String): Flow<List<InventoryItem>> {
         return settingsStore.settingsFlow
             .map { it.grocyServerUrl }

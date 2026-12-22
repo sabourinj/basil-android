@@ -107,6 +107,7 @@ class GrocyHouseholdSource(
             itemLabels = info?.itemLabels == true,
             codesOnCards = info?.codesOnCards == true,
             recipeSteps = info?.recipeSteps == true,
+            basilServer = info?.server != null,
         ).also { features -> saveMenu { it.copy(features = features) } }
     }
 
@@ -203,6 +204,12 @@ class GrocyHouseholdSource(
     /** Chores' view, By person (first) and My turn (second): the user's on Basil Server, else this device's. */
     fun choresViews(): kotlinx.coroutines.flow.Flow<Pair<Boolean, Boolean>> =
         settingsStore.settingsFlow.map { it.choresByPerson to it.choresMine }.distinctUntilChanged()
+
+    /** Grocy's chores_due_soon_days, kept on the server for every Basil app: how far ahead Chores shows what's coming up. */
+    suspend fun setChoresSoonDays(days: Int): Result<Unit> = call { api ->
+        api.setUserSetting(CHORES_DUE_SOON_SETTING, days.toString()).orThrow()
+        Unit
+    }
 
     suspend fun setChoresByPerson(on: Boolean) = settingsStore.setChoresByPerson(on)
 

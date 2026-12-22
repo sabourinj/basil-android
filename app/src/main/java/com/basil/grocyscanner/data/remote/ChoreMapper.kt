@@ -39,6 +39,12 @@ data class GrocyFeatures(
     val labelPrinter: Boolean = true,
     // Basil Server: recipes keep their instructions as steps (recipe_steps)
     val recipeSteps: Boolean = false,
+    // Grocy's several shopping lists (FEATURE_FLAG_SHOPPINGLIST_MULTIPLE_LISTS) and stores with prices
+    // (FEATURE_FLAG_STOCK_PRICE_TRACKING): Settings lists them, as Basil Web does
+    val multipleLists: Boolean = true,
+    val priceTracking: Boolean = true,
+    // The server is Basil Server, not grocy
+    val basilServer: Boolean = false,
 ) {
     /** Whether this user has at least [level] ("view", "edit" or "manage") in [module]. */
     fun can(module: String, level: String): Boolean {
@@ -86,6 +92,8 @@ data class GrocyFeatures(
                 chores = flag("FEATURE_FLAG_CHORES"),
                 mealPlan = flag("FEATURE_FLAG_RECIPES_MEALPLAN"),
                 labelPrinter = flag("FEATURE_FLAG_LABEL_PRINTER"),
+                multipleLists = flag("FEATURE_FLAG_SHOPPINGLIST_MULTIPLE_LISTS"),
+                priceTracking = flag("FEATURE_FLAG_STOCK_PRICE_TRACKING"),
             )
         }
     }

@@ -203,6 +203,11 @@ data class MealPlanUiState(
 )
 
 
+/** The lists Settings reads again after one of them changes. */
+private val SERVER_LIST_ENTITIES = setOf(
+    GrocyEntity.QUANTITY_UNITS, GrocyEntity.QUANTITY_UNIT_CONVERSIONS, GrocyEntity.SHOPPING_LISTS, GrocyEntity.STORES,
+)
+
 class BasilViewModel(
     private val repository: InventoryRepository,
     private val currentUserId: String,
@@ -1303,6 +1308,25 @@ class BasilViewModel(
 
     // ---- Grocy's own lists, edited from Settings ----
 
+    private val _serverLists = MutableStateFlow(com.basil.grocyscanner.domain.model.ServerLists())
+
+    /** Units, conversions, shopping lists and stores, and the Basil Server account: read when Settings opens. */
+    val serverLists: StateFlow<com.basil.grocyscanner.domain.model.ServerLists> = _serverLists.asStateFlow()
+
+    fun loadServerLists() {
+        viewModelScope.launch {
+            repository.serverLists.load(more.features.value.basilServer).onSuccess { lists -> _serverLists.value = lists }
+        }
+    }
+
+    /** Your API keys on Basil Server, with the one this device signs in with marked. */
+    suspend fun yourApiKeys(deviceKeyEnding: String?): Result<List<com.basil.grocyscanner.domain.model.ApiKeyEntry>> =
+        repository.serverLists.apiKeys().map { keys ->
+            com.basil.grocyscanner.domain.model.ServerLists.yourKeys(keys, _serverLists.value.account?.userId, deviceKeyEnding)
+        }
+
+    suspend fun revokeApiKey(id: Int): Result<Unit> = repository.serverLists.revokeApiKey(id)
+
     /**
      * Adds ([id] null) or changes one of Grocy's locations, product groups or meal plan
      * sections; [name] is what the message calls it.
@@ -1345,6 +1369,7 @@ class BasilViewModel(
                     sheetState.update { it.copy(snackbarMessage = error.localizedMessage ?: "The server refused the change") }
                 }
             if (entity == GrocyEntity.MEAL_PLAN_SECTIONS) loadMealPlan()
+            if (entity in SERVER_LIST_ENTITIES) loadServerLists()
         }
     }
 

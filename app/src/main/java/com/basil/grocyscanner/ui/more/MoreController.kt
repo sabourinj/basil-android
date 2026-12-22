@@ -411,6 +411,19 @@ class MoreController(
         scope.launch { runCatching { source.setChoresMine(on) } }
     }
 
+    /** How far ahead Chores shows what's coming up; kept on the server, for every Basil app. */
+    fun setSoonDays(days: Int) {
+        if (needsServer("Changing it")) return
+        val before = _chores.value.soonDays
+        _chores.update { it.copy(soonDays = days) }
+        scope.launch {
+            source.setChoresSoonDays(days).onFailure {
+                _chores.update { it.copy(soonDays = before) }
+                message("Couldn't save it on the server")
+            }
+        }
+    }
+
     fun setByPerson(on: Boolean) {
         _chores.update { it.copy(byPerson = on) }
         scope.launch { runCatching { source.setChoresByPerson(on) } }
