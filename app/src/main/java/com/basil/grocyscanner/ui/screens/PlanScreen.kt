@@ -198,6 +198,8 @@ fun PlanScreen(
     onAddToPlan: (MealPlanAddition, LocalDate, MealPlanSection?) -> Unit = { _, _, _ -> },
     // Saving leftovers, from the meal under way and the leftovers to eat; null when stock can't be changed
     onSaveLeftovers: (() -> Unit)? = null,
+    // Settings' Days to show: how many days are on screen, from [MealPlanUiState.start]
+    planDays: Int = 7,
     modifier: Modifier = Modifier,
 ) {
     val today = LocalDate.now()
@@ -239,7 +241,7 @@ fun PlanScreen(
     val density = LocalDensity.current
     val now = LocalTime.now()
     // Today led by its meal under way (or next), then the days as compact cards
-    val week0 = state.week
+    val week0 = state.week?.let { it.copy(days = it.days.take(planDays)) }
     val page = week0?.let { planPage(it, today, now) }
     // On today's page, leftovers for the next meal with nothing planned, and meal ideas for the
     // open meal after that (or the same one). Leftovers already on this week's plan aren't offered
@@ -343,10 +345,11 @@ fun PlanScreen(
                     onPreviousWeek = onPreviousWeek,
                     onNextWeek = onNextWeek,
                     onThisWeek = onThisWeek,
+                    days = planDays,
                 )
             }
 
-            val week = state.week
+            val week = week0
             // Yesterday's meals nobody ticked off, so it needn't be swiped back to
             val unfinished = week?.takeIf { state.start == today }?.unfinishedBefore.orEmpty()
             if (unfinished.isNotEmpty()) {
@@ -436,7 +439,7 @@ fun PlanScreen(
                     if (tonight == null && week.mealCount == 0 && !state.isLoading) {
                         item(key = "empty_week") {
                             Text(
-                                "Nothing planned for these 7 days. Plan meals here.",
+                                "Nothing planned for ${if (planDays == 1) "this day" else "these $planDays days"}. Plan meals here.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
@@ -809,7 +812,7 @@ private fun NotDoneCard(entries: List<MealPlanEntry>, onDone: (MealPlanEntry) ->
     }
 }
 
-/** The 7 days on screen: from today by default, a week back or on with the arrows. */
+/** The [days] days on screen (Days to show): from today by default, that many back or on with the arrows, as Basil Web. */
 @Composable
 private fun WeekSwitcher(
     start: LocalDate,
@@ -817,17 +820,27 @@ private fun WeekSwitcher(
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit,
     onThisWeek: () -> Unit,
+    days: Int = 7,
 ) {
-    val title = when (start) {
-        today -> "Next 7 days"
-        today.minusWeeks(1) -> "Last 7 days"
-        today.plusWeeks(1) -> "The 7 days after"
+    val n = days.toLong()
+    val nDays = if (days == 1) "day" else "$days days"
+    val title = when {
+        days == 1 && start == today.minusDays(1) -> "Yesterday"
+        days == 1 && start == today -> "Today"
+        days == 1 && start == today.plusDays(1) -> "Tomorrow"
+        start == today -> "Next $nDays"
+        start == today.minusDays(n) -> "Last $nDays"
+        start == today.plusDays(n) -> "The $nDays after"
         else -> "From ${start.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))}"
     }
-    val end = start.plusDays(6)
+    val end = start.plusDays(n - 1)
     val sameMonth = start.month == end.month
-    val range = start.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())) + " – " +
-        end.format(DateTimeFormatter.ofPattern(if (sameMonth) "d" else "MMM d", Locale.getDefault()))
+    val range = if (days == 1) {
+        start.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+    } else {
+        start.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())) + " – " +
+            end.format(DateTimeFormatter.ofPattern(if (sameMonth) "d" else "MMM d", Locale.getDefault()))
+    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -836,7 +849,7 @@ private fun WeekSwitcher(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
             IconButton(onClick = onPreviousWeek, modifier = Modifier.testTag("plan_prev_week")) {
-                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous 7 days")
+                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous $nDays")
             }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -854,7 +867,7 @@ private fun WeekSwitcher(
                 )
             }
             IconButton(onClick = onNextWeek, modifier = Modifier.testTag("plan_next_week")) {
-                Icon(Icons.Default.ChevronRight, contentDescription = "Next 7 days")
+                Icon(Icons.Default.ChevronRight, contentDescription = "Next $nDays")
             }
         }
     }

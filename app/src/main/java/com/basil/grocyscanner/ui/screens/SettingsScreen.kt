@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.platform.LocalFocusManager
@@ -61,6 +62,7 @@ import com.basil.grocyscanner.ui.ScanSounds
 import com.basil.grocyscanner.viewmodel.ScanSound
 import com.basil.grocyscanner.ui.components.ChoiceChips
 import com.basil.grocyscanner.ui.components.ChoiceChip
+import com.basil.grocyscanner.data.local.PLAN_DAY_CHOICES
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -315,6 +317,8 @@ fun SettingsSheet(
     onToggleNotifications: (Boolean) -> Unit,
     onToggleExpiringAlerts: (Boolean) -> Unit,
     onChangeExpiringSoonDays: (Int) -> Unit,
+    // Plan's Days to show, on this device
+    onPlanDaysChange: (Int) -> Unit = {},
     onStockSortChange: (StockSort) -> Unit,
     // Chores' By when or By person; null where Chores is off
     onChoresByPersonChange: ((Boolean) -> Unit)?,
@@ -358,6 +362,7 @@ fun SettingsSheet(
     var showChoresSoonPicker by remember { mutableStateOf(false) }
     var showApiKeys by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
+    var showPlanDaysPicker by remember { mutableStateOf(false) }
     // Searches every section, not just the tab's own
     var query by rememberSaveable { mutableStateOf("") }
     // Turning Sounds or Vibration on gives a sample of it, so you know it works
@@ -668,7 +673,18 @@ fun SettingsSheet(
             },
         )))
 
-        add(SettingBlock(SettingsSection.MEAL_PLANNER, "meals", "Meal planner sections", grocyListRows(
+        // Days to show, as on Basil Web, then the meals of a day
+        add(SettingBlock(SettingsSection.MEAL_PLANNER, "meals", "Meal planner sections", listOf(
+            SettingRow("Days to show plan days at a time") {
+                ValueRow(
+                    icon = Icons.Default.CalendarMonth,
+                    title = "Days to show",
+                    subtitle = "How many days Plan shows at a time",
+                    value = daysLabel(uiState.settings.planDays),
+                    onClick = { showPlanDaysPicker = true },
+                )
+            },
+        ) + grocyListRows(
             entries = meals,
             icon = { Icons.Default.Restaurant },
             subtitle = { it.timeInfo.ifBlank { null } },
@@ -912,6 +928,34 @@ fun SettingsSheet(
                 }
             }
         }
+    }
+
+    if (showPlanDaysPicker) {
+        AlertDialog(
+            onDismissRequest = { showPlanDaysPicker = false },
+            title = { Text("Days to show") },
+            text = {
+                Column {
+                    Text(
+                        "How many days Plan shows at a time, and how far its arrows move. On this device only.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    ChoiceChips(
+                        options = PLAN_DAY_CHOICES.map { ChoiceChip(it, daysLabel(it)) },
+                        selected = uiState.settings.planDays,
+                        onSelect = { days ->
+                            showPlanDaysPicker = false
+                            if (days != uiState.settings.planDays) onPlanDaysChange(days)
+                        },
+                        testTagPrefix = "plan_days",
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showPlanDaysPicker = false }) { Text("Cancel") } },
+        )
     }
 
     if (showDueSoonPicker) {

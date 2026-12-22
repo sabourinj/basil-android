@@ -1890,7 +1890,13 @@ class BasilViewModel(
         }
     }
 
-    fun shiftMealPlanWeek(weeks: Long) = loadMealPlan(_mealPlan.value.start.plusWeeks(weeks))
+    // On by the days Plan shows (Days to show), so the next page starts where this one ends
+    fun shiftMealPlanWeek(pages: Long) = loadMealPlan(_mealPlan.value.start.plusDays(pages * uiState.value.settings.planDays))
+
+    /** Settings' Days to show: how many days Plan shows at a time, on this device. */
+    fun setPlanDays(days: Int) {
+        viewModelScope.launch { repository.updatePlanDays(days) }
+    }
 
     /** Back to the 7 days from today. */
     fun showUpcomingMeals() = loadMealPlan(LocalDate.now())

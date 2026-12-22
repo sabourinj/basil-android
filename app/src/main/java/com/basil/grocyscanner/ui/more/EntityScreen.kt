@@ -1,41 +1,11 @@
 package com.basil.grocyscanner.ui.more
 
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import com.basil.grocyscanner.ui.components.PinnedFooterBox
-import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material.icons.filled.Print
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
-import com.basil.grocyscanner.domain.model.EntityView
-import com.basil.grocyscanner.domain.model.EntityFilter
-import com.basil.grocyscanner.domain.model.EntityFilters
-import com.basil.grocyscanner.domain.model.EntityScan
-import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.flow.Flow
-import com.basil.grocyscanner.ui.components.pictureAt
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,27 +14,46 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,8 +62,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +74,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,58 +84,75 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.basil.grocyscanner.data.remote.GrocyMapper
+import com.basil.grocyscanner.domain.model.EntityFilter
+import com.basil.grocyscanner.domain.model.EntityFilters
 import com.basil.grocyscanner.domain.model.EntityItem
+import com.basil.grocyscanner.domain.model.EntityScan
 import com.basil.grocyscanner.domain.model.EntityValues
+import com.basil.grocyscanner.domain.model.EntityView
 import com.basil.grocyscanner.domain.model.FieldLookup
 import com.basil.grocyscanner.domain.model.FieldSuggestions
-import com.basil.grocyscanner.domain.model.SuggestedValue
-import com.basil.grocyscanner.domain.model.ValueMatch
-import androidx.compose.material3.SuggestionChip
 import com.basil.grocyscanner.domain.model.LookupResult
-import com.basil.grocyscanner.ui.CameraScanning
-import com.basil.grocyscanner.ui.rememberCameraScanner
-import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.ui.focus.onFocusChanged
+import com.basil.grocyscanner.domain.model.SuggestedValue
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.UserField
+import com.basil.grocyscanner.domain.model.ValueMatch
+import com.basil.grocyscanner.ui.CameraScanning
+import com.basil.grocyscanner.ui.components.EditTitleRow
+import com.basil.grocyscanner.ui.components.PinnedFooterBox
+import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import com.basil.grocyscanner.ui.components.ZoomablePhoto
 import com.basil.grocyscanner.ui.components.largerPicture
+import com.basil.grocyscanner.ui.components.pictureAt
 import com.basil.grocyscanner.ui.components.rememberBasilMessage
+import com.basil.grocyscanner.ui.rememberCameraScanner
+import com.basil.grocyscanner.ui.scan.rememberProductPhotoCapture
+import com.basil.grocyscanner.ui.scan.rememberProductPhotoPick
 import com.basil.grocyscanner.ui.sheetBelowHeader
 import com.basil.grocyscanner.ui.theme.SheetPurple
 import com.basil.grocyscanner.ui.theme.SheetScrim
 import com.basil.grocyscanner.work.ProductPictureWorker
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * One of Grocy's custom entities, like a library: its items, searched, each opened to change.
@@ -621,6 +632,16 @@ fun EntityItemSheet(
     fun saving(): Map<String, String> = values.toMap().filterKeys { it !in logFields }.mapValues { (name, v) -> pools[name]?.let { FieldSuggestions.match(it, v)?.snap } ?: v }
     // New pictures by field, waiting to be uploaded with the item
     val pictures = remember(edit) { mutableStateMapOf<String, ByteArray>() }
+    val pictureField = remember(entity) { EntityValues.pictureField(entity) }
+    // A picture picked for a field, or null to remove the one it has
+    fun setPicture(field: UserField, bytes: ByteArray?) {
+        if (bytes == null) {
+            pictures.remove(field.name)
+            values[field.name] = ""
+        } else {
+            pictures[field.name] = bytes
+        }
+    }
     var confirmDelete by remember { mutableStateOf(false) }
     val lookups = rememberFieldLookups(entity, edit, values, pictures, if (canEdit) onLookUp else null, onDownloadPicture)
     val sheetMessage = rememberBasilMessage()
@@ -684,17 +705,31 @@ fun EntityItemSheet(
                     .testTag("entity_item_sheet"),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                EditTitleRow(
-                    title = title,
-                    subtitle = entity.label,
-                    titleStyle = MaterialTheme.typography.titleLarge,
-                    deleteDescription = "Delete $title",
-                    deleteTag = "entity_item_delete",
-                    deleteEnabled = !isSaving,
-                    onDelete = if (edit.itemId != null && canEdit) ({ confirmDelete = true }) else null,
-                )
+                // The first picture field is the item's picture, beside its name, as Edit product has its photo
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (pictureField != null) {
+                        ItemPictureTile(
+                            name = title,
+                            value = values[pictureField.name].orEmpty(),
+                            picture = pictures[pictureField.name],
+                            serverUrl = serverUrl,
+                            onPicture = if (canEdit) ({ bytes -> setPicture(pictureField, bytes) }) else null,
+                        )
+                    }
+                    EditTitleRow(
+                        title = title,
+                        subtitle = entity.label,
+                        titleStyle = MaterialTheme.typography.titleLarge,
+                        deleteDescription = "Delete $title",
+                        deleteTag = "entity_item_delete",
+                        deleteEnabled = !isSaving,
+                        onDelete = if (edit.itemId != null && canEdit) ({ confirmDelete = true }) else null,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 if (edit.itemId != null && labelActions != null) ItemLabelSection(code, labelActions)
                 FieldLookup.formOrder(entity.fields, canScan).forEach { field ->
+                    if (field == pictureField) return@forEach
                     if (field.log != null && logs != null) {
                         LogInput(
                             entity = entity,
@@ -726,14 +761,7 @@ fun EntityItemSheet(
                         onLeave = { lookups.run(field, values[field.name].orEmpty(), typed = false) },
                         suggest = if (canEdit) pools[field.name] else null,
                         picture = pictures[field.name],
-                        onPicture = { bytes ->
-                            if (bytes == null) {
-                                pictures.remove(field.name)
-                                values[field.name] = ""
-                            } else {
-                                pictures[field.name] = bytes
-                            }
-                        },
+                        onPicture = { bytes -> setPicture(field, bytes) },
                         serverUrl = serverUrl,
                     )
                 }
@@ -884,24 +912,7 @@ private fun FieldInput(
                 modifier = Modifier.testTag("entity_field_${field.name}"),
             )
         }
-        UserField.PRESET -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FieldLabel(label)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                field.options.forEach { option ->
-                    // A second tap clears it
-                    FilterChip(selected = option == value, onClick = { onChange(if (option == value) "" else option) }, label = { Text(option) })
-                }
-            }
-        }
-        UserField.CHECKLIST -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FieldLabel(label)
-            val on = EntityValues.checklistOf(value)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                field.options.forEach { option ->
-                    FilterChip(selected = option in on, onClick = { onChange(EntityValues.toggleChecklist(value, option)) }, label = { Text(option) })
-                }
-            }
-        }
+        UserField.PRESET, UserField.CHECKLIST -> PickInput(field, label, value, onChange)
         UserField.DATE, UserField.DATETIME -> DateInput(field, label, value, onChange)
         UserField.IMAGE -> PictureInput(label, value, picture, onPicture, serverUrl)
         UserField.FILE -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -947,6 +958,66 @@ private fun SuggestionRow(focused: Boolean, offers: List<SuggestedValue>, matche
         !focused && matched?.maybe != null -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center, modifier = Modifier.padding(top = 2.dp)) {
             Text("Did you mean", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.align(Alignment.CenterVertically))
             chip(matched.maybe, 1)
+        }
+    }
+}
+
+/**
+ * A pick-from-a-list field folds to one row saying what's chosen ("Fiction, Signed", or None), as on
+ * Basil Web; tapping it shows the options as chips. Picking one of a single pick folds it again.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickInput(field: UserField, label: String, value: String, onChange: (String) -> Unit) {
+    var open by remember(field.name) { mutableStateOf(false) }
+    val summary = EntityValues.pickedSummary(field, value)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FieldLabel(label)
+        Surface(
+            onClick = { open = !open },
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            border = BorderStroke(1.dp, if (open) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth().testTag("entity_pick_${field.name}"),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    summary ?: "None",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (summary == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (open) "Hide options" else "Show options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (open) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (field.type == UserField.CHECKLIST) {
+                    val on = EntityValues.checklistOf(value)
+                    field.options.forEach { option ->
+                        FilterChip(selected = option in on, onClick = { onChange(EntityValues.toggleChecklist(value, option)) }, label = { Text(option) })
+                    }
+                } else {
+                    field.options.forEach { option ->
+                        // A second tap clears it
+                        FilterChip(
+                            selected = option == value,
+                            onClick = {
+                                onChange(if (option == value) "" else option)
+                                if (option != value) open = false
+                            },
+                            label = { Text(option) },
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1023,6 +1094,81 @@ private fun DateInput(field: UserField, label: String, value: String, onChange: 
             },
             dismissButton = { TextButton(onClick = { pickTime = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * An item's picture at the top of its sheet, as Edit product's photo: tap it to take a photo, choose one, or
+ * remove it. [onPicture] null (viewing only) leaves it as it is.
+ */
+@Composable
+private fun ItemPictureTile(name: String, value: String, picture: ByteArray?, serverUrl: String, onPicture: ((ByteArray?) -> Unit)?) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val showMessage = rememberBasilMessage()
+    val currentOnPicture by rememberUpdatedState(onPicture)
+    // A photo taken or chosen arrives as a file: shrunk like product pictures, then the file goes
+    val fromFile: (String) -> Unit = { path ->
+        scope.launch {
+            val jpeg = withContext(Dispatchers.IO) {
+                val file = java.io.File(path)
+                runCatching { ProductPictureWorker.shrink(file.readBytes()) }.getOrNull().also { file.delete() }
+            }
+            if (jpeg != null) currentOnPicture?.invoke(jpeg) else showMessage("Couldn't read that picture", true)
+        }
+    }
+    val takePhoto = rememberProductPhotoCapture(productId = 0, productName = name, onPhotoTaken = fromFile, announce = false)
+    val choosePhoto = rememberProductPhotoPick(productId = 0, productName = name, onPhotoTaken = fromFile, announce = false)
+    val model: Any? = picture ?: value.takeIf { it.isNotBlank() }?.let { GrocyMapper.buildUserfilePictureUrl(serverUrl, it) }
+    var choosing by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .size(76.dp)
+            .then(if (onPicture != null) Modifier.clickable(onClickLabel = "Change the picture of $name", onClick = { choosing = true }) else Modifier)
+            .testTag("entity_item_picture"),
+    ) {
+        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+            DropdownMenuItem(
+                text = { Text("Take photo") },
+                leadingIcon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
+                onClick = { choosing = false; takePhoto() },
+            )
+            DropdownMenuItem(
+                text = { Text("Choose from gallery") },
+                leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                onClick = { choosing = false; choosePhoto() },
+            )
+            if (model != null) {
+                DropdownMenuItem(
+                    text = { Text("Remove picture") },
+                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                    onClick = { choosing = false; onPicture?.invoke(null) },
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.matchParentSize().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (model != null) {
+                SubcomposeAsyncImage(model = model, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
+                    if (onPicture != null) Text("Add photo", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (model != null && onPicture != null) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.BottomEnd).offset(x = 6.dp, y = 6.dp).size(28.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            }
+        }
     }
 }
 

@@ -633,10 +633,11 @@ fun BasilShell(
                                 when (selectedTab) {
                                     // Stock, Shop and Plan refresh with a pull down, so no sync button
                                     BasilTab.INVENTORY -> if (stockEdit) auditAction()
+                                    // Leftovers sit beside the gear, where Plan has them
                                     BasilTab.SCAN -> {
                                         scanActions()
-                                        leftoverAction()
                                         transferAction()
+                                        leftoverAction()
                                     }
                                     // Leftovers from the meal just eaten, where the meals are
                                     BasilTab.PLAN -> if (stockEdit) leftoverAction()
@@ -703,6 +704,7 @@ fun BasilShell(
                                 showStock = features.can("stock", "view"),
                                 onAddToPlan = { addition, day, section -> edit(planEdit, "the meal plan") { viewModel.addToMealPlan(addition, day, section) } },
                                 onSaveLeftovers = if (stockEdit) ({ if (online) showLeftover = true else offline("Adding leftovers") }) else null,
+                                planDays = uiState.settings.planDays,
                             ) }
 
                             BasilTab.RESTOCK -> PullToRefresh(uiState.isRefreshingBackend, { viewModel.refreshBackend(what = "Shopping list") }) { RestockScreen(
@@ -901,6 +903,7 @@ fun BasilShell(
             onToggleNotifications = viewModel::setNotificationsEnabled,
             onToggleExpiringAlerts = viewModel::setExpiringAlertsEnabled,
             onChangeExpiringSoonDays = viewModel::setExpiringSoonDays,
+            onPlanDaysChange = viewModel::setPlanDays,
             onStockSortChange = viewModel::setStockSort,
             onChoresByPersonChange = if (features.chores) viewModel.more::setByPerson else null,
             onChoreAlertsChange = if (features.chores) viewModel::setChoreAlerts else null,
