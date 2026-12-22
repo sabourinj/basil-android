@@ -458,11 +458,10 @@ private fun ZoneSummaryCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) accentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-        ),
+        // Picked, it fills like a picked location chip; otherwise the app's light card outline
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
         modifier = modifier,
     ) {
         Column(
@@ -476,7 +475,7 @@ private fun ZoneSummaryCard(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
                 Text(

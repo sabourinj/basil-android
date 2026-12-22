@@ -1,9 +1,11 @@
 package com.basil.grocyscanner.ui.screens
 
+import com.basil.grocyscanner.ui.inventory.GroupIcons
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.basil.grocyscanner.ui.components.EditTitleRow
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.KeyboardActions
@@ -333,7 +335,9 @@ fun SettingsSheet(
     }
     val groups = uiState.categories
         .filter { it.id != UNGROUPED_CATEGORY_ID }
-        .mapNotNull { group -> group.id.toIntOrNull()?.let { ListEdit(GrocyEntity.PRODUCT_GROUPS, it, group.name) } }
+        .mapNotNull { group ->
+            group.id.toIntOrNull()?.let { ListEdit(GrocyEntity.PRODUCT_GROUPS, it, group.name, strategy = group.expirationStrategy) }
+        }
     val meals = mealSections.map { ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, it.id, it.name, timeInfo = it.timeInfo.orEmpty()) }
     val dueSoonDays = uiState.settings.expiringSoonDays
 
@@ -520,8 +524,9 @@ fun SettingsSheet(
         )))
         add(SettingBlock(SettingsSection.STOCK, "groups", "Product groups", grocyListRows(
             entries = groups,
-            icon = { Icons.Default.Category },
-            subtitle = { null },
+            // The icon Stock shows for it, and its due date rule, as Basil Web shows them
+            icon = { GroupIcons.forName(it.name) },
+            subtitle = { "Due dates: " + strategyLabel(it.strategy) },
             addLabel = "Add product group",
             onEdit = { editing = it },
             onAdd = { editing = ListEdit(GrocyEntity.PRODUCT_GROUPS, null, "") },
@@ -1415,6 +1420,7 @@ private data class ListEdit(
     val name: String,
     val isFreezer: Boolean = false,
     val timeInfo: String = "",
+    val strategy: String? = null,
 ) {
     val what: String
         get() = when (entity) {
@@ -1426,7 +1432,8 @@ private data class ListEdit(
     /** What Grocy is sent; a new meal goes after the [mealCount] there are. */
     fun fields(mealCount: Int): Map<String, Any?> = when (entity) {
         GrocyEntity.LOCATIONS -> mapOf("name" to name, "is_freezer" to if (isFreezer) 1 else 0)
-        GrocyEntity.PRODUCT_GROUPS -> mapOf("name" to name)
+        // The due date rule: Basil Server's column, or grocy's userfield (the data source sorts out which)
+        GrocyEntity.PRODUCT_GROUPS -> mapOf("name" to name, GROUP_STRATEGY to (strategy ?: STRATEGIES.first().first))
         GrocyEntity.MEAL_PLAN_SECTIONS -> buildMap {
             put("name", name)
             put("time_info", timeInfo.ifBlank { null })
@@ -1440,6 +1447,19 @@ private data class ListEdit(
         GrocyEntity.MEAL_PLAN_SECTIONS -> "It comes out of the meal planner. Meals planned in it lose their section."
     }
 }
+
+private const val GROUP_STRATEGY = "expiration_strategy"
+
+/** A product group's due date rules, as Basil Web and the userfield's presets name them. */
+private val STRATEGIES = listOf(
+    "ai_estimate" to "AI Estimate",
+    "user_entry" to "User Entry",
+    "not_required" to "Not Required",
+)
+
+/** A product group's due date rule, in words: unset is AI Estimate, as scanning treats it. */
+private fun strategyLabel(strategy: String?): String =
+    STRATEGIES.firstOrNull { it.first == (strategy ?: "ai_estimate") }?.second ?: strategy.orEmpty()
 
 /** The Stock list's order: one chip per way to sort, with what the chosen one does. */
 @Composable
@@ -1519,6 +1539,7 @@ private fun grocyListRows(
 }
 
 /** Names a new location, product group or meal, or renames one; a freezer switch or a time where Grocy has one. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ListEditDialog(
     edit: ListEdit,
@@ -1529,6 +1550,7 @@ private fun ListEditDialog(
     var name by remember(edit) { mutableStateOf(edit.name) }
     var freezer by remember(edit) { mutableStateOf(edit.isFreezer) }
     var time by remember(edit) { mutableStateOf(edit.timeInfo) }
+    var strategy by remember(edit) { mutableStateOf(edit.strategy ?: STRATEGIES.first().first) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1570,6 +1592,24 @@ private fun ListEditDialog(
                         Switch(checked = freezer, onCheckedChange = { freezer = it })
                     }
                 }
+                if (edit.entity == GrocyEntity.PRODUCT_GROUPS) {
+                    Text("Due dates when scanned in", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        STRATEGIES.forEach { (key, label) ->
+                            androidx.compose.material3.FilterChip(
+                                selected = strategy == key,
+                                onClick = { strategy = key },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("settings_edit_strategy_$key"),
+                            )
+                        }
+                    }
+                    Text(
+                        "AI Estimate uses the product's shelf life (or Gemini's guess); User Entry asks each time; Not Required books without a date.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (edit.entity == GrocyEntity.MEAL_PLAN_SECTIONS) {
                     OutlinedTextField(
                         value = time,
@@ -1585,7 +1625,7 @@ private fun ListEditDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(edit.copy(name = name.trim(), isFreezer = freezer, timeInfo = time.trim())) },
+                onClick = { onSave(edit.copy(name = name.trim(), isFreezer = freezer, timeInfo = time.trim(), strategy = strategy)) },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("settings_edit_save"),
             ) { Text("Save") }

@@ -1459,6 +1459,8 @@ class GrocyInventoryDataSource(
      * location, product group or meal plan section. Locations and groups are read again
      * after, since the Stock list shows them.
      */
+    private val GROUP_STRATEGY = com.basil.grocyscanner.data.remote.GrocyProductGroupDto.EXPIRATION_STRATEGY
+
     suspend fun writeGrocyObject(entity: GrocyEntity, id: Int?, fields: Map<String, Any?>?): Result<Unit> {
         val fallback = when {
             fields == null -> "Couldn't delete it"
@@ -1468,14 +1470,26 @@ class GrocyInventoryDataSource(
         return try {
             val settings = settingsStore.getCurrentSettings()
             val api = createConfiguredClient(settings)
+            // A product group's due date rule is a column on Basil Server, but Basil's userfield on grocy
+            val strategy = fields?.get(GROUP_STRATEGY)?.takeIf { entity == GrocyEntity.PRODUCT_GROUPS }
+            val asUserfield = strategy != null &&
+                !withContext(Dispatchers.IO) { runCatching { api.getSystemInfo().productFields }.getOrDefault(false) }
+            val sent = if (asUserfield) fields?.minus(GROUP_STRATEGY) else fields
             val reply = withContext(Dispatchers.IO) {
                 when {
-                    fields == null -> api.deleteObject(entity.path, requireNotNull(id))
-                    id == null -> api.createObject(entity.path, jsonFields(fields, keepNulls = false))
-                    else -> api.updateObject(entity.path, id, jsonFields(fields, keepNulls = true))
+                    sent == null -> api.deleteObject(entity.path, requireNotNull(id))
+                    id == null -> api.createObject(entity.path, jsonFields(sent, keepNulls = false))
+                    else -> api.updateObject(entity.path, id, jsonFields(sent, keepNulls = true))
                 }
             }
             ensureWriteSuccess(readWriteOutcome(reply), fallback)
+            if (asUserfield) {
+                val savedId = id ?: runCatching { reply.decode<GrocyCreatedObjectResponse>().createdObjectId }.getOrNull()
+                if (savedId != null) {
+                    withContext(Dispatchers.IO) { api.setUserfields(entity.path.substringAfterLast('/'), savedId, mapOf(GROUP_STRATEGY to strategy)) }
+                        .let { ensureWriteSuccess(readWriteOutcome(it), "Saved, but not its due date rule") }
+                }
+            }
             if (entity != GrocyEntity.MEAL_PLAN_SECTIONS) {
                 syncMutex.withLock { fetchAndStoreSnapshotLocked(api, settings) }
             }

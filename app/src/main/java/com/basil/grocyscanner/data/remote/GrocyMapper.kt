@@ -127,6 +127,7 @@ object GrocyMapper {
                 InventoryCategoryOption(
                     id = group.id.toString(),
                     name = group.name.ifBlank { "Group #${group.id}" },
+                    expirationStrategy = group.expirationStrategy,
                 )
             }
     }

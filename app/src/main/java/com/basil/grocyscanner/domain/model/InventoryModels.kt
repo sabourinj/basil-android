@@ -37,6 +37,8 @@ data class InventoryCategoryOption(
     val name: String,
     val itemCount: Int = 0,
     val lowCount: Int = 0,
+    /** A product group's due date rule when scanned in (ai_estimate, user_entry, not_required); null when unset. */
+    val expirationStrategy: String? = null,
 )
 
 data class InventoryLocationOption(

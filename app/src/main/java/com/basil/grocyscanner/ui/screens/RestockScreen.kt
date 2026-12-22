@@ -157,7 +157,6 @@ fun RestockScreen(
     var showProduce by remember { mutableStateOf(false) }
     var editingNotes by remember { mutableStateOf<ShoppingListNote?>(null) }
     // The shopping list starts open; low stock and expiring soon fold away until asked for
-    var shoppingExpanded by rememberSaveable { mutableStateOf(true) }
     var lowStockExpanded by rememberSaveable { mutableStateOf(false) }
     var expiringExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -228,17 +227,28 @@ fun RestockScreen(
                             countText = if (pickedStores.isNotEmpty()) "$shownRemainingCount of $remainingShoppingCount" else "$remainingShoppingCount",
                             countContainer = MaterialTheme.colorScheme.primaryContainer,
                             countContent = MaterialTheme.colorScheme.onPrimaryContainer,
-                            expanded = shoppingExpanded,
-                            onToggle = { shoppingExpanded = !shoppingExpanded },
+                            // The list always shows; the store filter sits where Collapse would
+                            expanded = true,
+                            onToggle = {},
                             testTag = "shopping_list_toggle",
-                            // Ticked-off items still fold away, with nothing left to buy
-                            canToggle = shoppingListItems.isNotEmpty(),
+                            canToggle = false,
+                            trailing = if (ShopStoreFilter.offered(shoppingListItems, pickedStores)) {
+                                {
+                                    StoreFilterChip(
+                                        items = shoppingListItems,
+                                        stores = stores,
+                                        picked = pickedStores,
+                                        onChange = onStoreFilterChange,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                         )
 
                         // One row that scrolls sideways; it runs into the list's side padding so
                         // chips slide off the screen edge rather than being cut 16dp short of it.
-                        // It folds away with the list (an empty list can't fold, so it stays)
-                        if (shoppingExpanded || shoppingListItems.isEmpty()) Row(
+                        Row(
                             modifier = Modifier
                                 .bleedHorizontally(16.dp)
                                 .horizontalScroll(rememberScrollState())
@@ -272,14 +282,6 @@ fun RestockScreen(
                                             )
                                         }
                                     }
-                                }
-                                if (ShopStoreFilter.offered(shoppingListItems, pickedStores)) {
-                                    StoreFilterChip(
-                                        items = shoppingListItems,
-                                        stores = stores,
-                                        picked = pickedStores,
-                                        onChange = onStoreFilterChange,
-                                    )
                                 }
                                 // Always shown so it's easy to find; greyed out until something is ticked
                                 OutlinedButton(
@@ -352,7 +354,7 @@ fun RestockScreen(
                             }
                         }
                     }
-                } else if (shoppingExpanded && shownShoppingItems.isEmpty()) {
+                } else if (shownShoppingItems.isEmpty()) {
                     item(key = "shopping_list_none_from_stores") {
                         Card(
                             shape = RoundedCornerShape(18.dp),
@@ -384,7 +386,7 @@ fun RestockScreen(
                             }
                         }
                     }
-                } else if (shoppingExpanded) {
+                } else {
                     // Leftovers first, then by product group, A to Z; notes and ungrouped products last, under Other
                     val grouped = shoppingGroups(shownShoppingItems)
                     val showGroupLabels = grouped.any { it.first != null }
@@ -584,10 +586,11 @@ private fun ShoppingListItemCard(
     onClick: (() -> Unit)?,
 ) {
     val contentAlpha = if (item.isDone) 0.58f else 1f
+    // The same light outline as the app's other cards; a soft red for Do Not Buy
     val borderColor = when {
         item.isDone -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-        item.doNotBuy -> MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
-        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        item.doNotBuy -> MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     }
 
     Card(
@@ -887,9 +890,9 @@ private fun LowStockCard(
         border = BorderStroke(
             1.dp,
             if (item.doNotBuy || item.isOutOfStock) {
-                MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
             } else {
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
             },
         ),
         modifier = Modifier.fillMaxWidth(),
@@ -1032,9 +1035,9 @@ private fun ExpiringSoonCard(
         border = BorderStroke(
             1.dp,
             if (isExpired) {
-                MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
             } else {
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
             },
         ),
         modifier = Modifier
@@ -1316,6 +1319,8 @@ private fun CollapsibleSectionHeader(
     canToggle: Boolean = count > 0,
     // What the count reads as: "3 of 5" while a filter hides some
     countText: String = "$count",
+    // Shown at the end in place of Expand/Collapse, e.g. the shopping list's store filter
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -1344,7 +1349,9 @@ private fun CollapsibleSectionHeader(
                 }
             }
         }
-        if (canToggle) {
+        if (trailing != null) {
+            trailing()
+        } else if (canToggle) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),

@@ -1529,15 +1529,7 @@ private fun EntryMenu(
             Icon(Icons.Default.MoreVert, contentDescription = "Meal options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(if (done) "Mark not done" else "Mark done") },
-                leadingIcon = { Icon(if (done) Icons.AutoMirrored.Filled.Undo else Icons.Default.CheckCircle, contentDescription = null) },
-                onClick = {
-                    open = false
-                    onToggleDone()
-                },
-                modifier = Modifier.testTag("plan_entry_done"),
-            )
+            // A school meal is only hidden: it's eaten at school, not marked done
             if (hideFor != null) {
                 DropdownMenuItem(
                     text = { Text("Hide for $hideFor") },
@@ -1550,6 +1542,15 @@ private fun EntryMenu(
                 )
                 return@DropdownMenu
             }
+            DropdownMenuItem(
+                text = { Text(if (done) "Mark not done" else "Mark done") },
+                leadingIcon = { Icon(if (done) Icons.AutoMirrored.Filled.Undo else Icons.Default.CheckCircle, contentDescription = null) },
+                onClick = {
+                    open = false
+                    onToggleDone()
+                },
+                modifier = Modifier.testTag("plan_entry_done"),
+            )
             DropdownMenuItem(
                 text = { Text("Change day or meal") },
                 leadingIcon = { Icon(Icons.Default.EditCalendar, contentDescription = null) },

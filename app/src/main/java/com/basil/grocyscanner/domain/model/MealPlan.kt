@@ -22,7 +22,7 @@ data class MealPlanWeek(
 
     /** The day before's meals that aren't marked done. */
     val unfinishedBefore: List<MealPlanEntry>
-        get() = dayBefore?.sections.orEmpty().flatMap { it.entries }.filter { !it.done }
+        get() = dayBefore?.sections.orEmpty().flatMap { it.entries }.filter { !it.done && !it.school }
 
     /**
      * The first meal from [today] on with nothing planned: a section of a day, or a whole
