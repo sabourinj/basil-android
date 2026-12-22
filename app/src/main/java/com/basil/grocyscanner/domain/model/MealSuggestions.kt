@@ -3,7 +3,53 @@ package com.basil.grocyscanner.domain.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import java.time.LocalDate
+import java.util.Locale
+
+/**
+ * One ingredient of a meal idea, with its amount for the servings asked for: 6 eggs, 200 g
+ * spinach. From stock (named as the stock item it is), a pantry staple, or one to buy.
+ */
+data class MealIngredient(
+    // null: to taste
+    val amount: Double? = null,
+    // "g", "tbsp", or "" for a count
+    val unit: String = "",
+    val name: String,
+    // The stock item it's from, as Basil listed it; "" otherwise
+    val stockItem: String = "",
+    val from: String = FROM_STOCK,
+) {
+    /** "6", "200 g", "½ cup": the amount as a person writes it; "" when it's to taste. */
+    val amountText: String
+        get() {
+            val number = when {
+                amount == null -> ""
+                kotlin.math.abs(amount - 0.5) < 1e-9 -> "½"
+                kotlin.math.abs(amount - 0.25) < 1e-9 -> "¼"
+                amount == kotlin.math.floor(amount) -> amount.toLong().toString()
+                else -> String.format(Locale.US, "%.2f", amount).trimEnd('0').trimEnd('.')
+            }
+            return listOf(number, unit).filter { it.isNotBlank() }.joinToString(" ")
+        }
+
+    /** "200 g spinach (to buy)": a line of the ingredient list. */
+    val line: String
+        get() = listOf(amountText, name).filter { it.isNotBlank() }.joinToString(" ") + if (from == FROM_BUY) " (to buy)" else ""
+
+    companion object {
+        const val FROM_STOCK = "stock"
+        const val FROM_STAPLE = "staple"
+        const val FROM_BUY = "buy"
+    }
+}
 
 /** A meal Gemini thinks can be made from what's in stock. */
 data class MealSuggestion(
@@ -16,15 +62,23 @@ data class MealSuggestion(
     // What it needs that isn't in stock
     val missing: List<String> = emptyList(),
     val steps: List<String> = emptyList(),
+    // Every ingredient with its amount; empty in a reply from before Basil asked for them
+    val ingredients: List<MealIngredient> = emptyList(),
 ) {
     /**
      * What goes in the meal plan entry's Instructions: what it is, what it uses and still
      * needs, then the steps. The dish name is the entry's note.
      */
-    fun asInstructions(): String = buildList {
+    fun asInstructions(servings: Int? = null): String = buildList {
         if (summary.isNotBlank()) add(summary)
-        if (uses.isNotEmpty()) add("Uses: ${uses.joinToString()}")
-        if (missing.isNotEmpty()) add("Also needs: ${missing.joinToString()}")
+        if (ingredients.isNotEmpty()) {
+            if (isNotEmpty()) add("")
+            servings?.let { add("Serves $it") }
+            ingredients.forEach { add("- ${it.line}") }
+        } else {
+            if (uses.isNotEmpty()) add("Uses: ${uses.joinToString()}")
+            if (missing.isNotEmpty()) add("Also needs: ${missing.joinToString()}")
+        }
         if (steps.isNotEmpty()) {
             if (isNotEmpty()) add("")
             steps.forEachIndexed { index, step -> add("${index + 1}. $step") }
@@ -40,6 +94,8 @@ data class MealRequest(
     val meal: String,
     val eaters: String = EVERYONE,
     val note: String = "",
+    // How many it's for: the ingredients' amounts, and the recipe an idea becomes
+    val servings: Int = DEFAULT_SERVINGS,
 ) {
     /** "Kids · Dinner", or just "Dinner" for everyone. */
     val label: String
@@ -47,6 +103,7 @@ data class MealRequest(
 
     companion object {
         const val EVERYONE = "Everyone"
+        const val DEFAULT_SERVINGS = 4
         val MEALS = listOf("Breakfast", "Lunch", "Dinner", "Snack", "Dessert")
         val EATERS = listOf(EVERYONE, "Kids", "Adults")
 
@@ -130,15 +187,24 @@ object MealSuggestions {
             "${line(item)}, $due"
         }
         val otherLines = others.take((MAX_ITEMS - expiring.size).coerceAtLeast(0)).joinToString("\n") { line(it) }
+        val servings = request?.servings ?: MealRequest.DEFAULT_SERVINGS
+        val servingsText = if (servings == 1) "1 serving" else "$servings servings"
 
         return (listOf(
             "You are helping a household decide what to cook from what they already have.",
             "Suggest $count different meals that can be made mostly from the stock below.",
         ) + requestLines(request) + listOf(
+            "Give every ingredient with the amount needed for $servingsText, in everyday kitchen units (6 eggs, 200 g spinach, 1 tbsp oil),",
+            "and never more of a stock item than is listed. Put the amounts in the steps too where they matter.",
+            "Each ingredient's \"amount\" is a number (0.5 for half) or null when it's to taste, and \"unit\" a short unit (g, kg, ml, l, tbsp, tsp, cup)",
+            "or \"\" when it's a count (6 eggs). For one from stock, \"stock_item\" is that stock item's name exactly as listed below; otherwise \"\".",
+            "Write the steps for someone cooking with the recipe open beside them: one action each, in order, with times and heat where they matter.",
             "Use up the expiring items first: every suggestion should use at least one of them if any are listed,",
             "and together the suggestions should cover as many of them as is sensible.",
         ) + leftoverLines + listOf(
             "Assume basic pantry staples (salt, pepper, cooking oil, water) are available.",
+            "Use them freely where a dish needs them, but don't build a suggestion around one or count it as using up stock,",
+            "and leave them out of \"uses\", \"uses_expiring\" and \"missing\". List them in \"ingredients\" with \"from\": \"staple\".",
             "Keep the missing ingredients to a short list, and none at all where you can.",
             "Ignore non-food items. Don't suggest using expired items that would be unsafe to eat.",
             "",
@@ -152,10 +218,11 @@ object MealSuggestions {
             """{"suggestions": [{""",
             """  "title": "short dish name",""",
             """  "summary": "one sentence: what it is and which expiring items it uses up",""",
+            """  "ingredients": [{"amount": 2, "unit": "", "name": "onions", "stock_item": "Onions", "from": "stock | staple | buy"}],""",
             """  "uses": ["stock item names exactly as listed above"],""",
             """  "uses_expiring": ["the expiring item names it uses, exactly as listed above"],""",
-            """  "missing": ["ingredients not in stock"],""",
-            """  "steps": ["3 to 5 short steps"]""",
+            """  "missing": ["ingredients not in stock and not staples"],""",
+            """  "steps": ["4 to 8 short steps, one action each"]""",
             """}]}""",
         )).joinToString("\n")
     }
@@ -171,7 +238,8 @@ object MealSuggestions {
             else -> request.eaters.trim()
         }
         return buildList {
-            add("They're planning ${meal.lowercase()} for $eaters.")
+            val servings = if (request.servings == 1) "1 serving" else "${request.servings} servings"
+            add("They're planning ${meal.lowercase()} for $eaters, $servings.")
             add("Every suggestion must suit that: a real ${meal.lowercase()} dish, at the size and effort that meal usually takes.")
             when (eaters) {
                 "kids" -> add("Make them kid-friendly: familiar flavours, mild rather than spicy, easy to eat.")
@@ -198,7 +266,63 @@ object MealSuggestions {
         @SerialName("uses_expiring") val usesExpiring: List<String>? = null,
         val missing: List<String>? = null,
         val steps: List<String>? = null,
+        val ingredients: List<ReplyIngredient>? = null,
     )
+
+    @Serializable
+    private class ReplyIngredient(
+        val amount: Double? = null,
+        val unit: String? = null,
+        val name: String? = null,
+        @SerialName("stock_item") val stockItem: String? = null,
+        val from: String? = null,
+    )
+
+    /** The reply's shape, for Gemini's structured output: the JSON the prompt asks for. */
+    val SCHEMA: JsonObject = buildJsonObject {
+        fun JsonObjectBuilder.strings() = putJsonObject("items") { put("type", "STRING") }
+        put("type", "OBJECT")
+        putJsonArray("required") { add("suggestions") }
+        putJsonObject("properties") {
+            putJsonObject("suggestions") {
+                put("type", "ARRAY")
+                putJsonObject("items") {
+                    put("type", "OBJECT")
+                    putJsonArray("required") { listOf("title", "summary", "ingredients", "steps").forEach { add(it) } }
+                    putJsonArray("propertyOrdering") {
+                        listOf("title", "summary", "ingredients", "uses", "uses_expiring", "missing", "steps").forEach { add(it) }
+                    }
+                    putJsonObject("properties") {
+                        putJsonObject("title") { put("type", "STRING") }
+                        putJsonObject("summary") { put("type", "STRING") }
+                        putJsonObject("ingredients") {
+                            put("type", "ARRAY")
+                            putJsonObject("items") {
+                                put("type", "OBJECT")
+                                putJsonArray("required") { add("name"); add("from") }
+                                putJsonArray("propertyOrdering") { listOf("amount", "unit", "name", "stock_item", "from").forEach { add(it) } }
+                                putJsonObject("properties") {
+                                    putJsonObject("amount") { put("type", "NUMBER"); put("nullable", true) }
+                                    putJsonObject("unit") { put("type", "STRING") }
+                                    putJsonObject("name") { put("type", "STRING") }
+                                    putJsonObject("stock_item") { put("type", "STRING") }
+                                    putJsonObject("from") {
+                                        put("type", "STRING")
+                                        putJsonArray("enum") {
+                                            add(MealIngredient.FROM_STOCK); add(MealIngredient.FROM_STAPLE); add(MealIngredient.FROM_BUY)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        listOf("uses", "uses_expiring", "missing", "steps").forEach { name ->
+                            putJsonObject(name) { put("type", "ARRAY"); strings() }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -217,6 +341,19 @@ object MealSuggestions {
                 usesExpiring = s.usesExpiring.clean(),
                 missing = s.missing.clean(),
                 steps = s.steps.clean(),
+                ingredients = s.ingredients.orEmpty().mapNotNull { g ->
+                    val name = g.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    val from = g.from?.trim()?.lowercase()
+                        ?.takeIf { it in listOf(MealIngredient.FROM_STOCK, MealIngredient.FROM_STAPLE, MealIngredient.FROM_BUY) }
+                        ?: if (g.stockItem.isNullOrBlank()) MealIngredient.FROM_BUY else MealIngredient.FROM_STOCK
+                    MealIngredient(
+                        amount = g.amount?.takeIf { it > 0 && it.isFinite() },
+                        unit = g.unit?.trim().orEmpty(),
+                        name = name,
+                        stockItem = g.stockItem?.trim().orEmpty(),
+                        from = from,
+                    )
+                },
             )
         }
             // The title is how the list and "Planned" tell them apart

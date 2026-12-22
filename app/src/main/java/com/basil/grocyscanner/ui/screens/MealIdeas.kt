@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.domain.model.MealPlanSection
 import com.basil.grocyscanner.domain.model.MealSlot
 import com.basil.grocyscanner.domain.model.MealRequest
+import com.basil.grocyscanner.domain.model.MealIngredient
 import com.basil.grocyscanner.domain.model.MealSuggestion
 import com.basil.grocyscanner.ui.MealIdeasUiState
 import com.basil.grocyscanner.ui.sheetBelowHeader
@@ -444,6 +445,33 @@ private fun SuggestionCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            // Every ingredient with its amount: from stock, a staple, or to buy
+            if (showSteps && suggestion.ingredients.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.testTag("meal_idea_ingredients")) {
+                    Text("Ingredients", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val order = listOf(MealIngredient.FROM_STOCK, MealIngredient.FROM_BUY, MealIngredient.FROM_STAPLE)
+                    suggestion.ingredients.sortedBy { order.indexOf(it.from) }.forEach { ingredient ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                ingredient.amountText.ifBlank { "·" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.widthIn(min = 56.dp),
+                            )
+                            Text(
+                                ingredient.name + when (ingredient.from) {
+                                    MealIngredient.FROM_BUY -> " (to buy)"
+                                    MealIngredient.FROM_STAPLE -> " (staple)"
+                                    else -> ""
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (ingredient.from == MealIngredient.FROM_STOCK) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
 
             if (showSteps && suggestion.steps.isNotEmpty()) {

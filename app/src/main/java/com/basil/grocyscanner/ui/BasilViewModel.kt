@@ -178,6 +178,8 @@ data class MealIdeasUiState(
     val pictures: Map<String, java.io.File> = emptyMap(),
     // What the wait is on now, e.g. drawing the dishes; null: still asking Gemini
     val loadingStep: String? = null,
+    // Ideas already made into recipes on Basil Server, by title: planning one again plans the same recipe
+    val recipes: Map<String, Int> = emptyMap(),
 ) {
     val isOpen: Boolean get() = !hidden && (asking || isLoading || suggestions.isNotEmpty() || error != null)
 }
@@ -1605,7 +1607,14 @@ class BasilViewModel(
                 }
             }
             _mealIdeas.update { it.copy(addingStep = "Adding to the plan…") }
-            repository.addMealPlanIdea(day, sectionId, suggestion.title, suggestion.asInstructions(), picture, aiGenerated = true)
+            val servings = _mealIdeas.value.request?.servings ?: MealRequest.DEFAULT_SERVINGS
+            // On Basil Server the idea becomes a real recipe, with its ingredients and steps, and
+            // the plan gets the recipe; on Grocy it's a note with the instructions
+            if (more.features.value.recipeSteps && suggestion.ingredients.isNotEmpty()) {
+                planIdeaAsRecipe(suggestion, day, sectionId, sectionName, servings, picture)
+                return@launch
+            }
+            repository.addMealPlanIdea(day, sectionId, suggestion.title, suggestion.asInstructions(servings), picture, aiGenerated = true)
                 .onSuccess { outcome ->
                     _mealIdeas.update { it.copy(adding = null, addingStep = null, added = it.added + suggestion.title) }
                     val today = LocalDate.now()
@@ -1628,6 +1637,62 @@ class BasilViewModel(
                         it.copy(snackbarMessage = "Failed to add to the meal plan: ${error.localizedMessage ?: "Error"}")
                     }
                 }
+        }
+    }
+
+    private suspend fun planIdeaAsRecipe(
+        suggestion: MealSuggestion,
+        day: LocalDate,
+        sectionId: Int?,
+        sectionName: String?,
+        servings: Int,
+        picture: ByteArray?,
+    ) {
+        val made = _mealIdeas.value.recipes[suggestion.title]
+        val outcome = if (made != null) {
+            Result.success(com.basil.grocyscanner.domain.model.RecipeIdeaOutcome(made, emptyList(), pictureSaved = true))
+        } else {
+            _mealIdeas.update { it.copy(addingStep = "Saving the recipe…") }
+            repository.createRecipeFromIdea(suggestion, servings, picture)
+        }
+        val recipe = outcome.getOrElse { error ->
+            _mealIdeas.update { it.copy(adding = null, addingStep = null) }
+            sheetState.update { it.copy(snackbarMessage = "Couldn't save ${suggestion.title} as a recipe: ${error.localizedMessage ?: "Error"}") }
+            return
+        }
+        _mealIdeas.update { it.copy(recipes = it.recipes + (suggestion.title to recipe.recipeId), addingStep = "Adding to the plan…") }
+        // The new recipe in Recipes, and any new products in stock
+        more.loadRecipes()
+        if (recipe.newProducts.isNotEmpty()) refreshBackend(silent = true)
+        repository.addMealPlanRecipe(day, sectionId, recipe.recipeId, servings.toDouble())
+            .onSuccess {
+                _mealIdeas.update { it.copy(adding = null, addingStep = null, added = it.added + suggestion.title) }
+                val where = listOfNotNull(dayName(day), sectionName?.lowercase()).joinToString(" ")
+                val products = when (recipe.newProducts.size) {
+                    0 -> ""
+                    1 -> ". New product for what's missing: ${recipe.newProducts.single()}"
+                    else -> ". New products for what's missing: ${recipe.newProducts.joinToString()}"
+                }
+                val message = "Planned ${suggestion.title} for $where, saved in Recipes$products"
+                sheetState.update { it.copy(snackbarMessage = message) }
+                if (!appInFront) mealNotifier.mealPlanned(message)
+                flagPlanNews()
+                loadMealPlan()
+            }
+            .onFailure { error ->
+                _mealIdeas.update { it.copy(adding = null, addingStep = null) }
+                sheetState.update {
+                    it.copy(snackbarMessage = "Saved ${suggestion.title} in Recipes, but couldn't plan it: ${error.localizedMessage ?: "Error"}")
+                }
+            }
+    }
+
+    private fun dayName(day: LocalDate): String {
+        val today = LocalDate.now()
+        return when (day) {
+            today -> "today"
+            today.plusDays(1) -> "tomorrow"
+            else -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
         }
     }
 

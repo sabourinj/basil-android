@@ -199,6 +199,14 @@ sealed interface MealPlanAddition {
     }
 }
 
+/** A meal idea made into a recipe by Basil Server. */
+data class RecipeIdeaOutcome(
+    val recipeId: Int,
+    // Products made for ingredients to buy that no product matched
+    val newProducts: List<String>,
+    val pictureSaved: Boolean,
+)
+
 /** What made it into Grocy when a meal idea was planned. */
 data class MealPlanIdeaOutcome(
     // In the Instructions userfield, or in the note on a Grocy without it

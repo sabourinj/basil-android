@@ -24,7 +24,11 @@ import com.basil.grocyscanner.data.remote.GrocyConnectionTestResult
 import com.basil.grocyscanner.data.remote.GrocyCreateBarcodeRequest
 import com.basil.grocyscanner.data.remote.GrocyCreatedObjectResponse
 import com.basil.grocyscanner.data.remote.GrocyMapper
+import com.basil.grocyscanner.data.remote.BasilIdeaIngredientDto
+import com.basil.grocyscanner.data.remote.BasilRecipeFromIdeaDto
 import com.basil.grocyscanner.data.remote.GrocyMealPlanNoteRequest
+import com.basil.grocyscanner.domain.model.MealSuggestion
+import com.basil.grocyscanner.domain.model.RecipeIdeaOutcome
 import com.basil.grocyscanner.data.remote.GrocyMealPlanProductRequest
 import com.basil.grocyscanner.data.remote.GrocyMealPlanRecipeRequest
 import com.basil.grocyscanner.data.remote.GrocyProductDto
@@ -1684,6 +1688,54 @@ class GrocyInventoryDataSource(
                 MealPlanIdeaOutcome(
                     instructionsSaved = true,
                     pictureSaved = GrocyMapper.USERFIELD_MEAL_PICTURE in values,
+                )
+            }
+            Result.success(outcome)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    /**
+     * A meal idea as a real recipe, by Basil Server: its ingredients matched to products (a new
+     * product for one to buy that none matches; a pantry staple none matches is left out), its
+     * steps, and [picture] as the recipe's picture.
+     */
+    suspend fun createRecipeFromIdea(idea: MealSuggestion, servings: Int, picture: ByteArray?): Result<RecipeIdeaOutcome> {
+        return try {
+            val settings = settingsStore.getCurrentSettings()
+            val api = createConfiguredClient(settings)
+            val outcome = withContext(Dispatchers.IO) {
+                val made = api.createRecipeFromIdea(
+                    BasilRecipeFromIdeaDto(
+                        name = idea.title,
+                        servings = servings.toDouble(),
+                        steps = idea.steps,
+                        ingredients = idea.ingredients.map {
+                            BasilIdeaIngredientDto(name = it.name, amount = it.amount, unit = it.unit, stockItem = it.stockItem, from = it.from)
+                        },
+                    ),
+                )
+                val recipeId = made.createdObjectId.takeIf { it > 0 } ?: throw IllegalStateException("Basil Server made no recipe")
+                // The picture is a nicety: the recipe stays without one if it doesn't upload
+                val pictureSaved = picture != null && runCatching {
+                    val name = "basil-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12) + ".jpg"
+                    val b64 = java.util.Base64.getEncoder().encodeToString(name.toByteArray(Charsets.UTF_8))
+                    readWriteOutcome(api.uploadFile("recipepictures", b64, picture)).isSuccessful &&
+                        readWriteOutcome(
+                            api.updateObject("recipes", recipeId, kotlinx.serialization.json.JsonObject(mapOf("picture_file_name" to kotlinx.serialization.json.JsonPrimitive(name)))),
+                        ).isSuccessful
+                }.getOrElse { e ->
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "Recipe picture not saved: ${e.message}")
+                    false
+                }
+                RecipeIdeaOutcome(
+                    recipeId = recipeId,
+                    newProducts = made.ingredients.filter { it.created }.mapNotNull { it.productName ?: it.name.takeIf { n -> n.isNotBlank() } },
+                    pictureSaved = pictureSaved,
                 )
             }
             Result.success(outcome)

@@ -221,8 +221,13 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
             GeminiClient.shared.generateJson(geminiKey, modelName, prompt)
 
         // The raw JSON text of a reply. A little temperature suits ideas; facts want none.
-        suspend fun askGeminiJsonText(geminiKey: GeminiAccess, modelName: String, prompt: String, temperature: Float = 0.0f): String =
-            GeminiClient.shared.generateText(geminiKey, modelName, prompt, temperature)
+        suspend fun askGeminiJsonText(
+            geminiKey: GeminiAccess,
+            modelName: String,
+            prompt: String,
+            temperature: Float = 0.0f,
+            schema: kotlinx.serialization.json.JsonObject? = null,
+        ): String = GeminiClient.shared.generateText(geminiKey, modelName, prompt, temperature, schema = schema)
 
         // Product fields from a reply that included the shelf-life keys
         fun productDetailsUpdate(json: JsonObject, locationId: Int?, groupId: Int?): Map<String, Any> {

@@ -27,8 +27,10 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
@@ -79,7 +81,9 @@ import com.basil.grocyscanner.ui.components.ZoomablePhoto
 import com.basil.grocyscanner.ui.components.largerPicture
 import com.basil.grocyscanner.ui.screens.MealSlotSheet
 import com.basil.grocyscanner.ui.sheetBelowHeader
+import com.basil.grocyscanner.ui.theme.BasilGreenDarkText
 import com.basil.grocyscanner.ui.theme.SheetPurple
+import com.basil.grocyscanner.ui.theme.SuccessGreen
 import com.basil.grocyscanner.ui.theme.SheetScrim
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -266,6 +270,9 @@ fun RecipeSheet(
     onCook: () -> Unit,
     onShopMissing: () -> Unit,
     onPlan: (LocalDate, Int?, String) -> Unit,
+    onCookingMode: (Boolean) -> Unit,
+    onEditSteps: (Boolean) -> Unit,
+    onSaveSteps: (List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val recipe = state.open ?: return
@@ -344,11 +351,62 @@ fun RecipeSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (recipe.instructions.isNotBlank()) {
-                Text("Instructions", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(recipe.instructions, style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Steps",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.steps != null) {
+                    TextButton(onClick = { onEditSteps(true) }, enabled = !state.isBusy, modifier = Modifier.testTag("recipe_edit_steps")) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(if (state.steps.isEmpty()) "Add steps" else "Edit steps", modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+            }
+            when {
+                state.steps == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                state.steps.isEmpty() -> Text(
+                    "No steps yet. Add them, one action each, and cook it step by step.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> {
+                    Button(
+                        onClick = { onCookingMode(true) },
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_cooking_mode"),
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Text("Cooking mode", modifier = Modifier.padding(start = 6.dp))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        state.steps.forEachIndexed { i, step -> StepRow(i + 1, step) }
+                    }
+                }
             }
         }
+    }
+
+    if (state.cooking && !state.steps.isNullOrEmpty()) {
+        CookingMode(
+            recipe = recipe,
+            steps = state.steps,
+            ingredients = ingredients,
+            busy = state.isBusy,
+            onCook = onCook,
+            onClose = { onCookingMode(false) },
+        )
+    }
+
+    if (state.editingSteps && state.steps != null) {
+        StepsEditor(
+            recipeName = recipe.name,
+            steps = state.steps,
+            busy = state.isBusy,
+            onSave = onSaveSteps,
+            onDismiss = { onEditSteps(false) },
+        )
     }
 
     if (confirmCook) {
@@ -391,6 +449,17 @@ fun RecipeSheet(
             },
             onDismiss = { planning = false },
         )
+    }
+}
+
+@Composable
+private fun StepRow(number: Int, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+            modifier = Modifier.size(26.dp).clip(CircleShape).background(SuccessGreen),
+            contentAlignment = Alignment.Center,
+        ) { Text("$number", color = BasilGreenDarkText, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = 3.dp))
     }
 }
 

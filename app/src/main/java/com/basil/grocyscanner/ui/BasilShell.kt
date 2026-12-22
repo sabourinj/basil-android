@@ -925,6 +925,9 @@ fun BasilShell(
                     }
                 }
             },
+            onCookingMode = viewModel.more::setCooking,
+            onEditSteps = viewModel.more::setEditingSteps,
+            onSaveSteps = { steps -> recipes.openId?.let { viewModel.more.saveSteps(it, steps) } },
             onDismiss = viewModel.more::closeRecipe,
         )
     }
