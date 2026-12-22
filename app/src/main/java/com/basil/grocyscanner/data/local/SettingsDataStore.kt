@@ -50,6 +50,10 @@ enum class ChoreAlerts(val label: String) {
 /** The most days "due soon" can reach; Grocy itself sets no limit. */
 const val MAX_DUE_SOON_DAYS = 90
 
+/** Plan's Days to show, as Basil Web offers them; 3 unless changed. */
+val PLAN_DAY_CHOICES = listOf(1, 3, 5, 7)
+const val DEFAULT_PLAN_DAYS = 3
+
 data class BasilSettings(
     val notificationsEnabled: Boolean = true,
     val expiringAlertsEnabled: Boolean = true,
@@ -59,6 +63,8 @@ data class BasilSettings(
     val productBrand: Boolean = false,
     // The Stock list's order
     val stockSort: StockSort = StockSort.DEFAULT,
+    // How many days Plan shows at a time, and its arrows move by: 1, 3, 5 or 7, as in Basil Web; this device's only
+    val planDays: Int = DEFAULT_PLAN_DAYS,
     // Chores grouped by person rather than by when they're due
     val choresByPerson: Boolean = false,
     // Chores shows only the ones whose turn is yours
@@ -84,6 +90,7 @@ class SettingsDataStore(private val context: Context) {
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val EXPIRING_ALERTS_ENABLED = booleanPreferencesKey("expiring_alerts_enabled")
         val EXPIRING_SOON_DAYS = intPreferencesKey("expiring_soon_days")
+        val PLAN_DAYS = intPreferencesKey("plan_days")
         // The old on/off switch: read only to carry an "off" over
         val AUTO_LOOKUP_UNKNOWN = booleanPreferencesKey("auto_lookup_unknown")
         val UNKNOWN_BARCODE_LOOKUP = stringPreferencesKey("unknown_barcode_lookup")
@@ -116,6 +123,7 @@ class SettingsDataStore(private val context: Context) {
                 ?: if (prefs[Keys.AUTO_LOOKUP_UNKNOWN] == false) UnknownBarcodeLookup.OFF else UnknownBarcodeLookup.GROCY,
             productBrand = prefs[Keys.PRODUCT_BRAND] ?: false,
             stockSort = StockSort.fromName(prefs[Keys.STOCK_SORT]),
+            planDays = prefs[Keys.PLAN_DAYS]?.takeIf { it in PLAN_DAY_CHOICES } ?: DEFAULT_PLAN_DAYS,
             choresByPerson = prefs[Keys.CHORES_VIEW] == "person",
             choresMine = prefs[Keys.CHORES_MINE] ?: false,
             choreAlerts = ChoreAlerts.entries.firstOrNull { it.name == prefs[Keys.CHORE_ALERTS] } ?: ChoreAlerts.OFF,
@@ -140,6 +148,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setChoreAlerts(alerts: ChoreAlerts) {
         context.basilSettingsStore.edit { it[Keys.CHORE_ALERTS] = alerts.name }
+    }
+
+    suspend fun setPlanDays(days: Int) {
+        context.basilSettingsStore.edit { it[Keys.PLAN_DAYS] = days.takeIf { d -> d in PLAN_DAY_CHOICES } ?: DEFAULT_PLAN_DAYS }
     }
 
     suspend fun setExpiringSoonDays(days: Int) {
