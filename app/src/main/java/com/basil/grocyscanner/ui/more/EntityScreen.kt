@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -910,24 +912,7 @@ private fun FieldInput(
                 modifier = Modifier.testTag("entity_field_${field.name}"),
             )
         }
-        UserField.PRESET -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FieldLabel(label)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                field.options.forEach { option ->
-                    // A second tap clears it
-                    FilterChip(selected = option == value, onClick = { onChange(if (option == value) "" else option) }, label = { Text(option) })
-                }
-            }
-        }
-        UserField.CHECKLIST -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FieldLabel(label)
-            val on = EntityValues.checklistOf(value)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                field.options.forEach { option ->
-                    FilterChip(selected = option in on, onClick = { onChange(EntityValues.toggleChecklist(value, option)) }, label = { Text(option) })
-                }
-            }
-        }
+        UserField.PRESET, UserField.CHECKLIST -> PickInput(field, label, value, onChange)
         UserField.DATE, UserField.DATETIME -> DateInput(field, label, value, onChange)
         UserField.IMAGE -> PictureInput(label, value, picture, onPicture, serverUrl)
         UserField.FILE -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -973,6 +958,66 @@ private fun SuggestionRow(focused: Boolean, offers: List<SuggestedValue>, matche
         !focused && matched?.maybe != null -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center, modifier = Modifier.padding(top = 2.dp)) {
             Text("Did you mean", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.align(Alignment.CenterVertically))
             chip(matched.maybe, 1)
+        }
+    }
+}
+
+/**
+ * A pick-from-a-list field folds to one row saying what's chosen ("Fiction, Signed", or None), as on
+ * Basil Web; tapping it shows the options as chips. Picking one of a single pick folds it again.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickInput(field: UserField, label: String, value: String, onChange: (String) -> Unit) {
+    var open by remember(field.name) { mutableStateOf(false) }
+    val summary = EntityValues.pickedSummary(field, value)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FieldLabel(label)
+        Surface(
+            onClick = { open = !open },
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            border = BorderStroke(1.dp, if (open) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth().testTag("entity_pick_${field.name}"),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    summary ?: "None",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (summary == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (open) "Hide options" else "Show options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (open) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (field.type == UserField.CHECKLIST) {
+                    val on = EntityValues.checklistOf(value)
+                    field.options.forEach { option ->
+                        FilterChip(selected = option in on, onClick = { onChange(EntityValues.toggleChecklist(value, option)) }, label = { Text(option) })
+                    }
+                } else {
+                    field.options.forEach { option ->
+                        // A second tap clears it
+                        FilterChip(
+                            selected = option == value,
+                            onClick = {
+                                onChange(if (option == value) "" else option)
+                                if (option != value) open = false
+                            },
+                            label = { Text(option) },
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -179,6 +179,17 @@ class CustomEntitiesTest {
     }
 
     @Test
+    fun `a pick field's summary lists what's chosen in the options' order`() {
+        val pick = UserField(name = "genre", caption = "Genre", type = UserField.PRESET, options = listOf("Fiction", "History"))
+        val tags = UserField(name = "tags", caption = "Tags", type = UserField.CHECKLIST, options = listOf("Signed", "Gift", "Favorite"))
+        assertEquals("History", EntityValues.pickedSummary(pick, "History"))
+        assertNull(EntityValues.pickedSummary(pick, ""))
+        assertEquals("Signed, Favorite", EntityValues.pickedSummary(tags, "Favorite,Signed"))
+        assertEquals("Gift, Old", EntityValues.pickedSummary(tags, "Old,Gift"))
+        assertNull(EntityValues.pickedSummary(tags, null))
+    }
+
+    @Test
     fun `a new item starts from its fields' defaults, now as today`() {
         val entity = UserEntity(
             1, "log", null, null,

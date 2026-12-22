@@ -198,6 +198,13 @@ object EntityValues {
 
     fun checklistOf(value: String?): Set<String> = value.orEmpty().split(',').filter { it.isNotBlank() }.toSet()
 
+    /** What a pick-from-a-list field has chosen, in the options' order ("Fiction, Signed"), or null for none. */
+    fun pickedSummary(field: UserField, value: String?): String? {
+        val on = if (field.type == UserField.CHECKLIST) checklistOf(value) else setOfNotNull(value?.takeIf { it.isNotBlank() })
+        val chosen = field.options.filter { it in on } + on.filter { it !in field.options }
+        return chosen.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }
+
     fun parseLink(value: String?): TitledLink {
         val v = value?.trim().orEmpty()
         if (v.isEmpty()) return TitledLink("", "")
