@@ -602,6 +602,7 @@ fun PlanScreen(
             recipesLoading = recipesLoading,
             stock = stock,
             showStock = showStock,
+            day = target.slot?.date ?: today,
             onAdd = { addition ->
                 adding = null
                 val slot = target.slot

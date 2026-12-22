@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.TakeoutDining
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,12 +73,13 @@ import com.basil.grocyscanner.ui.theme.SheetPurple
 import com.basil.grocyscanner.ui.theme.SheetScrim
 
 /** What the plan's Add sheet adds. */
-internal enum class AddKind(val label: String) { RECIPE("Recipe"), PRODUCT("Product"), NOTE("Note") }
+internal enum class AddKind(val label: String) { RECIPE("Recipe"), PRODUCT("Product"), LEFTOVER("Leftovers"), NOTE("Note") }
 
 /**
  * Adding to the meal plan, as Grocy could: a recipe or a product picked from a quick search
  * (with their pictures, products in stock first) and how much, or a plain note. [where] names
- * the meal it goes in ("Tomorrow · Dinner"); without one, the meal is picked next.
+ * the meal it goes in ("Tomorrow · Dinner"); without one, the meal is picked next. With Stock,
+ * leftovers still good on [day] can be picked too, planned as a note as the leftovers card does.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +90,8 @@ internal fun AddMealSheet(
     stock: List<InventoryItem>,
     // Stock amounts are known (the user has Stock): products say what's in stock
     showStock: Boolean,
+    // The day the meal is on (today when it's picked next), for which leftovers are still good
+    day: java.time.LocalDate = java.time.LocalDate.now(),
     onAdd: (MealPlanAddition) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -99,6 +103,11 @@ internal fun AddMealSheet(
 
     val recipeChoices = remember(recipes, query) { PlanAddChoices.recipes(recipes, query) }
     val productChoices = remember(stock, query) { PlanAddChoices.products(stock, query) }
+    val leftoverChoices = remember(stock, day, query) {
+        com.basil.grocyscanner.domain.model.Leftovers.stillGood(stock, day)
+            .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+    }
+    val pickedLeftover = leftoverChoices.firstOrNull { it.productKey == pickedId?.toString() }.takeIf { kind == AddKind.LEFTOVER }
     val pickedRecipe = recipes.firstOrNull { it.id == pickedId }.takeIf { kind == AddKind.RECIPE }
     val allProducts = remember(stock) { StockGroup.of(stock) }
     val picked = allProducts.firstOrNull { it.productKey == pickedId?.toString() }.takeIf { kind == AddKind.PRODUCT }
@@ -108,6 +117,7 @@ internal fun AddMealSheet(
         AddKind.PRODUCT -> picked?.let { group ->
             group.productKey.toIntOrNull()?.let { MealPlanAddition.Product(it, amount, group.primary.name) }
         }
+        AddKind.LEFTOVER -> pickedLeftover?.let { MealPlanAddition.Note(it.name) }
         AddKind.NOTE -> note.trim().takeIf { it.isNotEmpty() }?.let { MealPlanAddition.Note(it) }
     }
 
@@ -133,9 +143,11 @@ internal fun AddMealSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
                 ChoiceChips(
-                    options = listOf(
+                    options = listOfNotNull(
                         ChoiceChip(AddKind.RECIPE, AddKind.RECIPE.label, Icons.AutoMirrored.Filled.MenuBook),
                         ChoiceChip(AddKind.PRODUCT, AddKind.PRODUCT.label, StockIcons.Filled),
+                        // Leftovers are only known with Stock
+                        ChoiceChip(AddKind.LEFTOVER, AddKind.LEFTOVER.label, Icons.Outlined.TakeoutDining).takeIf { showStock },
                         ChoiceChip(AddKind.NOTE, AddKind.NOTE.label, Icons.AutoMirrored.Filled.StickyNote2),
                     ),
                     selected = kind,
@@ -167,7 +179,16 @@ internal fun AddMealSheet(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text(if (kind == AddKind.RECIPE) "Search recipes" else "Search products", maxLines = 1) },
+                        placeholder = {
+                            Text(
+                                when (kind) {
+                                    AddKind.RECIPE -> "Search recipes"
+                                    AddKind.LEFTOVER -> "Search leftovers"
+                                    else -> "Search products"
+                                },
+                                maxLines = 1,
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
@@ -217,6 +238,20 @@ internal fun AddMealSheet(
                                     tag = "plan_add_recipe_${recipe.id}",
                                 )
                             }
+                        } else if (kind == AddKind.LEFTOVER) {
+                            if (leftoverChoices.isEmpty()) item(key = "none") { NoChoice(if (query.isBlank()) "No leftovers in stock" else "No leftovers match") }
+                            items(leftoverChoices, key = { "l_${it.productKey}" }) { item ->
+                                ChoiceRow(
+                                    title = item.name,
+                                    sub = com.basil.grocyscanner.domain.model.Leftovers.dueDate(item)?.let { goodUntil(it, java.time.LocalDate.now()) } ?: "Good to eat",
+                                    imageUrl = item.imageUrl,
+                                    icon = Icons.Outlined.TakeoutDining,
+                                    selected = item.productKey == pickedId?.toString(),
+                                    dim = false,
+                                    onClick = { pickedId = item.productKey.toIntOrNull() },
+                                    tag = "plan_add_leftover_${item.productKey}",
+                                )
+                            }
                         } else {
                             if (productChoices.isEmpty()) item(key = "none") { NoChoice("No product matches") }
                             items(productChoices, key = { "p_${it.productKey}" }) { group ->
@@ -236,7 +271,11 @@ internal fun AddMealSheet(
                             }
                         }
                     }
-                    val name = if (kind == AddKind.RECIPE) pickedRecipe?.name else picked?.primary?.name
+                    val name = when (kind) {
+                        AddKind.RECIPE -> pickedRecipe?.name
+                        AddKind.PRODUCT -> picked?.primary?.name
+                        else -> null // a leftover is planned whole
+                    }
                     if (name != null) {
                         val unit = if (kind == AddKind.RECIPE) {
                             if (amount == 1.0) "serving" else "servings"
