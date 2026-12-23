@@ -28,8 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.basil.grocyscanner.ui.theme.ErrorRed
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilDanger
+import com.basil.grocyscanner.ui.theme.BasilAccent
+import com.basil.grocyscanner.ui.theme.BasilInk
 
 /** A snackbar message that says outright whether it's an error, rather than leaving it to [isErrorMessage]. */
 class BasilSnackbarVisuals(
@@ -87,8 +88,8 @@ fun BasilSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
     val isError = !offline && ((data.visuals as? BasilSnackbarVisuals)?.isError ?: isErrorMessage(message))
     val accent = when {
         offline -> MaterialTheme.colorScheme.onSurfaceVariant
-        isError -> ErrorRed
-        else -> SuccessGreen
+        isError -> BasilDanger
+        else -> BasilAccent
     }
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -118,7 +119,7 @@ fun BasilSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
             Text(
                 message,
                 style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
+                color = BasilInk,
                 modifier = Modifier.weight(1f),
             )
             data.visuals.actionLabel?.let { label ->

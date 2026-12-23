@@ -1,7 +1,7 @@
 package com.basil.grocyscanner.ui
 
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import com.basil.grocyscanner.ui.components.ForwardScannerKeys
 import com.basil.grocyscanner.ui.components.PinnedFooterBox
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -56,6 +56,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.basil.grocyscanner.data.ProductDetails
 import com.basil.grocyscanner.data.SecurePrefs
+import com.basil.grocyscanner.ui.theme.BasilInk
 
 /**
  * How much room Basil has on screen, from the window size (not the orientation alone,
@@ -161,8 +162,8 @@ fun PromptDialog(
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             modifier = Modifier.sheetBelowHeader(),
-            containerColor = SheetPurple,
-            scrimColor = SheetScrim,
+            containerColor = BasilSheet,
+            scrimColor = BasilScrim,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             dragHandle = {
                 if (highlight != null) {
@@ -261,13 +262,13 @@ fun ProductImage(product: ProductDetails, size: Dp, placeholder: Boolean = false
         )
     } else if (placeholder) {
         Box(
-            modifier = Modifier.size(size).clip(shape).background(Color.White.copy(alpha = 0.08f)),
+            modifier = Modifier.size(size).clip(shape).background(BasilInk.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Filled.Inventory2,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.35f),
+                tint = BasilInk.copy(alpha = 0.35f),
                 modifier = Modifier.size(size * 0.45f)
             )
         }

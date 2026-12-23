@@ -81,14 +81,18 @@ import com.basil.grocyscanner.ui.components.ZoomablePhoto
 import com.basil.grocyscanner.ui.components.largerPicture
 import com.basil.grocyscanner.ui.screens.MealSlotSheet
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.BasilGreenDarkText
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SuccessGreen
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilOnAccent
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilAccent
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
+import com.basil.grocyscanner.ui.theme.AmberContainer
+import com.basil.grocyscanner.ui.theme.AmberContent
+import com.basil.grocyscanner.ui.theme.RedContainer
+import com.basil.grocyscanner.ui.theme.RedContent
 
 /** Grocy's recipes: search, ready or missing, and each one's ingredients, cooking and shopping. */
 @Composable
@@ -282,8 +286,8 @@ fun RecipeSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -456,9 +460,9 @@ fun RecipeSheet(
 private fun StepRow(number: Int, text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
-            modifier = Modifier.size(26.dp).clip(CircleShape).background(SuccessGreen),
+            modifier = Modifier.size(26.dp).clip(CircleShape).background(BasilAccent),
             contentAlignment = Alignment.Center,
-        ) { Text("$number", color = BasilGreenDarkText, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
+        ) { Text("$number", color = BasilOnAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
         Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = 3.dp))
     }
 }

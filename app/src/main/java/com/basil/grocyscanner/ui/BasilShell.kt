@@ -94,7 +94,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilAccent
 import com.basil.grocyscanner.ui.components.AiSparkle
 import com.basil.grocyscanner.ui.components.PhotoViewerHost
 import androidx.compose.runtime.DisposableEffect
@@ -125,6 +125,7 @@ import com.basil.grocyscanner.ui.screens.SettingsMode
 import com.basil.grocyscanner.ui.screens.ListSettings
 import com.basil.grocyscanner.ui.screens.MenuSettings
 import com.basil.grocyscanner.ui.screens.GrocyListActions
+import com.basil.grocyscanner.ui.theme.BasilHeader
 
 /** The tabs. Saved by name, so the open tab survives turning the device. */
 enum class BasilTab(
@@ -402,11 +403,11 @@ fun BasilShell(
         // and the AI sparkle twinkles around it until Plan is opened
         val news = tab == BasilTab.PLAN && planNews && !selected
         if (news) {
-            AiSparkle(color = SuccessGreen) {
+            AiSparkle(color = BasilAccent) {
                 Icon(
                     imageVector = tab.selectedIcon,
                     contentDescription = stringResource(tab.labelRes) + ", meal ideas ready",
-                    tint = SuccessGreen,
+                    tint = BasilAccent,
                 )
             }
             return

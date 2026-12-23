@@ -7,8 +7,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberUpdatedState
 import com.basil.grocyscanner.ui.CameraScanning
 import com.basil.grocyscanner.ui.rememberCameraScanner
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import com.basil.grocyscanner.ui.scan.rememberProductPhotoCapture
 import com.basil.grocyscanner.ui.scan.rememberProductPhotoPick
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -150,8 +150,8 @@ fun NewItemDraftSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
         sheetState = sheetState,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
     ) {
         ForwardScannerKeys()
         PinnedFooterBox(
@@ -654,8 +654,8 @@ fun EditItemSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
         sheetState = sheetState,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
     ) {
         ForwardScannerKeys()
         PinnedFooterBox(

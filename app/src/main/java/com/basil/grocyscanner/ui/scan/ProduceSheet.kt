@@ -93,11 +93,13 @@ import com.basil.grocyscanner.domain.model.PluItem
 import com.basil.grocyscanner.domain.model.ProduceCatalog
 import com.basil.grocyscanner.ui.components.ForwardScannerKeys
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import com.basil.grocyscanner.viewmodel.AppMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.basil.grocyscanner.ui.theme.BasilInk
+import com.basil.grocyscanner.ui.theme.LocalBasilPalette
 
 /** The produce button on Scan: fruit and vegetables have a sticker code, not a barcode. */
 @Composable
@@ -186,8 +188,8 @@ fun ProduceSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
     ) {
         ForwardScannerKeys()
         // Switched to Consume on something there's none of: back to what there is
@@ -441,7 +443,7 @@ private fun ProduceEmoji(item: PluItem, size: Int) {
         modifier = Modifier
             .size(size.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.08f)),
+            .background(BasilInk.copy(alpha = 0.08f)),
         contentAlignment = Alignment.Center,
     ) {
         Text(item.emoji, fontSize = (size * 0.55f).sp)
@@ -521,7 +523,7 @@ private fun RecentCard(item: PluItem, organic: Boolean, accent: Color, onClick: 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = Color.White.copy(alpha = 0.06f),
+        color = BasilInk.copy(alpha = 0.06f),
         modifier = Modifier.width(96.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
@@ -588,7 +590,7 @@ private fun AmountStep(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
+                    .background(BasilInk.copy(alpha = 0.06f))
                     .clickable { onOrganicChange(!organic) }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
@@ -640,7 +642,7 @@ private fun AmountStep(
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = { onConfirm(count.toDouble()) },
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = if (LocalBasilPalette.current.isDark) Color.Black else Color.White),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()

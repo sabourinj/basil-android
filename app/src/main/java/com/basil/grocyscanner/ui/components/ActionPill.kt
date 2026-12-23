@@ -37,7 +37,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilAccent
+import com.basil.grocyscanner.ui.theme.BasilInk
 
 /**
  * A product action as an outlined pill: an icon and a word in white, like the Scan
@@ -58,7 +59,7 @@ fun ActionPill(
     // Short bold text in the icon's place, such as the quantity's "×2"
     badge: String? = null,
 ) {
-    val accent = SuccessGreen
+    val accent = BasilAccent
     val pulse = if (busy) {
         val transition = rememberInfiniteTransition(label = "pillPulse")
         val alpha by transition.animateFloat(
@@ -86,7 +87,7 @@ fun ActionPill(
         ),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (busy) accent.copy(alpha = 0.22f * pulse) else Color.Transparent,
-            contentColor = if (busy) accent else Color.White,
+            contentColor = if (busy) accent else BasilInk,
         ),
         modifier = modifier.semantics { contentDescription = description },
     ) {

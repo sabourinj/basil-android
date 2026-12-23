@@ -82,14 +82,18 @@ import com.basil.grocyscanner.domain.model.ChorePersonGroup
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.ui.components.FitText
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.basil.grocyscanner.ui.theme.AmberContainer
+import com.basil.grocyscanner.ui.theme.AmberContent
+import com.basil.grocyscanner.ui.theme.RedContainer
+import com.basil.grocyscanner.ui.theme.RedContent
 
 /**
  * Grocy's chores by when they're due, each marked done with a tap, and whose turn it is. Once
@@ -380,6 +384,7 @@ private fun PersonCard(
 ) {
     val shape = RoundedCornerShape(18.dp)
     val hairline = MaterialTheme.colorScheme.outline
+    val lateFrame = RedContent.copy(alpha = 0.6f)
     val (accent, accentContainer) = when {
         group.late > 0 -> RedContent to RedContainer
         group.dueNow > 0 -> AmberContent to AmberContainer
@@ -389,7 +394,7 @@ private fun PersonCard(
         Modifier.drawBehind {
             val stroke = 1.dp.toPx()
             drawRoundRect(
-                color = if (group.late > 0) RedContent.copy(alpha = 0.6f) else hairline,
+                color = if (group.late > 0) lateFrame else hairline,
                 topLeft = Offset(stroke / 2, stroke / 2),
                 size = Size(size.width - stroke, size.height - stroke),
                 cornerRadius = CornerRadius(18.dp.toPx()),
@@ -564,8 +569,8 @@ fun ChoreSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(

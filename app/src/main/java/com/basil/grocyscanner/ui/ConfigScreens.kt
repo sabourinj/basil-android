@@ -78,13 +78,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.basil.grocyscanner.BuildConfig
 import com.basil.grocyscanner.R
 import com.basil.grocyscanner.data.GrocyLocation
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
-import com.basil.grocyscanner.ui.theme.DarkerHeaderPurple
-import com.basil.grocyscanner.ui.theme.DeepPurple
-import com.basil.grocyscanner.ui.theme.ErrorRed
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilAccent
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.util.withContext
@@ -93,6 +88,9 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import com.basil.grocyscanner.ui.theme.BasilInk
+import com.basil.grocyscanner.ui.theme.BasilInkMuted
+import com.basil.grocyscanner.ui.theme.BasilOnAccent
 
 /**
  * First-run setup layout: the Basil logo and name across the top, with the
@@ -107,7 +105,7 @@ internal fun SetupScaffold(onBack: (() -> Unit)? = null, content: @Composable Co
         val topGap = (maxHeight * 0.08f).coerceIn(24.dp, 96.dp)
         val header: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(text = "Basil", style = MaterialTheme.typography.headlineLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(text = "Basil", style = MaterialTheme.typography.headlineLarge, color = BasilInk, fontWeight = FontWeight.Bold)
                 Image(painter = painterResource(id = R.drawable.basil_logo), contentDescription = "Basil Logo", modifier = Modifier.size(56.dp))
             }
         }
@@ -143,7 +141,7 @@ internal fun SetupScaffold(onBack: (() -> Unit)? = null, content: @Composable Co
         }
         onBack?.let {
             IconButton(onClick = it, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
-                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = BasilInk)
             }
         }
     }
@@ -164,19 +162,19 @@ fun AiSetupScreen(onEnableAi: () -> Unit, onSkip: () -> Unit, onCameraScan: ((St
             )
             Spacer(modifier = Modifier.height(24.dp))
 
-            Text("Data Automation", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Data Automation", style = MaterialTheme.typography.headlineMedium, color = BasilInk, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(16.dp))
-            Text("Basil uses Google Gemini to estimate expiration rules, predict prices, and organize new products into your defined categories.", textAlign = TextAlign.Center, color = Color.LightGray)
+            Text("Basil uses Google Gemini to estimate expiration rules, predict prices, and organize new products into your defined categories.", textAlign = TextAlign.Center, color = BasilInkMuted)
             Spacer(modifier = Modifier.height(32.dp))
 
             Button(onClick = {
                 onEnableAi()
                 step = 2
-            }, colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = DeepPurple)) {
+            }, colors = ButtonDefaults.buttonColors(containerColor = BasilAccent, contentColor = BasilOnAccent)) {
                 Text("Enable Gemini AI", fontWeight = FontWeight.Bold)
             }
             Spacer(modifier = Modifier.height(8.dp))
-            TextButton(onClick = onSkip) { Text("Skip for now", color = Color.LightGray) }
+            TextButton(onClick = onSkip) { Text("Skip for now", color = BasilInkMuted) }
 
         } else {
             Image(
@@ -185,12 +183,12 @@ fun AiSetupScreen(onEnableAi: () -> Unit, onSkip: () -> Unit, onCameraScan: ((St
                 modifier = Modifier.size(GEMINI_LOGO_SIZE)
             )
             Spacer(modifier = Modifier.height(24.dp))
-            Text("API Key Required", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+            Text("API Key Required", style = MaterialTheme.typography.headlineMedium, color = BasilInk, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(16.dp))
-            Text("1. Create a Gemini API Key.\n2. Generate a QR code for the key.\n3. Scan the QR Code.", textAlign = TextAlign.Left, color = Color.LightGray)
+            Text("1. Create a Gemini API Key.\n2. Generate a QR code for the key.\n3. Scan the QR Code.", textAlign = TextAlign.Left, color = BasilInkMuted)
             onCameraScan?.let { SetupScanButton(it) }
             Spacer(modifier = Modifier.height(48.dp))
-            TextButton(onClick = onSkip) { Text("Skip for now", color = Color.LightGray) }
+            TextButton(onClick = onSkip) { Text("Skip for now", color = BasilInkMuted) }
         }
     }
 }
@@ -199,9 +197,9 @@ fun AiSetupScreen(onEnableAi: () -> Unit, onSkip: () -> Unit, onCameraScan: ((St
 fun UnconfiguredScreen(onCameraScan: ((String) -> Unit)? = null, onBack: (() -> Unit)? = null) {
     SetupScaffold(onBack = onBack) {
         Image(painter = painterResource(id = R.drawable.basil_logo), contentDescription = null, modifier = Modifier.size(180.dp))
-        Text("API Key Required", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+        Text("API Key Required", style = MaterialTheme.typography.headlineMedium, color = BasilInk, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(16.dp))
-        Text("1. Create an API key on your server.\n2. Show its QR code.\n3. Scan the QR code.", textAlign = TextAlign.Left, color = Color.LightGray)
+        Text("1. Create an API key on your server.\n2. Show its QR code.\n3. Scan the QR code.", textAlign = TextAlign.Left, color = BasilInkMuted)
         onCameraScan?.let { SetupScanButton(it) }
     }
 }
@@ -214,7 +212,7 @@ fun UnconfiguredScreen(onCameraScan: ((String) -> Unit)? = null, onBack: (() -> 
 private fun SetupScanButton(onScan: (String) -> Unit) {
     Spacer(modifier = Modifier.height(32.dp))
     InlineCameraScan(onScan = onScan, width = 280.dp, height = 180.dp) { start ->
-        Button(onClick = start, colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = DeepPurple)) {
+        Button(onClick = start, colors = ButtonDefaults.buttonColors(containerColor = BasilAccent, contentColor = BasilOnAccent)) {
             Icon(imageVector = Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(12.dp))
             Text("Scan QR Code", fontWeight = FontWeight.Bold)

@@ -145,8 +145,8 @@ import com.basil.grocyscanner.ui.QuantityPrompt
 import com.basil.grocyscanner.ui.ScanSounds
 import com.basil.grocyscanner.ui.ScreenLayout
 import com.basil.grocyscanner.ui.rememberCameraPermission
-import com.basil.grocyscanner.ui.theme.ErrorRed
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilDanger
+import com.basil.grocyscanner.ui.theme.BasilAccent
 import com.basil.grocyscanner.viewmodel.AppMode
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
 import com.basil.grocyscanner.viewmodel.ScannerViewModel.AppState
@@ -154,17 +154,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import com.basil.grocyscanner.ui.components.ActionPill
 import com.basil.grocyscanner.ui.components.LeafFlutter
+import com.basil.grocyscanner.ui.theme.BasilInk
+import com.basil.grocyscanner.ui.theme.BasilOnDanger
+import com.basil.grocyscanner.ui.theme.LocalBasilPalette
+import com.basil.grocyscanner.ui.theme.DarkBasilPalette
+import com.basil.grocyscanner.ui.theme.BasilPalette
+import androidx.compose.runtime.ReadOnlyComposable
 
-private val ConsumeAmber = Color(0xFFFFB74D)
-private val InventoryBlue = Color(0xFF81D4FA)
-private val TransferLavender = Color(0xFFCE93D8)
+private val ConsumeAmber: Color @Composable @ReadOnlyComposable get() = LocalBasilPalette.current.consume
+private val InventoryBlue: Color @Composable @ReadOnlyComposable get() = LocalBasilPalette.current.inventory
+private val TransferLavender: Color @Composable @ReadOnlyComposable get() = LocalBasilPalette.current.transfer
 
-/** The colour of each mode: the reticle, the selected mode and its result. */
-private fun AppMode.accent(): Color = when (this) {
-    AppMode.PURCHASE -> SuccessGreen
-    AppMode.CONSUME -> ConsumeAmber
-    AppMode.INVENTORY -> InventoryBlue
-    AppMode.BATCH_MOVE -> TransferLavender
+/**
+ * The colour of each mode: the reticle, the selected mode and its result. Over the
+ * camera's picture, which is dark whatever the theme, pass [DarkBasilPalette].
+ */
+@Composable
+@ReadOnlyComposable
+private fun AppMode.accent(palette: BasilPalette = LocalBasilPalette.current): Color = when (this) {
+    AppMode.PURCHASE -> palette.accent
+    AppMode.CONSUME -> palette.consume
+    AppMode.INVENTORY -> palette.inventory
+    AppMode.BATCH_MOVE -> palette.transfer
 }
 
 /** With no scan for this long the camera rests, to save battery; a tap wakes it. */
@@ -392,6 +403,7 @@ fun ScanScreen(
                     // A tap on the running camera puts it away, as a volume press does
                     onSleepCamera = { cameraOn = false },
                     paused = paused,
+                    cameraAccent = currentMode.accent(DarkBasilPalette),
                     accent = accent,
                     loading = state as? AppState.Loading,
                     linkingProduct = (state as? AppState.LinkingChild)?.product?.name,
@@ -568,7 +580,7 @@ private fun LocationLine(text: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(Icons.Filled.Place, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
+        Icon(Icons.Filled.Place, contentDescription = null, tint = BasilAccent, modifier = Modifier.size(16.dp))
         Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -599,7 +611,7 @@ private fun TransferBanner(locationName: String?, onEnd: () -> Unit) {
             }
             Button(
                 onClick = onEnd,
-                colors = ButtonDefaults.buttonColors(containerColor = ErrorRed, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = BasilDanger, contentColor = BasilOnDanger),
             ) { Text("End", fontWeight = FontWeight.Bold) }
         }
     }
@@ -616,6 +628,8 @@ private fun ViewfinderCard(
     onSleepCamera: () -> Unit,
     paused: Boolean,
     accent: Color,
+    // The mode's colour over the camera's picture, which is dark whatever the theme
+    cameraAccent: Color,
     loading: AppState.Loading?,
     linkingProduct: String?,
     onScan: (String) -> Unit,
@@ -670,7 +684,7 @@ private fun ViewfinderCard(
             }
             else -> LiveScanCamera(
                 paused = paused,
-                accentColor = accent,
+                accentColor = cameraAccent,
                 onScan = onScan,
                 modifier = Modifier
                     .fillMaxSize()
@@ -683,7 +697,8 @@ private fun ViewfinderCard(
             CardBanner(
                 icon = Icons.Filled.Link,
                 text = "Linking to $it: scan the single item's barcode",
-                color = InventoryBlue,
+                // A dark banner, over the camera or not
+                color = DarkBasilPalette.inventory,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }
@@ -700,7 +715,7 @@ private fun ViewfinderCard(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(88.dp), strokeWidth = 2.dp, color = Color.White.copy(alpha = 0.6f))
+                        CircularProgressIndicator(modifier = Modifier.size(88.dp), strokeWidth = 2.dp, color = BasilInk.copy(alpha = 0.6f))
                         val logo = when {
                             loading.showGemini -> R.drawable.gemini_logo
                             loading.showOff -> R.drawable.openfoodfacts_logo
@@ -713,7 +728,7 @@ private fun ViewfinderCard(
                     Text(
                         loading.message,
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
+                        color = BasilInk,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 24.dp),
                     )
@@ -738,10 +753,10 @@ private fun CardMessage(
     ) {
         Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(56.dp))
         Spacer(modifier = Modifier.height(12.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = BasilInk, fontWeight = FontWeight.Bold)
         if (body != null) {
             Spacer(modifier = Modifier.height(4.dp))
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), textAlign = TextAlign.Center)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = BasilInk.copy(alpha = 0.7f), textAlign = TextAlign.Center)
         }
         if (actionLabel != null && onAction != null) {
             Spacer(modifier = Modifier.height(16.dp))
@@ -834,7 +849,7 @@ private fun ManualEntryRow(accent: Color, enabled: Boolean, onSubmit: (String) -
  */
 @Composable
 private fun BarcodeDigitsExample(accent: Color) {
-    val ink = Color.White.copy(alpha = 0.85f)
+    val ink = BasilInk.copy(alpha = 0.85f)
     Row(
         verticalAlignment = Alignment.Bottom,
         modifier = Modifier
@@ -874,7 +889,7 @@ private fun ResultSheet(
     val accent = when {
         // Offline is a state to wait out, not a failure: it gets the quiet look
         state is AppState.Error && isOfflineMessage(state.error) -> MaterialTheme.colorScheme.onSurfaceVariant
-        state is AppState.Error -> ErrorRed
+        state is AppState.Error -> BasilDanger
         else -> currentMode.accent()
     }
     Surface(
@@ -930,7 +945,7 @@ private fun ResultSheet(
                             Text(
                                 state.error,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
+                                color = BasilInk,
                                 modifier = Modifier.weight(1f),
                             )
                             CountdownCloseButton(countdown, accent) { viewModel.resetState() }
@@ -1007,7 +1022,7 @@ private fun ColumnScope.SuccessSheetContent(
             state.locationNote?.let {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Filled.Place, contentDescription = "Location", tint = SuccessGreen, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Place, contentDescription = "Location", tint = BasilAccent, modifier = Modifier.size(16.dp))
                     Text(it, style = MaterialTheme.typography.labelLarge)
                 }
             }

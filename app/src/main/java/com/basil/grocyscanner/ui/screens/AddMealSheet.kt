@@ -69,8 +69,8 @@ import com.basil.grocyscanner.ui.components.ChoiceChips
 import com.basil.grocyscanner.ui.components.PinnedFooter
 import com.basil.grocyscanner.ui.components.StockIcons
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 
 /** What the plan's Add sheet adds. */
 internal enum class AddKind(val label: String) { RECIPE("Recipe"), PRODUCT("Product"), LEFTOVER("Leftovers"), NOTE("Note") }
@@ -124,8 +124,8 @@ internal fun AddMealSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(modifier = Modifier.fillMaxWidth().imePadding()) {

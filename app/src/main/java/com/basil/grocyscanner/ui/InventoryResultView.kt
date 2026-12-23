@@ -63,8 +63,8 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import com.basil.grocyscanner.ui.theme.DarkerHeaderPurple
-import com.basil.grocyscanner.ui.theme.ErrorRed
+import com.basil.grocyscanner.ui.theme.BasilHeader
+import com.basil.grocyscanner.ui.theme.BasilDanger
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -74,11 +74,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
-import com.basil.grocyscanner.ui.theme.SuccessGreen
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Box
 import com.basil.grocyscanner.ui.components.ActionPill
+import com.basil.grocyscanner.ui.theme.BasilInk
+import com.basil.grocyscanner.ui.theme.BasilInkMuted
+import com.basil.grocyscanner.ui.theme.BasilInkFaint
 
 
 @Composable
@@ -201,7 +203,7 @@ fun ColumnScope.InventoryResultContent(
                 Text(
                     text = currentState.product.name,
                     style = if (layout.roomy) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
-                    color = Color.White,
+                    color = BasilInk,
                     textAlign = TextAlign.Center,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2
@@ -234,7 +236,7 @@ fun ColumnScope.InventoryResultContent(
         Text(
             text = currentState.product.name,
             style = MaterialTheme.typography.headlineMedium,
-            color = Color.White,
+            color = BasilInk,
             textAlign = TextAlign.Center,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 16.dp)
@@ -343,24 +345,24 @@ private fun InventoryStock(
     large: Boolean = false
 ) {
     if (currentState.entries.isEmpty()) {
-        Text("No stock found!", color = ErrorRed, style = MaterialTheme.typography.titleMedium)
+        Text("No stock found!", color = BasilDanger, style = MaterialTheme.typography.titleMedium)
         currentState.parentStock?.let {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(parentStockLabel(it), color = Color.LightGray, style = MaterialTheme.typography.bodyMedium)
+            Text(parentStockLabel(it), color = BasilInkMuted, style = MaterialTheme.typography.bodyMedium)
         }
     } else {
         Card(
-            colors = CardDefaults.cardColors(containerColor = DarkerHeaderPurple),
+            colors = CardDefaults.cardColors(containerColor = BasilHeader),
             modifier = modifier
         ) {
             // Bigger text on roomy screens; the phone keeps the default
             ProvideTextStyle(if (large) MaterialTheme.typography.titleLarge else LocalTextStyle.current) {
             Column(modifier = Modifier.padding(16.dp).fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    Text("Qty", color = Color.LightGray, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.3f))
-                    Text("Expires", color = Color.LightGray, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.7f))
+                    Text("Qty", color = BasilInkMuted, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.3f))
+                    Text("Expires", color = BasilInkMuted, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.7f))
                 }
-                HorizontalDivider(color = Color.Gray, modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = BasilInkFaint, modifier = Modifier.padding(vertical = 8.dp))
 
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth()
@@ -372,7 +374,7 @@ private fun InventoryStock(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val amountStr = if (entry.amount % 1.0 == 0.0) entry.amount.toInt().toString() else entry.amount.toString()
-                            Text(amountStr, color = if (entry.open == 1) Color.Gray else Color.White, modifier = Modifier.weight(0.3f))
+                            Text(amountStr, color = if (entry.open == 1) BasilInkFaint else BasilInk, modifier = Modifier.weight(0.3f))
 
                             val dateStr = remember(entry.best_before_date) {
                                 if (entry.best_before_date == "2999-12-31" || entry.best_before_date.isNullOrEmpty()) {
@@ -399,17 +401,17 @@ private fun InventoryStock(
                                 }
                             }
 
-                            val dateColor = if (dateStr.startsWith("Expired")) ErrorRed else if (entry.open == 1) Color.Gray else Color.White
+                            val dateColor = if (dateStr.startsWith("Expired")) BasilDanger else if (entry.open == 1) BasilInkFaint else BasilInk
                             Text(text = dateStr, color = dateColor, modifier = Modifier.weight(0.7f))
                         }
                     }
                 }
 
                 currentState.parentStock?.let {
-                    HorizontalDivider(color = Color.Gray, modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(color = BasilInkFaint, modifier = Modifier.padding(vertical = 8.dp))
                     Text(
                         parentStockLabel(it),
-                        color = Color.LightGray,
+                        color = BasilInkMuted,
                         style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall
                     )
                 }
