@@ -60,6 +60,17 @@ object Leftovers {
             .sortedWith(compareBy<InventoryItem> { dueDate(it) ?: LocalDate.MAX }.thenBy { it.name.lowercase() })
     }
 
+    /**
+     * The leftovers already planned in [days], for [stillGood]'s planned: notes from [today] on, as both apps
+     * plan a leftover. Not recipes or products: a leftover is named after the meal it came from, so tonight's
+     * dinner would otherwise hide its own leftovers. Not school meals either.
+     */
+    fun plannedIn(days: List<MealPlanDay>, today: LocalDate): List<String> =
+        days.filter { !it.date.isBefore(today) }
+            .flatMap { day -> day.sections.flatMap { it.entries } }
+            .filter { it.kind == MealPlanKind.NOTE && !it.school }
+            .map { it.title }
+
     fun dueDate(item: InventoryItem): LocalDate? =
         ExpirationHelper.normalizeIsoDate(item.bestBeforeDate)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 

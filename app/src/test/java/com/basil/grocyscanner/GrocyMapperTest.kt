@@ -2,6 +2,7 @@ package com.basil.grocyscanner
 
 import com.basil.grocyscanner.data.local.BasilSettings
 import com.basil.grocyscanner.data.remote.GrocyClientFactory
+import com.basil.grocyscanner.data.remote.GrocyHttpException
 import com.basil.grocyscanner.data.remote.GrocyLocationDto
 import com.basil.grocyscanner.data.remote.GrocyLocationStockEntryDto
 import com.basil.grocyscanner.data.remote.GrocyMapper
@@ -462,6 +463,25 @@ class GrocyMapperTest {
         )
         assertNull(GrocyClientFactory.extractErrorMessage("<html><body>400 Bad Request</body></html>"))
         assertNull(GrocyClientFactory.extractErrorMessage("   "))
+        // A problem-details body (a proxy's) gives its detail; anything else isn't shown raw
+        assertEquals("The origin is down", GrocyClientFactory.extractErrorMessage("""{"type":"x","title":"Error 1033","status":530,"detail":"The origin is down"}"""))
+        assertNull(GrocyClientFactory.extractErrorMessage("Something broke at line 12"))
+    }
+
+    @Test
+    fun aProxyThatCantReachTheServerSaysSoPlainly() {
+        val cloudflare = GrocyHttpException(530, """{"type":"https://developers.cloudflare.com/x","title":"Error 1033: Cloudflare Tunnel error","status":530}""")
+        assertEquals(GrocyClientFactory.UNREACHABLE, cloudflare.message)
+        assertTrue(GrocyClientFactory.unreachable(cloudflare))
+        assertTrue(GrocyClientFactory.unreachable(java.net.ConnectException("refused")))
+        assertTrue(GrocyClientFactory.unreachable(RuntimeException("wrapped", java.net.SocketTimeoutException())))
+        assertTrue((502..504).all(GrocyClientFactory::unreachableCode) && (520..530).all(GrocyClientFactory::unreachableCode))
+        assertFalse(GrocyClientFactory.unreachableCode(500) || GrocyClientFactory.unreachableCode(404))
+        // An answer from the server itself keeps its own words
+        val refused = GrocyHttpException(400, """{"error_message":"A due date is required"}""")
+        assertEquals("HTTP 400: A due date is required", refused.message)
+        assertFalse(GrocyClientFactory.unreachable(refused))
+        assertFalse(GrocyClientFactory.unreachable(javax.net.ssl.SSLHandshakeException("bad certificate")))
     }
 
     // A client like the app's, on a fake Grocy that answers each request with [handler]

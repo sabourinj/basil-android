@@ -89,9 +89,8 @@ object Connectivity {
     /** A request to the server got an answer with HTTP [code]. */
     fun answered(url: String, code: Int) {
         if (!tracks(url)) return
-        // A reverse proxy (Home Assistant's ingress, nginx) answering for a server that's down
-        val proxyGaveUp = code == 502 || code == 503 || code == 504
-        setReachable(!proxyGaveUp)
+        // A reverse proxy (Home Assistant's ingress, nginx, a Cloudflare tunnel) answering for a server that's down
+        setReachable(!com.basil.grocyscanner.data.remote.GrocyClientFactory.unreachableCode(code))
     }
 
     /** A request to the server failed without an answer: timeout, no route, connection refused. */

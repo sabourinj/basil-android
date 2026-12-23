@@ -83,7 +83,7 @@ class GeminiClient(private val client: HttpClient) {
             access.headers.forEach { (name, value) -> header(name, value) }
             parameter("pageSize", 1000)
         }
-        val root = json.parseToJsonElement(okBody(response)).jsonObject
+        val root = json.parseToJsonElement(okBody(response, access)).jsonObject
         return root["models"]?.jsonArray?.map { it.jsonObject }.orEmpty()
     }
 
@@ -104,11 +104,15 @@ class GeminiClient(private val client: HttpClient) {
             access.headers.forEach { (name, value) -> header(name, value) }
             setBody(TextContent(body.toString(), ContentType.Application.Json))
         }
-        return okBody(response)
+        return okBody(response, access)
     }
 
-    private suspend fun okBody(response: HttpResponse): String {
+    private suspend fun okBody(response: HttpResponse, access: GeminiAccess): String {
         val body = response.bodyAsText()
+        // Through Basil Server, a proxy's "can't reach it" is the server's, not Gemini's
+        if (access is GeminiAccess.Server && com.basil.grocyscanner.data.remote.GrocyClientFactory.unreachableCode(response.status.value)) {
+            throw GeminiException(com.basil.grocyscanner.data.remote.GrocyClientFactory.UNREACHABLE, response.status.value)
+        }
         if (!response.status.isSuccess()) {
             val reason = runCatching {
                 json.parseToJsonElement(body).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull

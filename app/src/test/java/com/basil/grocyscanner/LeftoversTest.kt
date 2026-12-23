@@ -4,8 +4,10 @@ import com.basil.grocyscanner.domain.model.InventoryItem
 import com.basil.grocyscanner.domain.model.ItemCategory
 import com.basil.grocyscanner.domain.model.LeftoverMeal
 import com.basil.grocyscanner.domain.model.Leftovers
+import com.basil.grocyscanner.domain.model.MealPlanDay
 import com.basil.grocyscanner.domain.model.MealPlanEntry
 import com.basil.grocyscanner.domain.model.MealPlanKind
+import com.basil.grocyscanner.domain.model.MealPlanSectionEntries
 import com.basil.grocyscanner.domain.model.MealSuggestions
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -79,6 +81,23 @@ class LeftoversTest {
         assertEquals(listOf("Chili", "Stew", "Curry"), Leftovers.stillGood(items, today, planned = emptyList()).map { it.name })
         // Not good on Sunday any more, and Stew is already planned
         assertEquals(listOf("Curry"), Leftovers.stillGood(items, today.plusDays(2), planned = listOf("stew")).map { it.name })
+    }
+
+    @Test
+    fun `only leftovers planned from today on count as planned`() {
+        fun entry(id: Int, kind: MealPlanKind, title: String, school: Boolean = false) =
+            MealPlanEntry(id = id, kind = kind, title = title, detail = null, imageUrl = null, missingCount = null, done = false, school = school)
+        fun day(date: LocalDate, vararg entries: MealPlanEntry) =
+            MealPlanDay(date, listOf(MealPlanSectionEntries(name = "Dinner", timeInfo = null, entries = entries.toList())))
+        val days = listOf(
+            day(today.minusDays(1), entry(1, MealPlanKind.NOTE, "Curry")),
+            // Tonight's dinner is a recipe named like its leftovers; Stew is a planned leftover
+            day(today, entry(2, MealPlanKind.RECIPE, "Chili"), entry(3, MealPlanKind.NOTE, "Stew"), entry(4, MealPlanKind.NOTE, "Pizza", school = true)),
+        )
+        val planned = Leftovers.plannedIn(days, today)
+        assertEquals(listOf("Stew"), planned)
+        val items = listOf(item("1", "Chili", "2026-12-14"), item("2", "Stew", "2026-12-14"), item("3", "Curry", "2026-12-14"))
+        assertEquals(listOf("Chili", "Curry"), Leftovers.stillGood(items, today, planned).map { it.name })
     }
 
     @Test

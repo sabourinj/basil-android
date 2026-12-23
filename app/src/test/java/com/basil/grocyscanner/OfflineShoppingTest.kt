@@ -208,6 +208,9 @@ class OfflineShoppingTest {
         // A refusal is still an answer
         Connectivity.answered("https://basil.example/api/stock", 403)
         assertTrue(Connectivity.isOnline)
+        // A Cloudflare tunnel whose server is off
+        Connectivity.answered("https://basil.example/api/stock", 530)
+        assertFalse(Connectivity.isOnline)
     }
 
     @Test

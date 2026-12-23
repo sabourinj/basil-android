@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The server is whatever address someone types in Connect to your server, so it can't be listed here.
+    Plain http:// is allowed for it (a server at home, such as http://192.168.1.20:9283), as setup's
+    "Fine on your home network" note promises; Android refuses it from API 28 without this.
+    Certificates are checked against the system's, as without this file.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
