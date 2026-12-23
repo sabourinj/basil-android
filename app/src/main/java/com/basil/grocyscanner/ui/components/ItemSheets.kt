@@ -821,6 +821,9 @@ fun EditItemSheet(
                         },
                         onOpenAll = { showLocationPicker = true },
                     )
+                    rules?.takeIf { availableLocations.size >= 2 }?.let { current ->
+                        UseUpFromEditor(current, availableLocations, onChange = { rules = it })
+                    }
                 }
 
                 if (isGrocyMode) {
@@ -1702,6 +1705,35 @@ private fun DueRulesEditor(rules: ProductDueRules, onChange: (ProductDueRules) -
                     modifier = Modifier.testTag("edit_do_not_freeze"),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Where it's used up from (Grocy's consume location), beside its own location, as on Basil Web: using it up
+ * without picking a location takes from here first, and Move when opened moves an opened one here.
+ */
+@Composable
+private fun UseUpFromEditor(rules: ProductDueRules, locations: List<InventoryLocationOption>, onChange: (ProductDueRules) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Use up from", style = MaterialTheme.typography.titleMedium)
+        ChoiceChips(
+            options = listOf(ChoiceChip<Int?>(null, "Its default location")) +
+                locations.mapNotNull { loc -> loc.id.toIntOrNull()?.let { ChoiceChip<Int?>(it, loc.name) } },
+            selected = rules.consumeLocationId,
+            onSelect = { onChange(rules.copy(consumeLocationId = it)) },
+            testTagPrefix = "edit_use_up_from",
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Move when opened", style = MaterialTheme.typography.bodyLarge)
+                Text("Opening one moves it to where it's used up from", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = rules.moveOnOpen,
+                onCheckedChange = { onChange(rules.copy(moveOnOpen = it)) },
+                modifier = Modifier.testTag("edit_move_on_open"),
+            )
         }
     }
 }

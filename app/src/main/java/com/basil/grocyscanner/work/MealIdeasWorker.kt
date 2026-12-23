@@ -64,7 +64,13 @@ class MealIdeasWorker(context: Context, params: WorkerParameters) : CoroutineWor
             throw ce
         } catch (e: Exception) {
             Log.w(TAG, "Meal ideas failed", e)
-            fail("Couldn't get meal ideas: ${e.localizedMessage ?: "Gemini didn't answer"}")
+            // Through Basil Server, no answer is the server's, not Gemini's
+            val reason = if (key is GeminiAccess.Server && com.basil.grocyscanner.data.remote.GrocyClientFactory.unreachable(e)) {
+                com.basil.grocyscanner.data.remote.GrocyClientFactory.UNREACHABLE
+            } else {
+                e.localizedMessage ?: "Gemini didn't answer"
+            }
+            fail("Couldn't get meal ideas: $reason")
         }
     }
 

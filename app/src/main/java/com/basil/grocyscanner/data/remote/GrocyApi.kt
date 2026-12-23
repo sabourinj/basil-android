@@ -242,6 +242,8 @@ data class GrocyProductDto(
     @SerialName("default_best_before_days_after_thawing") val defaultBestBeforeDaysAfterThawing: GrocyIntOrNull = null,
     @SerialName("due_type") val dueType: GrocyIntOrNull = null,
     @SerialName("should_not_be_frozen") val shouldNotBeFrozen: GrocyIntOrNull = null,
+    @SerialName("default_consume_location_id") val defaultConsumeLocationId: GrocyIntOrNull = null,
+    @SerialName("move_on_open") val moveOnOpen: GrocyIntOrNull = null,
     @SerialName("picture_file_name") val pictureFileName: String? = null,
     @SerialName("row_created_timestamp") val rowCreatedTimestamp: String? = null,
     val userfields: GrocyFieldsOrNull = null,
@@ -1017,8 +1019,15 @@ class GrocyReply(val code: Int, val text: String, val contentType: String?) {
 
 /** Grocy answered with an error status; [body] is what it said. */
 class GrocyHttpException(val code: Int, val body: String) : RuntimeException(
-    "HTTP $code" + (GrocyClientFactory.extractErrorMessage(body)?.let { ": $it" } ?: ""),
-)
+    if (GrocyClientFactory.unreachableCode(code)) {
+        GrocyClientFactory.UNREACHABLE
+    } else {
+        "HTTP $code" + (GrocyClientFactory.extractErrorMessage(body)?.let { ": $it" } ?: "")
+    },
+) {
+    /** A proxy in front of the server answered for it: the server itself couldn't be reached. */
+    val unreachable: Boolean get() = GrocyClientFactory.unreachableCode(code)
+}
 
 /**
  * Grocy's REST API, on the app's one HTTP client ([GrocyHttp.shared]). Calls that return
@@ -1498,14 +1507,36 @@ object GrocyClientFactory {
         return GrocyApi(baseUrl, cleanKey)
     }
 
-    /** What Grocy said went wrong, from an error body; null for none or an HTML page. */
+    /**
+     * What the server said went wrong, from an error body: Basil's and Grocy's error_message, a message, or a
+     * problem-details detail or title. Null for anything else: a raw body is never shown.
+     */
     fun extractErrorMessage(rawBody: String?): String? {
         if (rawBody.isNullOrBlank()) return null
         val parsed = runCatching { GrocyJson.parseToJsonElement(rawBody).toFields() }.getOrNull()
         fun field(name: String) = (parsed?.get(name) as? String)?.trim()?.takeIf { it.isNotEmpty() }
-        val fromJson = field("error_message") ?: field("message")
-        if (fromJson != null) return fromJson
-        val trimmed = rawBody.trim()
-        return trimmed.take(180).takeIf { it.isNotEmpty() && !trimmed.startsWith("<") }
+        return field("error_message") ?: field("message") ?: field("detail") ?: field("title")
+    }
+
+    /** The one message for a server that can't be reached, as Basil Web has it: no codes, no bodies. */
+    const val UNREACHABLE = "Can't reach the server right now."
+
+    /**
+     * A proxy in front of the server answering for it because it couldn't reach it: 502-504 (nginx, Home
+     * Assistant's ingress) or 520-530 (Cloudflare, such as a tunnel's 530 when the server is off).
+     */
+    fun unreachableCode(code: Int): Boolean = code in 502..504 || code in 520..530
+
+    /**
+     * Whether [e] means the server couldn't be reached: no answer at all (refused, timed out, no route, no
+     * such host), or a proxy answering for it. Not a certificate or cleartext refusal, which say what to fix.
+     */
+    fun unreachable(e: Throwable?): Boolean = when (e) {
+        null -> false
+        is GrocyHttpException -> e.unreachable
+        is java.net.ConnectException, is java.net.SocketTimeoutException, is java.net.UnknownHostException,
+        is java.net.NoRouteToHostException, is java.net.PortUnreachableException -> true
+        is io.ktor.client.plugins.HttpRequestTimeoutException -> true
+        else -> e.javaClass.name.endsWith("ConnectTimeoutException") || (e.cause !== e && unreachable(e.cause))
     }
 }

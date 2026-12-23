@@ -588,7 +588,12 @@ class GrocyHouseholdSource(
         }
 
         /** What went wrong, in words: Grocy's own message when it gave one. */
-        fun messageOf(e: Throwable): String = when (e) {
+        fun messageOf(e: Throwable): String = when {
+            GrocyClientFactory.unreachable(e) -> GrocyClientFactory.UNREACHABLE
+            else -> messageOfAnswer(e)
+        }
+
+        private fun messageOfAnswer(e: Throwable): String = when (e) {
             is GrocyHttpException -> GrocyClientFactory.extractErrorMessage(e.body)
                 ?: "The server said no (HTTP ${e.code})"
             is IOException -> "Couldn't reach the server (${e.localizedMessage ?: "network error"})"
