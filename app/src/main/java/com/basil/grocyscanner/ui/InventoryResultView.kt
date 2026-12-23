@@ -88,6 +88,9 @@ fun ColumnScope.InventoryResultView(
     currentState: ScannerViewModel.AppState.InventoryResult,
     viewModel: ScannerViewModel,
     layout: ScreenLayout = ScreenLayout.Phone,
+    // Basil Server: false hides Open (no Edit on Stock) and Shop (no Edit on the shopping list)
+    canOpen: Boolean = true,
+    canShop: Boolean = true,
     // In place of the Qty/Expires table, when given
     stock: (@Composable () -> Unit)? = null
 ) {
@@ -96,6 +99,8 @@ fun ColumnScope.InventoryResultView(
         currentState = currentState,
         layout = layout,
         stock = stock,
+        canOpen = canOpen,
+        canShop = canShop,
         onPrintLabel = { entryId -> viewModel.printInventoryLabel(productId, entryId) },
         onOpenEntry = { stockId -> viewModel.openInventoryEntry(productId, stockId) },
         onAddToList = { viewModel.performQuickAction(productId, "shopping_list") }
@@ -115,7 +120,9 @@ fun ColumnScope.InventoryResultContent(
     onPrintLabel: (entryId: Int?) -> Unit,
     onOpenEntry: (stockId: String?) -> Unit,
     onAddToList: () -> Unit,
-    stock: (@Composable () -> Unit)? = null
+    stock: (@Composable () -> Unit)? = null,
+    canOpen: Boolean = true,
+    canShop: Boolean = true,
 ) {
     var showGrocycodeDialog by remember { mutableStateOf(false) }
     var showLabelPicker by remember { mutableStateOf(false) }
@@ -194,6 +201,9 @@ fun ColumnScope.InventoryResultContent(
         )
     }
 
+    // The pills this user can use, in their order
+    val pills = listOfNotNull(printButton, openButton.takeIf { canOpen }, listButton.takeIf { canShop }, grocycodeButton)
+
     if (layout.twoPane) {
         val wideButtons = LocalConfiguration.current.screenWidthDp >= 720
         TwoPane(
@@ -222,10 +232,7 @@ fun ColumnScope.InventoryResultContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     maxItemsInEachRow = if (wideButtons) 4 else 2
                 ) {
-                    printButton()
-                    openButton()
-                    listButton()
-                    grocycodeButton()
+                    pills.forEach { it() }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
                 if (stock != null) stock()
@@ -259,13 +266,11 @@ fun ColumnScope.InventoryResultContent(
 
             // 2x2 grid of the action pills, sharing what the picture leaves
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.weight(1f)) { printButton() }
-                    Box(Modifier.weight(1f)) { openButton() }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.weight(1f)) { listButton() }
-                    Box(Modifier.weight(1f)) { grocycodeButton() }
+                pills.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { pill -> Box(Modifier.weight(1f)) { pill() } }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }

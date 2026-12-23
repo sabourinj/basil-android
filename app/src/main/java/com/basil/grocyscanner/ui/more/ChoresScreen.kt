@@ -108,7 +108,8 @@ fun ChoresScreen(
     onRetry: () -> Unit,
     onOnlyMine: (Boolean) -> Unit,
     onByPerson: (Boolean) -> Unit,
-    onDone: (Int) -> Unit,
+    // Null hides the Done buttons: a user who can only view Chores (Basil Server)
+    onDone: ((Int) -> Unit)?,
     onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
     // Enable on the alerts card: turns overdue alerts on (only mine, when chores are assigned)
@@ -220,7 +221,7 @@ fun ChoresScreen(
                         due = due,
                         mine = state.myUserId != null && chore.assigneeId == state.myUserId,
                         enabled = !state.isBusy,
-                        onDone = { onDone(chore.id) },
+                        onDone = onDone?.let { done -> { done(chore.id) } },
                         onClick = { onOpen(chore.id) },
                     )
                 }
@@ -287,7 +288,7 @@ private fun <T> SegmentToggle(
 }
 
 @Composable
-private fun ChoreCard(chore: Chore, due: ChoreDue, mine: Boolean, enabled: Boolean, onDone: () -> Unit, onClick: () -> Unit) {
+private fun ChoreCard(chore: Chore, due: ChoreDue, mine: Boolean, enabled: Boolean, onDone: (() -> Unit)?, onClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -306,7 +307,7 @@ private fun ChoreCard(chore: Chore, due: ChoreDue, mine: Boolean, enabled: Boole
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            DoneButton(enabled = enabled, onClick = onDone, testTag = "chore_done_${chore.id}", key = chore.id to chore.nextDue)
+            onDone?.let { DoneButton(enabled = enabled, onClick = it, testTag = "chore_done_${chore.id}", key = chore.id to chore.nextDue) }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(chore.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 chore.listed?.let {
@@ -383,7 +384,7 @@ private fun PersonCard(
     group: ChorePersonGroup,
     now: LocalDateTime,
     enabled: Boolean,
-    onDone: (Int) -> Unit,
+    onDone: ((Int) -> Unit)?,
     onOpen: (Int) -> Unit,
     onMore: () -> Unit,
 ) {
@@ -479,7 +480,7 @@ private fun PersonCard(
                 }
             }
             group.rows.forEach { (chore, due) ->
-                PersonChoreRow(chore, due, now, enabled, onDone = { onDone(chore.id) }, onClick = { onOpen(chore.id) })
+                PersonChoreRow(chore, due, now, enabled, onDone = onDone?.let { done -> { done(chore.id) } }, onClick = { onOpen(chore.id) })
             }
             if (group.notYet > 0) {
                 TextButton(onClick = onMore, modifier = Modifier.testTag("chores_more_${group.person?.id ?: "anyone"}")) {
@@ -491,7 +492,7 @@ private fun PersonCard(
 }
 
 @Composable
-private fun PersonChoreRow(chore: Chore, due: ChoreDue, now: LocalDateTime, enabled: Boolean, onDone: () -> Unit, onClick: () -> Unit) {
+private fun PersonChoreRow(chore: Chore, due: ChoreDue, now: LocalDateTime, enabled: Boolean, onDone: (() -> Unit)?, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -502,7 +503,7 @@ private fun PersonChoreRow(chore: Chore, due: ChoreDue, now: LocalDateTime, enab
             .padding(horizontal = 6.dp, vertical = 6.dp)
             .testTag("chore_${chore.id}"),
     ) {
-        DoneButton(enabled = enabled, onClick = onDone, testTag = "chore_done_${chore.id}", key = chore.id to chore.nextDue)
+        onDone?.let { DoneButton(enabled = enabled, onClick = it, testTag = "chore_done_${chore.id}", key = chore.id to chore.nextDue) }
         Column(modifier = Modifier.weight(1f)) {
             Text(chore.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             chore.listed?.let {
@@ -566,6 +567,8 @@ fun ChoreSheet(
     onSkip: () -> Unit,
     onUndo: (logId: Int) -> Unit,
     onDismiss: () -> Unit,
+    // False for a user who can only view Chores (Basil Server): no Done, Skip or Undo
+    canTrack: Boolean = true,
     // Basil Server's chore_pause, for someone with Manage on Chores: from (null: now) and until; until null takes it off
     canPause: Boolean = false,
     onPause: (from: LocalDate?, until: LocalDate?) -> Unit = { _, _ -> },
@@ -593,31 +596,33 @@ fun ChoreSheet(
         ) {
             Text(chore.name, style = MaterialTheme.typography.titleLarge)
             ChoreTags(chore, due, mine)
-            Button(
-                onClick = { onDone(null) },
-                enabled = !state.isBusy,
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("chore_sheet_done"),
-            ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Done now", modifier = Modifier.padding(start = 6.dp))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = { pickDay = true },
+            if (canTrack) {
+                Button(
+                    onClick = { onDone(null) },
                     enabled = !state.isBusy,
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("chore_sheet_done_at"),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("chore_sheet_done"),
                 ) {
-                    Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Another day", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Done now", modifier = Modifier.padding(start = 6.dp))
                 }
-                if (chore.nextDue != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
-                        onClick = onSkip,
+                        onClick = { pickDay = true },
                         enabled = !state.isBusy,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("chore_sheet_skip"),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("chore_sheet_done_at"),
                     ) {
-                        Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Skip this time", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                        Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Another day", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                    }
+                    if (chore.nextDue != null) {
+                        OutlinedButton(
+                            onClick = onSkip,
+                            enabled = !state.isBusy,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("chore_sheet_skip"),
+                        ) {
+                            Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Skip this time", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                        }
                     }
                 }
             }
@@ -673,7 +678,7 @@ fun ChoreSheet(
                             modifier = Modifier.weight(1f),
                         )
                         // Only the latest can be undone: Grocy works out the next due date from it
-                        if (index == 0) {
+                        if (index == 0 && canTrack) {
                             TextButton(onClick = { onUndo(entry.id) }, enabled = !state.isBusy, modifier = Modifier.testTag("chore_sheet_undo")) {
                                 Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Text("Undo", modifier = Modifier.padding(start = 4.dp))

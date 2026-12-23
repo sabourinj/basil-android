@@ -577,11 +577,20 @@ class MoreController(
 
     // ------------------------------------------------------------------ custom entities
 
-    /** The custom entities and their fields; a Grocy without them (or refusing) shows none. */
     private suspend fun refreshFeatures() {
         source.features().onSuccess { _features.value = it }
     }
 
+    /**
+     * A sync: this user's levels in each module read again, so a change an admin made on Basil
+     * Server shows without restarting Basil (sabourinj/Basil#12), and the household's people.
+     */
+    suspend fun refreshAccess() {
+        source.forgetPeople()
+        refreshFeatures()
+    }
+
+    /** The custom entities and their fields; a Grocy without them (or refusing) shows none. */
     suspend fun loadEntities() {
         source.entities()
             .onSuccess { list ->
@@ -697,6 +706,16 @@ class MoreController(
     }
 
     fun closeItem() = _entities.update { it.copy(editing = null) }
+
+    /**
+     * A code scanned over an item nothing was changed in, with nowhere in it to go: the item closes
+     * and the code is looked up in the list, so scanning one thing after another just shows each
+     * (sabourinj/Basil#11).
+     */
+    fun scanPastItem(entityId: Int, code: String) {
+        closeItem()
+        scanIntoList(entityId, code)
+    }
 
     /**
      * Saves the open item with [values] and any new [pictures] (JPEG bytes by field); with [print]

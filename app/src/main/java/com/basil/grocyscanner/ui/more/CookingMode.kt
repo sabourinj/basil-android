@@ -115,7 +115,7 @@ fun CookingMode(
     steps: List<String>,
     ingredients: RecipeIngredients?,
     busy: Boolean,
-    onCook: () -> Unit,
+    onCook: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     Dialog(
@@ -159,7 +159,7 @@ private fun CookingPages(
     steps: List<String>,
     ingredients: RecipeIngredients?,
     busy: Boolean,
-    onCook: () -> Unit,
+    onCook: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     // The steps, then a last page for when it's done
@@ -281,10 +281,10 @@ private fun CookingPages(
                 } else {
                     DonePage(
                         recipe = recipe,
-                        canCook = ingredients != null && ingredients.all.isNotEmpty(),
+                        canCook = onCook != null && ingredients != null && ingredients.all.isNotEmpty(),
                         busy = busy,
                         // Back to the recipe, where what happened is said
-                        onCook = { onCook(); onClose() },
+                        onCook = { onCook?.invoke(); onClose() },
                         onRestart = { go(0) },
                         onClose = onClose,
                     )

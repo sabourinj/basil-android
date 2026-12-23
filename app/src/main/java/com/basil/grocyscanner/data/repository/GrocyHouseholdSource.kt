@@ -89,7 +89,8 @@ class GrocyHouseholdSource(
     private var products: List<GrocyProductDto> = emptyList()
     private var units: List<GrocyQuantityUnitDto> = emptyList()
     private var conversions: List<GrocyUnitConversionDto> = emptyList()
-    // Null until read; an empty list when Grocy won't list users (it needs user admin)
+    // Null until read, and again after a refusal (grocy wants user admin; Basil Server before 0.8.24
+    // refused non-admins), so the next load asks again rather than keeping nobody
     private var users: List<GrocyUserDto>? = null
     private var myUserId: Int? = null
 
@@ -210,7 +211,7 @@ class GrocyHouseholdSource(
                 runCatchingIo { api.getUserSetting(CHORES_DUE_SOON_SETTING)?.trim()?.toDoubleOrNull()?.toInt() } ?: DEFAULT_SOON_DAYS
             }
             if (users == null) {
-                users = runCatchingIo { api.getUsers() } ?: emptyList()
+                users = runCatchingIo { api.getUsers() }
                 myUserId = runCatchingIo { currentUserId(api.getCurrentUser().orThrow()) }
             }
             ChoresSnapshot(
@@ -533,6 +534,11 @@ class GrocyHouseholdSource(
         } while (b64(storedName).any { it == '/' || it == '+' })
         api.uploadFile("userfiles", b64(storedName), bytes).orThrow()
         return b64(storedName) + "_" + b64(originalName)
+    }
+
+    /** Forgets the household's people, so a sync reads them again (someone added on the server). */
+    fun forgetPeople() {
+        users = null
     }
 
     /** Forgets what was read for another server or user. */

@@ -600,7 +600,8 @@ fun EditItemSheet(
     dueRules: ProductDueRules? = null,
     // The edited product, and its rules as edited (null when they weren't shown)
     onSave: (InventoryItem, ProductDueRules?) -> Unit,
-    onDelete: (InventoryItem) -> Unit,
+    // Null hides Delete: a user without Manage on Stock (Basil Server)
+    onDelete: ((InventoryItem) -> Unit)?,
     onDismiss: () -> Unit,
     // A photo taken for the product (its Grocy id, the JPEG's path); null hides the camera
     onPhotoTaken: ((productId: Int, path: String) -> Unit)? = null,
@@ -721,7 +722,7 @@ fun EditItemSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    DeleteIconButton(
+                    if (onDelete != null) DeleteIconButton(
                         description = "Delete product",
                         onClick = { confirmDelete = true },
                         enabled = !isSaving,
@@ -970,7 +971,7 @@ fun EditItemSheet(
             productName = name.ifBlank { item.name },
             onConfirm = {
                 confirmDelete = false
-                onDelete(item)
+                onDelete?.invoke(item)
             },
             onCancel = { confirmDelete = false },
         )

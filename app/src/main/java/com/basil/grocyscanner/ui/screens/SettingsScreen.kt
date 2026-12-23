@@ -350,6 +350,10 @@ fun SettingsSheet(
     menu: MenuSettings? = null,
     // Units, conversions, shopping lists, stores, Chores' Due soon and the Basil Server rows
     server: ServerSettings? = null,
+    // Whether this user has a level ("view", "edit" or "manage") in a module, as Basil Server sets it
+    // (GrocyFeatures.can): a module's settings show to those who can see it, its lists (locations,
+    // shopping lists, the meals of a day) to those who can set it up. Everything, on grocy
+    can: (module: String, level: String) -> Boolean = { _, _ -> true },
 ) {
     var showStartPicker by remember { mutableStateOf(false) }
     // Turning an alert on asks Android to allow notifications, if it hasn't yet (the cards that
@@ -583,15 +587,16 @@ fun SettingsSheet(
             }
         }))
 
-        add(SettingBlock(SettingsSection.STOCK, "stock", "Stock", listOf(
+        val stockManage = can("stock", "manage")
+        add(SettingBlock(SettingsSection.STOCK, "stock", "Stock", listOfNotNull(
             SettingRow("Sort order needs attention due date name") {
                 StockSortRow(uiState.settings.stockSort, onStockSortChange)
-            },
+            }.takeIf { can("stock", "view") },
             SettingRow("Theme light dark system appearance") {
                 ThemeRow(device.theme, device.onThemeChange)
             },
         )))
-        add(SettingBlock(SettingsSection.STOCK, "locations", "Locations", grocyListRows(
+        if (stockManage) add(SettingBlock(SettingsSection.STOCK, "locations", "Locations", grocyListRows(
             entries = locations,
             icon = { if (it.isFreezer) Icons.Default.AcUnit else Icons.Default.Place },
             subtitle = { if (it.isFreezer) "Freezer" else null },
@@ -600,7 +605,7 @@ fun SettingsSheet(
             onAdd = { editing = ListEdit(GrocyEntity.LOCATIONS, null, "") },
             testTagPrefix = "settings_location",
         )))
-        add(SettingBlock(SettingsSection.STOCK, "groups", "Product groups", grocyListRows(
+        if (stockManage) add(SettingBlock(SettingsSection.STOCK, "groups", "Product groups", grocyListRows(
             entries = groups,
             // The icon Stock shows for it, and its due date rule, as Basil Web shows them
             icon = { GroupIcons.forName(it.name) },
@@ -610,7 +615,7 @@ fun SettingsSheet(
             onAdd = { editing = ListEdit(GrocyEntity.PRODUCT_GROUPS, null, "") },
             testTagPrefix = "settings_group",
         )))
-        if (server != null) {
+        if (server != null && stockManage) {
             add(SettingBlock(SettingsSection.STOCK, "units", "Quantity units", grocyListRows(
                 entries = units,
                 icon = { Icons.Default.Inventory2 },
@@ -635,7 +640,7 @@ fun SettingsSheet(
             )))
         }
 
-        add(SettingBlock(SettingsSection.SHOP, "shop", "Shop", listOf(
+        add(SettingBlock(SettingsSection.SHOP, "shop", "Shop", listOfNotNull(
             SettingRow("Due soon expiring days") {
                 ValueRow(
                     icon = Icons.Default.Timer,
@@ -644,9 +649,9 @@ fun SettingsSheet(
                     value = daysLabel(dueSoonDays),
                     onClick = { showDueSoonPicker = true },
                 )
-            },
+            }.takeIf { can("stock", "view") || can("shopping_list", "view") },
         )))
-        if (server?.showShoppingLists == true) {
+        if (server?.showShoppingLists == true && can("shopping_list", "manage")) {
             add(SettingBlock(SettingsSection.SHOP, "shopping_lists", "Shopping lists", grocyListRows(
                 entries = shoppingLists,
                 icon = { Icons.Default.ShoppingCart },
@@ -657,7 +662,7 @@ fun SettingsSheet(
                 testTagPrefix = "settings_shopping_list",
             )))
         }
-        if (server?.showStores == true) {
+        if (server?.showStores == true && stockManage) {
             add(SettingBlock(SettingsSection.SHOP, "stores", "Stores", grocyListRows(
                 entries = stores,
                 icon = { Icons.Default.Storefront },
@@ -670,8 +675,8 @@ fun SettingsSheet(
             )))
         }
 
-        // Notifications: what Basil tells you about on its own
-        add(SettingBlock(SettingsSection.NOTIFICATIONS, "notifications", "Notifications", listOf(
+        // Notifications: what Basil tells you about on its own, both about what's in stock
+        if (can("stock", "view")) add(SettingBlock(SettingsSection.NOTIFICATIONS, "notifications", "Notifications", listOf(
             SettingRow("Low stock minimum digest alerts") {
                 SwitchRow(
                     icon = Icons.Default.NotificationsActive,
@@ -694,8 +699,9 @@ fun SettingsSheet(
             },
         )))
 
-        // Days to show, as on Basil Web, then the meals of a day
-        add(SettingBlock(SettingsSection.MEAL_PLANNER, "meals", "Meal planner sections", listOf(
+        // Days to show, as on Basil Web, then the meals of a day for someone who can set the plan up
+        val planManage = can("meal_plan", "manage")
+        if (can("meal_plan", "view")) add(SettingBlock(SettingsSection.MEAL_PLANNER, "meals", "Meal planner sections", listOf(
             SettingRow("Days to show plan days at a time") {
                 ValueRow(
                     icon = Icons.Default.CalendarMonth,
@@ -705,7 +711,7 @@ fun SettingsSheet(
                     onClick = { showPlanDaysPicker = true },
                 )
             },
-        ) + grocyListRows(
+        ) + if (!planManage) emptyList() else grocyListRows(
             entries = meals,
             icon = { Icons.Default.Restaurant },
             subtitle = { listOfNotNull(it.timeInfo.ifBlank { null }, "Not suggested".takeIf { _ -> it.canSuggest && !it.suggest }).joinToString(" · ").ifBlank { null } },

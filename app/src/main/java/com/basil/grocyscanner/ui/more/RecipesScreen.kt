@@ -275,15 +275,19 @@ fun RecipeSheet(
     // Grocy's meal plan sections, for Plan it; null when the meal plan is off
     mealSections: List<MealPlanSection>?,
     onServings: (Int) -> Unit,
-    onCook: () -> Unit,
-    onShopMissing: () -> Unit,
+    // Null hides Use ingredients (no Edit on Recipes, on Basil Server)
+    onCook: (() -> Unit)?,
+    // Null hides Missing to list (no Edit on the shopping list)
+    onShopMissing: (() -> Unit)?,
     onPlan: (LocalDate, Int?, String) -> Unit,
     onCookingMode: (Boolean) -> Unit,
     onEditSteps: (Boolean) -> Unit,
     onSaveSteps: (List<String>) -> Unit,
     onDismiss: () -> Unit,
-    // An ingredient's amount check, by its row: fixed (true) or kept as it is
-    onAmountCheck: (Int, Boolean) -> Unit = { _, _ -> },
+    // An ingredient's amount check, by its row: fixed (true) or kept as it is; null asks without the buttons
+    onAmountCheck: ((Int, Boolean) -> Unit)? = { _, _ -> },
+    // False hides Add steps and Edit steps (no Edit on Recipes)
+    canEditSteps: Boolean = true,
 ) {
     val recipe = state.open ?: return
     var confirmCook by remember { mutableStateOf(false) }
@@ -311,8 +315,8 @@ fun RecipeSheet(
                     ReadinessTag(recipe)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+            if (onCook != null || onShopMissing != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (onCook != null) Button(
                     onClick = { confirmCook = true },
                     enabled = !state.isBusy && ingredients != null && ingredients.all.isNotEmpty(),
                     modifier = Modifier.weight(1f).height(48.dp).testTag("recipe_cook"),
@@ -320,7 +324,7 @@ fun RecipeSheet(
                     Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Use ingredients", modifier = Modifier.padding(start = 6.dp))
                 }
-                OutlinedButton(
+                if (onShopMissing != null) OutlinedButton(
                     onClick = onShopMissing,
                     enabled = !state.isBusy && (ingredients?.shortCount ?: 0) > 0,
                     modifier = Modifier.weight(1f).height(48.dp).testTag("recipe_shop"),
@@ -368,7 +372,7 @@ fun RecipeSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                if (state.steps != null) {
+                if (state.steps != null && canEditSteps) {
                     TextButton(onClick = { onEditSteps(true) }, enabled = !state.isBusy, modifier = Modifier.testTag("recipe_edit_steps")) {
                         Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Text(if (state.steps.isEmpty()) "Add steps" else "Edit steps", modifier = Modifier.padding(start = 6.dp))
@@ -378,7 +382,7 @@ fun RecipeSheet(
             when {
                 state.steps == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 state.steps.isEmpty() -> Text(
-                    "No steps yet. Add them, one action each, and cook it step by step.",
+                    if (canEditSteps) "No steps yet. Add them, one action each, and cook it step by step." else "No steps yet.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -429,7 +433,7 @@ fun RecipeSheet(
                 TextButton(
                     onClick = {
                         confirmCook = false
-                        onCook()
+                        onCook?.invoke()
                     },
                     modifier = Modifier.testTag("recipe_cook_confirm"),
                 ) { Text("Use them") }
@@ -510,7 +514,7 @@ private fun ServingsStepper(recipe: Recipe, enabled: Boolean, onServings: (Int) 
 }
 
 @Composable
-private fun IngredientRow(ingredient: RecipeIngredient, enabled: Boolean = true, onAmountCheck: (Int, Boolean) -> Unit = { _, _ -> }) {
+private fun IngredientRow(ingredient: RecipeIngredient, enabled: Boolean = true, onAmountCheck: ((Int, Boolean) -> Unit)? = { _, _ -> }) {
     val (icon, tint) = when {
         ingredient.inStock -> Icons.Default.Check to MaterialTheme.colorScheme.secondary
         ingredient.onList -> Icons.Default.ShoppingCart to AmberContent
@@ -538,7 +542,7 @@ private fun IngredientRow(ingredient: RecipeIngredient, enabled: Boolean = true,
 /** Basil Server's question about an amount that looks like the wrong unit, with its fix, as on Basil Web. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AmountCheckCard(check: AmountCheck, enabled: Boolean, onAmountCheck: (Int, Boolean) -> Unit) {
+private fun AmountCheckCard(check: AmountCheck, enabled: Boolean, onAmountCheck: ((Int, Boolean) -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -553,7 +557,7 @@ private fun AmountCheckCard(check: AmountCheck, enabled: Boolean, onAmountCheck:
             Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = AmberContent, modifier = Modifier.size(16.dp).padding(top = 2.dp))
             Text(check.ask, style = MaterialTheme.typography.bodySmall, color = AmberContent)
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (onAmountCheck != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedButton(onClick = { onAmountCheck(check.recipePosId, true) }, enabled = enabled) { Text(check.fix) }
             TextButton(onClick = { onAmountCheck(check.recipePosId, false) }, enabled = enabled) { Text(check.keep) }
         }
