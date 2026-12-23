@@ -172,7 +172,6 @@ internal fun LogInput(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.width(110.dp).testTag("entity_log_amount_${field.name}"),
                     )
-                    if (log.unit.isNotBlank()) Text(log.unit, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.weight(1f))
                     Button(
                         onClick = {
@@ -197,7 +196,7 @@ internal fun LogInput(
                         modifier = Modifier.height(48.dp).testTag("entity_log_add_${field.name}"),
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Log", modifier = Modifier.padding(start = 6.dp))
+                        Text(FieldLogs.buttonLabel(amount, log.unit), modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }

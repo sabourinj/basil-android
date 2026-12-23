@@ -711,6 +711,21 @@ fun BasilShell(
                                 onAddToPlan = { addition, day, section -> edit(planEdit, "the meal plan") { viewModel.addToMealPlan(addition, day, section) } },
                                 onSaveLeftovers = if (stockEdit) ({ if (online) showLeftover = true else offline("Adding leftovers") }) else null,
                                 planDays = uiState.settings.planDays,
+                                onOpenEntry = { entry ->
+                                    val recipeId = entry.recipeId.takeIf { features.can("recipes", "view") }
+                                    val item = entry.productId?.takeIf { features.can("stock", "view") }
+                                        ?.let { id -> uiState.allItems.firstOrNull { it.productKey == id.toString() } }
+                                    when {
+                                        recipeId != null -> {
+                                            // The card needs Recipes loaded, which they may not be yet from Plan
+                                            if (recipes.recipes.isEmpty()) viewModel.more.loadRecipes()
+                                            viewModel.more.openRecipe(recipeId)
+                                            true
+                                        }
+                                        item != null -> { viewModel.openEditItem(item); true }
+                                        else -> false
+                                    }
+                                },
                             ) }
 
                             BasilTab.RESTOCK -> PullToRefresh(uiState.isRefreshingBackend, { viewModel.refreshBackend(what = "Shopping list") }) { RestockScreen(
@@ -940,7 +955,8 @@ fun BasilShell(
         )
     }
 
-    if (selectedTab == BasilTab.MORE && recipes.open != null) {
+    // A recipe's card opens from Recipes, and from a meal tapped on Plan
+    if ((selectedTab == BasilTab.MORE || selectedTab == BasilTab.PLAN) && recipes.open != null) {
         // Plan it needs the meal plan's sections, which load with the Plan tab
         LaunchedEffect(Unit) { if (features.mealPlan && mealPlan.week == null) viewModel.loadMealPlan() }
         RecipeSheet(

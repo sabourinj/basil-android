@@ -13,6 +13,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -69,6 +70,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -83,16 +85,17 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import coil.compose.AsyncImage
 import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeIngredients
-import com.basil.grocyscanner.ui.theme.BasilOnAccent
-import com.basil.grocyscanner.ui.theme.BasilHeader
-import com.basil.grocyscanner.ui.theme.BasilSheet
 import com.basil.grocyscanner.ui.theme.BasilAccent
-import kotlinx.coroutines.launch
 import com.basil.grocyscanner.ui.theme.BasilBackground
-import com.basil.grocyscanner.ui.theme.BasilScrim
+import com.basil.grocyscanner.ui.theme.BasilHeader
 import com.basil.grocyscanner.ui.theme.BasilInk
+import com.basil.grocyscanner.ui.theme.BasilOnAccent
+import com.basil.grocyscanner.ui.theme.BasilScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import kotlinx.coroutines.launch
 
 /**
  * Cooking mode: the recipe full screen, one step at a time, large enough to read from the counter.
@@ -175,13 +178,35 @@ private fun CookingPages(
             }
             .testTag("cooking_mode"),
     ) {
-        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+        // The recipe's picture: the left third, beside the steps, where there's room (wide and not tall),
+        // else a small round one by its name, as on Basil Web
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val picture = recipe.pictureUrl
+        val wide = picture != null && maxWidth >= 760.dp && maxWidth >= maxHeight
+        Row(Modifier.fillMaxSize()) {
+        if (wide) {
+            AsyncImage(
+                model = picture,
+                contentDescription = recipe.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.weight(1f).fillMaxHeight().background(BasilSheet).testTag("cooking_picture"),
+            )
+        }
+        Column(modifier = Modifier.weight(2f).fillMaxHeight().safeDrawingPadding()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp),
             ) {
                 IconButton(onClick = onClose, modifier = Modifier.testTag("cooking_close")) {
                     Icon(Icons.Default.Close, contentDescription = "Leave cooking mode", tint = BasilInk)
+                }
+                if (picture != null && !wide) {
+                    AsyncImage(
+                        model = picture,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.padding(end = 10.dp).size(40.dp).clip(CircleShape).background(BasilSheet).testTag("cooking_picture_small"),
+                    )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -266,6 +291,8 @@ private fun CookingPages(
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = BasilAccent, contentColor = BasilOnAccent),
                 ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next step", modifier = Modifier.size(30.dp)) }
             }
+        }
+        }
         }
 
         // Ingredients, over the steps: tap one to tick it off as it goes in

@@ -202,6 +202,9 @@ fun PlanScreen(
     onSaveLeftovers: (() -> Unit)? = null,
     // Settings' Days to show: how many days are on screen, from [MealPlanUiState.start]
     planDays: Int = 7,
+    // A meal tapped: opens its recipe's card or its product, and says whether it could (as on Basil Web).
+    // Otherwise a note's instructions open under it, or its ⋯ menu opens.
+    onOpenEntry: (MealPlanEntry) -> Boolean = { false },
     modifier: Modifier = Modifier,
 ) {
     val today = LocalDate.now()
@@ -371,6 +374,7 @@ fun PlanScreen(
                     onToggleDone = { onSetMealDone(entry, !entry.done) },
                     onMove = { moving = entry },
                     onDelete = { deleting = entry },
+                    onOpen = { onOpenEntry(entry) },
                     onHide = { onHideSchoolMeal(entry) },
                     hideLabel = entry.day?.let { dayWord(it, today) },
                     onToggleKid = { onToggleSchoolKid(entry, it) },
@@ -1209,6 +1213,8 @@ private fun EntryCard(
     onToggleDone: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    // Tapped: opens its recipe or product, true when it did
+    onOpen: () -> Boolean = { false },
     // A school meal's: hide it for its day ("Hide for tomorrow")
     onHide: () -> Unit = {},
     hideLabel: String? = null,
@@ -1227,6 +1233,8 @@ private fun EntryCard(
 ) {
     // A meal idea's instructions open under it with a tap
     var showInstructions by rememberSaveable(entry.id) { mutableStateOf(false) }
+    // The ⋯ menu, which a tap opens on a meal with nothing else to open
+    var menuOpen by remember { mutableStateOf(false) }
     // Kept composed while dragged, even scrolled out of sight, so the drag isn't cut short
     val pinnable = LocalPinnableContainer.current
     var pin by remember { mutableStateOf<PinnableContainer.PinnedHandle?>(null) }
@@ -1265,7 +1273,14 @@ private fun EntryCard(
         }
         .alpha(if (lifted) 0.3f else if (past) 0.55f else 1f)
         .clip(shape)
-        .then(if (entry.instructions != null) Modifier.clickable { showInstructions = !showInstructions } else Modifier)
+        // A tap opens the recipe or product, else a note's instructions, else the ⋯ menu
+        .clickable(onClickLabel = "Open ${entry.title}") {
+            when {
+                onOpen() -> Unit
+                entry.instructions != null -> showInstructions = !showInstructions
+                else -> menuOpen = true
+            }
+        }
         .testTag("plan_entry_${entry.id}")
     val content: @Composable () -> Unit = {
         Column {
@@ -1383,6 +1398,8 @@ private fun EntryCard(
                     )
                 }
                 EntryMenu(
+                    open = menuOpen,
+                    onOpenChange = { menuOpen = it },
                     done = entry.done,
                     entryId = entry.id,
                     onToggleDone = onToggleDone,
@@ -1542,9 +1559,11 @@ private fun LeftoversShelf(
 private val ShelfCardWidth = 150.dp
 private val ShelfCardHeight = 212.dp
 
-// Done, move or delete: behind the three dots, so a tap on the card still opens its instructions
+// Done, move or delete: behind the three dots, so a tap on the card opens what it is
 @Composable
 private fun EntryMenu(
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
     done: Boolean,
     entryId: Int,
     onToggleDone: () -> Unit,
@@ -1554,19 +1573,18 @@ private fun EntryMenu(
     hideFor: String? = null,
     onHide: () -> Unit = {},
 ) {
-    var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(36.dp).testTag("plan_entry_menu_$entryId")) {
+        IconButton(onClick = { onOpenChange(true) }, modifier = Modifier.size(36.dp).testTag("plan_entry_menu_$entryId")) {
             Icon(Icons.Default.MoreVert, contentDescription = "Meal options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { onOpenChange(false) }) {
             // A school meal is only hidden: it's done on its own once it's eaten
             if (hideFor != null) {
                 DropdownMenuItem(
                     text = { Text("Hide for $hideFor") },
                     leadingIcon = { Icon(Icons.Default.VisibilityOff, contentDescription = null) },
                     onClick = {
-                        open = false
+                        onOpenChange(false)
                         onHide()
                     },
                     modifier = Modifier.testTag("plan_entry_hide"),
@@ -1577,7 +1595,7 @@ private fun EntryMenu(
                 text = { Text(if (done) "Mark not done" else "Mark done") },
                 leadingIcon = { Icon(if (done) Icons.AutoMirrored.Filled.Undo else Icons.Default.CheckCircle, contentDescription = null) },
                 onClick = {
-                    open = false
+                    onOpenChange(false)
                     onToggleDone()
                 },
                 modifier = Modifier.testTag("plan_entry_done"),
@@ -1586,7 +1604,7 @@ private fun EntryMenu(
                 text = { Text("Change day or meal") },
                 leadingIcon = { Icon(Icons.Default.EditCalendar, contentDescription = null) },
                 onClick = {
-                    open = false
+                    onOpenChange(false)
                     onMove()
                 },
                 modifier = Modifier.testTag("plan_entry_move"),
@@ -1595,7 +1613,7 @@ private fun EntryMenu(
                 text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                 leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                 onClick = {
-                    open = false
+                    onOpenChange(false)
                     onDelete()
                 },
                 modifier = Modifier.testTag("plan_entry_delete"),
