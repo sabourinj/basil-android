@@ -29,8 +29,10 @@ data class UserEntity(
     // Basil Server only (codes_on_cards, migration 9018): whether its cards show the items' codes;
     // null where the server has no such setting, and they show
     val codesOnCards: Boolean? = null,
-    // Basil Server only (dashboards, migration 9027): Dashboards shows it
+    // Basil Server only (dashboards, migration 9028): Dashboards shows it
     val onDashboard: Boolean = false,
+    // Basil Server's print_labels: false when its items don't print labels; null where the server has no such setting
+    val printLabels: Boolean? = null,
     // Grocy's icon_css_class: a Font Awesome class, which ListIcons reads as one of Basil's icons
     val iconClass: String? = null,
 ) {
@@ -38,6 +40,9 @@ data class UserEntity(
 
     /** An item's code as its card shows it: none when the list keeps codes off its cards. */
     fun cardCode(item: EntityItem): String? = item.code?.takeIf { codesOnCards != false }
+
+    /** Whether its items offer Print label: unless the list turned them off. */
+    val printsLabels: Boolean get() = printLabels != false
 
     /** The userfield entity its items' values belong to. */
     val fieldEntity: String get() = "userentity-$name"
@@ -66,8 +71,24 @@ data class UserField(
     val onCards: Boolean = true,
     // Basil Server only (field_log): a Log field, its value the total of what was logged
     val log: FieldLogSetting? = null,
+    // A People field's choices: the household's people (Basil Server's /users, without service accounts)
+    val people: List<Person> = emptyList(),
 ) {
     val label: String get() = caption?.trim()?.takeIf { it.isNotEmpty() } ?: name
+
+    /** Picked from choices: a list's, or the people. */
+    val picks: Boolean get() = type == PRESET || type == CHECKLIST || type == PEOPLE
+
+    /** Several may be picked: a checklist's options, or people. */
+    val picksMany: Boolean get() = type == CHECKLIST || type == PEOPLE
+
+    /** Its choices, each a value as saved and how it reads: a list's options, or the people by id. */
+    val choices: List<Pair<String, String>>
+        get() = if (type == PEOPLE) people.map { it.id.toString() to it.name } else options.map { it to it }
+
+    /** How one saved value reads: a person's name (Someone when they're not among the people), or itself. */
+    fun choiceLabel(value: String): String =
+        if (type == PEOPLE) people.firstOrNull { it.id.toString() == value }?.name ?: "Someone" else value
 
     companion object {
         const val TEXT = "text-single-line"
@@ -84,6 +105,8 @@ data class UserField(
         const val LINK_WITH_TITLE = "link-with-title"
         const val IMAGE = "image"
         const val FILE = "file"
+        // Basil Server only (user_fields): the ids of one or more of the household's users, "1,3"
+        const val PEOPLE = "user"
 
         // Not Grocy's: a Log field's kind in its dialog, saved as a number field with a log setting
         const val LOG = "basil-log"
@@ -93,6 +116,9 @@ data class UserField(
             config.orEmpty().split(Regex("\\r\\n|\\r|\\n")).map { it.trim() }.filter { it.isNotEmpty() }
     }
 }
+
+/** One of the household's people, as a People field offers them. */
+data class Person(val id: Int, val name: String)
 
 /**
  * One item of a custom entity (a Grocy userobject) and its values by field name, as text. [code]
@@ -119,6 +145,7 @@ object EntityValues {
             UserField.DATE -> parseDate(v)?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)) ?: v
             UserField.DATETIME -> parseDateTime(v)?.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)) ?: v
             UserField.CHECKLIST -> v.split(',').filter { it.isNotBlank() }.joinToString(", ")
+            UserField.PEOPLE -> checklistOf(v).joinToString(", ") { field.choiceLabel(it) }
             UserField.LINK_WITH_TITLE -> parseLink(v).let { it.title.ifEmpty { it.link } }
             UserField.FILE -> fileName(v)
             UserField.IMAGE -> ""
@@ -198,12 +225,13 @@ object EntityValues {
         return (if (option in on) on - option else on + option).joinToString(",")
     }
 
-    fun checklistOf(value: String?): Set<String> = value.orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+    fun checklistOf(value: String?): Set<String> = value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
-    /** What a pick-from-a-list field has chosen, in the options' order ("Fiction, Signed"), or null for none. */
+    /** What a pick-from-a-list field has chosen, in the choices' order ("Fiction, Signed", "Ana, Ben"), or null for none. */
     fun pickedSummary(field: UserField, value: String?): String? {
-        val on = if (field.type == UserField.CHECKLIST) checklistOf(value) else setOfNotNull(value?.takeIf { it.isNotBlank() })
-        val chosen = field.options.filter { it in on } + on.filter { it !in field.options }
+        val on = if (field.picksMany) checklistOf(value) else setOfNotNull(value?.takeIf { it.isNotBlank() })
+        val offered = field.choices.map { it.first }
+        val chosen = field.choices.filter { it.first in on }.map { it.second } + on.filter { it !in offered }.map { field.choiceLabel(it) }
         return chosen.takeIf { it.isNotEmpty() }?.joinToString(", ")
     }
 

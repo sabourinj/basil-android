@@ -84,6 +84,9 @@ data class GrocySystemInfoDto(
     /** A custom field can be a Log, adding up entries with who and when (userfields.log, /basil/field-log). */
     val fieldLog: Boolean get() = server?.features.orEmpty().contains("field_log")
 
+    /** A custom field can hold people: the ids of one or more users (type "user", /basil/userfields/{id}/as-people). */
+    val userFields: Boolean get() = server?.features.orEmpty().contains("user_fields")
+
     /**
      * A custom entity's items carry codes of their own and print labels (Basil Server's
      * /basil/items/...: userentities.code_prefix, userfields.on_label, basil_code on each item).
@@ -95,6 +98,12 @@ data class GrocySystemInfoDto(
 
     /** Figures over a period (Basil Server's /basil/dashboard), and a custom entity's Show on Dashboards. */
     val dashboards: Boolean get() = server?.features.orEmpty().contains("dashboards")
+
+    /** A meal period can stop being suggested on Plan (meal_plan_sections.suggest). */
+    val mealSuggest: Boolean get() = server?.features.orEmpty().contains("meal_suggest")
+
+    /** A custom list can turn its items' labels off (userentities.print_labels). */
+    val labelSwitch: Boolean get() = itemLabels && server?.features.orEmpty().contains("label_switch")
 
     /**
      * How a barcode the server doesn't know is looked up: Basil Server asks the public catalogs
@@ -481,6 +490,10 @@ data class FieldLogDto(
     val manage: Boolean = true,
 )
 
+/** Basil Server's /api/basil/userfields/{id}/as-people: items that would keep someone, and names that match no one. */
+@Serializable
+data class PeoplePreviewDto(val kept: Int = 0, val unmatched: List<String> = emptyList())
+
 @Serializable
 data class FieldLogPersonDto(val id: Int, val name: String = "")
 
@@ -625,8 +638,10 @@ data class GrocyUserEntityDto(
     @SerialName("code_next") val codeNext: GrocyIntOrNull = null,
     // Basil Server only (migration 9018): 0 when its cards leave out the items' codes
     @SerialName("codes_on_cards") val codesOnCards: GrocyIntOrNull = null,
-    // Basil Server only (migration 9027): 1 when Dashboards shows it
+    // Basil Server only (migration 9028): 1 when Dashboards shows it
     @SerialName("show_on_dashboard") val showOnDashboard: GrocyIntOrNull = null,
+    // Basil Server (migration 9027): 0 when its items don't print labels
+    @SerialName("print_labels") val printLabels: GrocyIntOrNull = null,
     // Its icon, a Font Awesome class ("fa-solid fa-book") that Grocy draws and Basil reads (ListIcons)
     @SerialName("icon_css_class") val iconCssClass: String? = null,
 )
@@ -684,6 +699,8 @@ data class GrocyMealPlanSectionDto(
     val name: String? = null,
     @SerialName("sort_number") val sortNumber: GrocyIntOrNull = null,
     @SerialName("time_info") val timeInfo: String? = null,
+    // Basil Server (migration 9027): 0 when Plan doesn't offer to fill it; grocy has no such column
+    val suggest: GrocyIntOrNull = null,
 )
 
 @Serializable
@@ -1201,6 +1218,10 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     suspend fun deleteFieldLog(entryId: Int): FieldLogRemovedDto =
         send(HttpMethod.Delete, "basil/field-log/$entryId").orThrow().decode()
+
+    /** What a field changed into a People field would keep (Basil Server's user_fields). */
+    suspend fun getPeoplePreview(fieldId: Int): PeoplePreviewDto =
+        send(HttpMethod.Get, "basil/userfields/$fieldId/as-people").orThrow().decode()
 
     /** Puts a hidden school meal back in the plan. */
     suspend fun showSchoolMeal(body: ShowSchoolMealRequest): GrocyReply =

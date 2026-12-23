@@ -733,6 +733,7 @@ fun BasilShell(
                                         else -> false
                                     }
                                 },
+                                onOpenRecipe = if (features.can("recipes", "view")) ({ id -> viewModel.more.openRecipe(id) }) else null,
                             ) }
 
                             BasilTab.RESTOCK -> PullToRefresh(uiState.isRefreshingBackend, { viewModel.refreshBackend(what = "Shopping list") }) { RestockScreen(
@@ -963,6 +964,7 @@ fun BasilShell(
                 loadApiKeys = { viewModel.yourApiKeys(deviceSettings.apiKeyEnding) },
                 revokeApiKey = viewModel::revokeApiKey,
                 actAs = features.actAs,
+                mealSuggest = features.mealSuggest,
                 loadActAsChoices = viewModel::actAsChoices,
                 onActAs = viewModel::changeActing,
             ),
@@ -1020,6 +1022,7 @@ fun BasilShell(
                 itemLabels = features.itemLabels,
                 canHideCodes = features.codesOnCards,
                 dashboards = features.dashboards,
+                canStopLabels = features.labelSwitch,
                 prefixLocked = entity != null && com.basil.grocyscanner.domain.model.ItemLabels.prefixIssued(entity, entities.items[entity.id]),
             )
         }
@@ -1042,6 +1045,8 @@ fun BasilShell(
                 sources = entities.lookupSources,
                 canLabel = features.itemLabels,
                 canLog = features.fieldLog,
+                canPeople = features.userFields,
+                previewPeople = viewModel.more::peoplePreview,
             )
         }
     }
@@ -1070,7 +1075,7 @@ fun BasilShell(
                     val item = entities.item(entity.id, edit.itemId)
                     ItemLabelActions(
                         // Printing an item without a code numbers it, which needs Edit
-                        onPrint = if (features.labelPrinter && (canEditItem || item?.code != null)) viewModel.more::printItemLabel else null,
+                        onPrint = if (features.labelPrinter && entity.printsLabels && (canEditItem || item?.code != null)) viewModel.more::printItemLabel else null,
                         onChange = if (canEditItem) ({ change, done, error ->
                             if (error != null) viewModel.more.setItemCode(change, done, error) else viewModel.more.setItemCode(change, done)
                         }) else null,
@@ -1080,7 +1085,7 @@ fun BasilShell(
                         online = online,
                     )
                 },
-                onSaveAndPrint = if (features.itemLabels && features.labelPrinter) ({ values, pictures ->
+                onSaveAndPrint = if (features.itemLabels && features.labelPrinter && entity.printsLabels) ({ values, pictures ->
                     viewModel.more.saveItem(values, pictures, print = true)
                 }) else null,
                 scans = viewModel.more.sheetScans,

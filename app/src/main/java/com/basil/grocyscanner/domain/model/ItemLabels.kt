@@ -19,6 +19,8 @@ data class EntityNumbering(
     val next: String,
     // Whether its cards show the items' codes; null where the server has no such setting, so it isn't sent
     val codesOnCards: Boolean? = null,
+    // Whether its items print labels (label_switch); null where the server has no such setting
+    val printLabels: Boolean? = null,
 ) {
     /** What stops it being saved, as the message to show; null when it can be. */
     fun problem(): String? = ItemLabels.prefixProblem(prefix) ?: ItemLabels.nextProblem(next)
@@ -71,12 +73,13 @@ object ItemLabels {
      * The entity's numbering for PUT /objects/userentities/{id}: no prefix is null. Whether its cards
      * show codes goes only when [codesOnCards] says, to a server that has the setting.
      */
-    fun entityFields(typedPrefix: String, typedNext: String, codesOnCards: Boolean? = null): Map<String, JsonElement> {
+    fun entityFields(typedPrefix: String, typedNext: String, codesOnCards: Boolean? = null, printLabels: Boolean? = null): Map<String, JsonElement> {
         val prefix = cleanPrefix(typedPrefix)
         return buildMap {
             put("code_prefix", if (prefix.isEmpty()) JsonNull else JsonPrimitive(prefix))
             typedNext.trim().toIntOrNull()?.takeIf { it >= 1 }?.let { put("code_next", JsonPrimitive(it)) }
             codesOnCards?.let { put("codes_on_cards", JsonPrimitive(if (it) 1 else 0)) }
+            printLabels?.let { put("print_labels", JsonPrimitive(if (it) 1 else 0)) }
         }
     }
 

@@ -16,6 +16,9 @@ data class BasilViewsDto(
     // "when" or "person"
     @SerialName("chores_view") val choresView: String? = null,
     @SerialName("chores_mine") val choresMine: Boolean = false,
+    // How many days Plan shows: 1, 3, 5 or 7, null for the default. A server that leaves it out (before
+    // 0.8.15) doesn't keep it: then it reads NOT_KEPT, and this device keeps its own
+    @SerialName("plan_days") val planDays: Int? = ViewPrefs.NOT_KEPT,
     // Custom entity id to "list", "grid" or "tiles"
     val entities: Map<String, String> = emptyMap(),
 )
@@ -29,6 +32,7 @@ data class LocalViews(
     val choresByPerson: Boolean? = null,
     val choresMine: Boolean? = null,
     val entities: Map<Int, EntityView> = emptyMap(),
+    val planDays: Int? = null,
 )
 
 /**
@@ -38,6 +42,16 @@ data class LocalViews(
  * takes them. On grocy they're this device's alone.
  */
 object ViewPrefs {
+    /** [BasilViewsDto.planDays] from a server that doesn't keep Plan's days to show. */
+    const val NOT_KEPT = -1
+
+    private val PLAN_DAYS = listOf(1, 3, 5, 7)
+
+    /** The server keeps Plan's days to show for the user. */
+    fun keepsPlanDays(dto: BasilViewsDto): Boolean = dto.planDays != NOT_KEPT
+
+    fun planDaysFromServer(value: Int?): Int? = value?.takeIf { it in PLAN_DAYS }
+
     /** Sends a patch to Basil Server; the whole object back when it took it, null when it couldn't. */
     @Volatile var serverSave: (suspend (JsonObject) -> BasilViewsDto?)? = null
 
@@ -66,22 +80,25 @@ object ViewPrefs {
             val entityId = id.toIntOrNull() ?: return@mapNotNull null
             EntityView.fromName(view)?.let { entityId to it }
         }.toMap(),
+        planDays = planDaysFromServer(dto.planDays),
     )
 
     /** The server has nothing set for this user: every view is its default. */
     fun isEmpty(dto: BasilViewsDto): Boolean =
         sortFromServer(dto.stockSort) == null && choresViewFromServer(dto.choresView) == null && !dto.choresMine &&
-            dto.entities.isEmpty()
+            dto.entities.isEmpty() && planDaysFromServer(dto.planDays) == null
 
     /** This device has chosen something. My turn off is the default, so it doesn't count. */
     fun hasLocal(local: LocalViews): Boolean =
-        local.stockSort != null || local.choresByPerson != null || local.choresMine == true || local.entities.isNotEmpty()
+        local.stockSort != null || local.choresByPerson != null || local.choresMine == true || local.entities.isNotEmpty() ||
+            local.planDays != null
 
     /** Everything this device has chosen, as a PUT body. */
     fun upload(local: LocalViews): JsonObject = buildMap {
         local.stockSort?.let { put("stock_sort", JsonPrimitive(sortToServer(it))) }
         local.choresByPerson?.let { put("chores_view", JsonPrimitive(choresViewToServer(it))) }
         local.choresMine?.let { put("chores_mine", JsonPrimitive(it)) }
+        local.planDays?.let { put("plan_days", JsonPrimitive(it)) }
         if (local.entities.isNotEmpty()) {
             put("entities", JsonObject(local.entities.entries.associate { (id, view) -> id.toString() to JsonPrimitive(entityViewToServer(view)) }))
         }
@@ -92,6 +109,8 @@ object ViewPrefs {
     fun choresViewPatch(byPerson: Boolean) = JsonObject(mapOf("chores_view" to JsonPrimitive(choresViewToServer(byPerson))))
 
     fun choresMinePatch(on: Boolean) = JsonObject(mapOf("chores_mine" to JsonPrimitive(on)))
+
+    fun planDaysPatch(days: Int) = JsonObject(mapOf("plan_days" to JsonPrimitive(days)))
 
     fun entityViewPatch(entityId: Int, view: EntityView?) = JsonObject(
         mapOf("entities" to JsonObject(mapOf(entityId.toString() to (view?.let { JsonPrimitive(entityViewToServer(it)) } ?: JsonNull)))),
@@ -110,11 +129,15 @@ object ViewPrefs {
     /**
      * What to send when the app syncs with the server's [server] views, or null to just take them.
      * A server with nothing set gets everything this device chose, once, so nothing resets; otherwise
-     * changes made here while the server couldn't take them ([pending]) go up first.
+     * changes made here while the server couldn't take them ([pending]) go up first. Days to show came
+     * later, so a server that keeps it but has none for the user gets this device's, once, on its own.
      */
-    fun plan(server: BasilViewsDto, local: LocalViews, pending: JsonObject): JsonObject? = when {
-        isEmpty(server) && hasLocal(local) -> upload(local)
-        pending.isNotEmpty() -> pending
-        else -> null
+    fun plan(server: BasilViewsDto, local: LocalViews, pending: JsonObject): JsonObject? {
+        if (isEmpty(server) && hasLocal(local)) return upload(local)
+        val days = local.planDays
+            ?.takeIf { keepsPlanDays(server) && planDaysFromServer(server.planDays) == null }
+            ?.let(::planDaysPatch)
+        val body = if (days != null) merge(days, pending) else pending
+        return body.takeIf { it.isNotEmpty() }
     }
 }

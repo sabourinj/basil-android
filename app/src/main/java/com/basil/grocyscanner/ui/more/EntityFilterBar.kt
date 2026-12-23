@@ -68,7 +68,7 @@ internal fun EntityFilterBar(
                 onClick = { open = f.name },
                 label = {
                     Text(
-                        if (filter != null) "${f.label}: ${EntityFilters.summary(filter)}" else f.label,
+                        if (filter != null) "${f.label}: ${EntityFilters.summary(filter, field = f)}" else f.label,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -105,7 +105,7 @@ internal fun EntityFilterBar(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterDialog(field: UserField, current: EntityFilter?, onDismiss: () -> Unit, onApply: (EntityFilter?) -> Unit) {
-    val isList = field.type == UserField.PRESET || field.type == UserField.CHECKLIST
+    val isList = field.picks
     var picked by remember { mutableStateOf((current as? EntityFilter.Choices)?.values ?: emptySet()) }
     // null: any
     var yes by remember { mutableStateOf((current as? EntityFilter.YesNo)?.yes) }
@@ -129,17 +129,18 @@ private fun FilterDialog(field: UserField, current: EntityFilter?, onDismiss: ()
                 when {
                     isList -> {
                         Text(
-                            if (field.type == UserField.CHECKLIST) "Items with any of these" else "Items with one of these",
+                            if (field.picksMany) "Items with any of these" else "Items with one of these",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         // Choices the field no longer offers stay while they're picked, so they can be unpicked
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            (field.options + picked.filter { it !in field.options }).forEach { c ->
+                            val offered = field.choices
+                            (offered + picked.filter { p -> offered.none { it.first == p } }.map { it to field.choiceLabel(it) }).forEach { (c, shown) ->
                                 FilterChip(
                                     selected = c in picked,
                                     onClick = { picked = if (c in picked) picked - c else picked + c },
-                                    label = { Text(c) },
+                                    label = { Text(shown) },
                                     modifier = Modifier.testTag("entity_filter_choice_$c"),
                                 )
                             }

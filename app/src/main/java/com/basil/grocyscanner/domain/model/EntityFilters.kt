@@ -39,14 +39,14 @@ enum class DatePreset(val key: String, val label: String) {
  */
 object EntityFilters {
 
-    private val TYPES = setOf(UserField.PRESET, UserField.CHECKLIST, UserField.CHECKBOX, UserField.DATE, UserField.DATETIME)
+    private val TYPES = setOf(UserField.PRESET, UserField.CHECKLIST, UserField.PEOPLE, UserField.CHECKBOX, UserField.DATE, UserField.DATETIME)
 
     /** Whether [field] can filter its list. */
     fun filterable(field: UserField): Boolean = field.type in TYPES
 
     /** Whether [filter] is one [field] takes, and filters anything. */
     fun fits(field: UserField, filter: EntityFilter): Boolean = when (filter) {
-        is EntityFilter.Choices -> (field.type == UserField.PRESET || field.type == UserField.CHECKLIST) && filter.values.isNotEmpty()
+        is EntityFilter.Choices -> field.picks && filter.values.isNotEmpty()
         is EntityFilter.YesNo -> field.type == UserField.CHECKBOX
         is EntityFilter.Dates -> (field.type == UserField.DATE || field.type == UserField.DATETIME) &&
             (filter.preset != DatePreset.RANGE || filter.from != null || filter.to != null)
@@ -90,8 +90,8 @@ object EntityFilters {
     }
 
     /** What a filter reads as on its chip: "Costco, Amazon +1", "Yes", "Next 30 days", "From Jan 1, 2027". */
-    fun summary(filter: EntityFilter, locale: Locale = Locale.getDefault()): String = when (filter) {
-        is EntityFilter.Choices -> filter.values.toList().let { if (it.size > 2) it.take(2).joinToString(", ") + " +${it.size - 2}" else it.joinToString(", ") }
+    fun summary(filter: EntityFilter, locale: Locale = Locale.getDefault(), field: UserField? = null): String = when (filter) {
+        is EntityFilter.Choices -> filter.values.map { field?.choiceLabel(it) ?: it }.let { if (it.size > 2) it.take(2).joinToString(", ") + " +${it.size - 2}" else it.joinToString(", ") }
         is EntityFilter.YesNo -> if (filter.yes) "Yes" else "No"
         is EntityFilter.Dates -> if (filter.preset != DatePreset.RANGE) filter.preset.label else {
             val (from, to) = bounds(filter, LocalDate.now())

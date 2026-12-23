@@ -31,6 +31,11 @@ data class GrocyFeatures(
     val fieldLookup: Boolean = false,
     // Basil Server: a custom field can be a Log (field_log)
     val fieldLog: Boolean = false,
+    // Basil Server: a custom field can hold people (user_fields)
+    val userFields: Boolean = false,
+    // Basil Server: a meal period can stop being suggested (meal_suggest); a list can turn labels off (label_switch)
+    val mealSuggest: Boolean = false,
+    val labelSwitch: Boolean = false,
     // Basil Server: custom entities' items have codes of their own and print labels (item_labels)
     val itemLabels: Boolean = false,
     // Basil Server: a custom entity's cards may leave out its items' codes (codes_on_cards)
