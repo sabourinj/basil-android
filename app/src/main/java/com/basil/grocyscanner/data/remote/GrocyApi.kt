@@ -93,6 +93,9 @@ data class GrocySystemInfoDto(
     /** A custom entity's cards may leave out its items' codes (userentities.codes_on_cards). */
     val codesOnCards: Boolean get() = itemLabels && server?.features.orEmpty().contains("codes_on_cards")
 
+    /** Figures over a period (Basil Server's /basil/dashboard), and a custom entity's Show on Dashboards. */
+    val dashboards: Boolean get() = server?.features.orEmpty().contains("dashboards")
+
     /**
      * How a barcode the server doesn't know is looked up: Basil Server asks the public catalogs
      * when its admin has that on, and otherwise it's added by hand; grocy has its own lookup.
@@ -506,6 +509,58 @@ data class FieldLogAddedDto(val entry: FieldLogEntryDto, val total: Double)
 @Serializable
 data class FieldLogRemovedDto(@SerialName("object_id") val objectId: String = "", val total: Double = 0.0)
 
+/** Basil Server's /api/basil/dashboard: figures over a period, each beside the period before (Dashboards). */
+@Serializable
+data class DashboardDto(
+    val days: Int = 30,
+    val from: String = "",
+    val to: String = "",
+    val buckets: List<DashboardBucketDto> = emptyList(),
+    val currency: String = "USD",
+    val sections: List<DashboardSectionDto> = emptyList(),
+)
+
+@Serializable
+data class DashboardBucketDto(val start: String = "", val end: String = "", val label: String = "")
+
+@Serializable
+data class DashboardSectionDto(
+    val key: String = "",
+    val title: String = "",
+    @SerialName("entity_id") val entityId: Int? = null,
+    val kpis: List<DashboardKpiDto> = emptyList(),
+    val charts: List<DashboardChartDto> = emptyList(),
+)
+
+@Serializable
+data class DashboardKpiDto(
+    val key: String = "",
+    val label: String = "",
+    val kind: String = "count",
+    val value: Double? = null,
+    val previous: Double? = null,
+    val better: String? = null,
+    val unit: String? = null,
+    val detail: String? = null,
+)
+
+@Serializable
+data class DashboardChartDto(
+    val key: String = "",
+    val title: String = "",
+    val type: String = "bars",
+    val kind: String = "count",
+    val unit: String? = null,
+    val series: List<DashboardSeriesDto>? = null,
+    val rows: List<DashboardRowDto>? = null,
+)
+
+@Serializable
+data class DashboardSeriesDto(val label: String = "", val values: List<Double> = emptyList())
+
+@Serializable
+data class DashboardRowDto(val label: String = "", val value: Double = 0.0)
+
 /** Basil Server's /api/basil/school-meals/hidden: school meals hidden for their day, to show again. */
 @Serializable
 data class HiddenSchoolMealsDto(val meals: List<HiddenSchoolMealDto> = emptyList())
@@ -570,6 +625,8 @@ data class GrocyUserEntityDto(
     @SerialName("code_next") val codeNext: GrocyIntOrNull = null,
     // Basil Server only (migration 9018): 0 when its cards leave out the items' codes
     @SerialName("codes_on_cards") val codesOnCards: GrocyIntOrNull = null,
+    // Basil Server only (migration 9027): 1 when Dashboards shows it
+    @SerialName("show_on_dashboard") val showOnDashboard: GrocyIntOrNull = null,
     // Its icon, a Font Awesome class ("fa-solid fa-book") that Grocy draws and Basil reads (ListIcons)
     @SerialName("icon_css_class") val iconCssClass: String? = null,
 )
@@ -1130,6 +1187,10 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** School meals hidden from [from] to [to] (Basil Server; grocy has no such route). */
     suspend fun getHiddenSchoolMeals(from: String, to: String): HiddenSchoolMealsDto =
         send(HttpMethod.Get, "basil/school-meals/hidden", query = listOf("from" to from, "to" to to)).orThrow().decode()
+
+    /** Figures over the last [days] days, each beside the days before (Basil Server's dashboards). */
+    suspend fun getDashboard(days: Int): DashboardDto =
+        send(HttpMethod.Get, "basil/dashboard", query = listOf("days" to "$days")).orThrow().decode()
 
     /** A custom entity's log, of one item or all (Basil Server's field_log). */
     suspend fun getFieldLog(entityId: Int, objectId: Int? = null): FieldLogDto =

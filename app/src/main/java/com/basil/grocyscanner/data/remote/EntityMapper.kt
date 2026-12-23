@@ -32,6 +32,7 @@ object EntityMapper {
                     codePrefix = e.codePrefix?.trim()?.takeIf { it.isNotEmpty() },
                     codeNext = e.codeNext?.takeIf { it >= 1 } ?: 1,
                     codesOnCards = e.codesOnCards?.let { it != 0 },
+                    onDashboard = e.showOnDashboard == 1,
                     iconClass = e.iconCssClass?.trim()?.takeIf { it.isNotEmpty() },
                     fields = byEntity["userentity-${e.name}"].orEmpty()
                         .sortedWith(compareBy<GrocyUserfieldDto>({ it.sortNumber ?: 0 }, { (it.caption ?: it.name).lowercase() }))

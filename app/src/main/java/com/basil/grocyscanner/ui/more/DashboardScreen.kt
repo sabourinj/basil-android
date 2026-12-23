@@ -1,0 +1,296 @@
+package com.basil.grocyscanner.ui.more
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.basil.grocyscanner.domain.model.Dashboard
+import com.basil.grocyscanner.domain.model.DashboardChart
+import com.basil.grocyscanner.domain.model.DashboardKind
+import com.basil.grocyscanner.domain.model.DashboardKpi
+import com.basil.grocyscanner.domain.model.Dashboards
+import com.basil.grocyscanner.domain.model.Direction
+import com.basil.grocyscanner.domain.model.SeriesColour
+import com.basil.grocyscanner.ui.theme.LocalBasilPalette
+
+/**
+ * Dashboards, as Basil Web's page shows them: a period to pick, then for stock and each custom entity
+ * turned on for Dashboards, figures with an arrow against the period before, and charts.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DashboardScreen(
+    state: DashboardUiState,
+    onDays: (Int) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val board = state.shown
+    LazyColumn(
+        modifier = modifier.fillMaxSize().testTag("dashboards"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "period") {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().testTag("dashboards_period")) {
+                Dashboards.PERIODS.forEachIndexed { i, (days, label) ->
+                    SegmentedButton(
+                        selected = days == state.days,
+                        onClick = { onDays(days) },
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = Dashboards.PERIODS.size),
+                        icon = {},
+                        modifier = Modifier.testTag("dashboards_days_$days"),
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+        }
+        when {
+            board == null && state.error != null -> item(key = "error") { MoreErrorCard(state.error, onRetry) }
+            board == null -> item(key = "loading") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            board.sections.isEmpty() -> item(key = "empty") {
+                MoreEmpty(Icons.Default.BarChart, "Nothing to show yet", "Turn on Show on Dashboards in a custom entity's settings to see it here.")
+            }
+            else -> {
+                board.sections.forEach { section ->
+                    item(key = "label_${section.key}") {
+                        Text(
+                            section.title.uppercase(),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = LocalBasilPalette.current.accent,
+                            modifier = Modifier.padding(start = 6.dp, top = 12.dp),
+                        )
+                    }
+                    item(key = "kpis_${section.key}") {
+                        BoxWithConstraints {
+                            val columns = if (maxWidth > 600.dp) 4 else 2
+                            val gap = 10.dp
+                            val tile = (maxWidth - gap * (columns - 1)) / columns
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
+                                section.kpis.forEach { KpiTile(it, board, Modifier.width(tile).fillMaxHeight()) }
+                            }
+                        }
+                    }
+                    items(section.charts, key = { "chart_${section.key}_${it.key}" }) { ChartCard(it, board) }
+                }
+                if (board.sections.none { it.entityId != null }) {
+                    item(key = "hint") {
+                        Text(
+                            "To see a custom entity here too, turn on Show on Dashboards in its settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalBasilPalette.current.inkFaint,
+                            modifier = Modifier.padding(6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+        modifier = modifier,
+    ) { Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) { content() } }
+}
+
+@Composable
+private fun KpiTile(kpi: DashboardKpi, board: Dashboard, modifier: Modifier = Modifier) {
+    val palette = LocalBasilPalette.current
+    val trend = Dashboards.trend(kpi)
+    DashCard(modifier.testTag("dashboards_kpi_${kpi.key}")) {
+        Text(kpi.label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = palette.inkMuted)
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)) {
+            Text(
+                Dashboards.format(kpi.value, kpi.kind, null, board.currency),
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+            if (kpi.kind == DashboardKind.AMOUNT && kpi.unit != null && kpi.value != null) {
+                Text(" ${kpi.unit}", style = MaterialTheme.typography.bodyMedium, color = palette.inkMuted, modifier = Modifier.padding(bottom = 3.dp))
+            }
+        }
+        Row {
+            if (trend != null && trend.direction != Direction.SAME) {
+                val up = trend.direction == Direction.UP
+                Text(
+                    if (up) "▲ " else "▼ ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (trend.good) { true -> palette.accent; false -> palette.danger; null -> palette.inkMuted },
+                    modifier = Modifier.semantics {
+                        contentDescription = (if (up) "Up" else "Down") + when (trend.good) { true -> ", better"; false -> ", worse"; null -> "" }
+                    },
+                )
+            }
+            Text(Dashboards.was(kpi, board.days, board.currency), style = MaterialTheme.typography.bodySmall, color = palette.inkMuted)
+        }
+        kpi.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.inkFaint, modifier = Modifier.padding(top = 2.dp)) }
+    }
+}
+
+@Composable
+private fun ChartCard(chart: DashboardChart, board: Dashboard) {
+    DashCard(Modifier.fillMaxWidth().testTag("dashboards_chart_${chart.key}")) {
+        Text(chart.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
+        if (chart.bars) Bars(chart, board) else Breakdown(chart, board)
+    }
+}
+
+@Composable
+private fun seriesColour(c: SeriesColour): Color {
+    val p = LocalBasilPalette.current
+    return when (c) {
+        SeriesColour.ThrownOut -> p.danger
+        is SeriesColour.Palette -> when (c.index) {
+            0 -> p.accent
+            1 -> p.inventory
+            2 -> p.warnContent
+            3 -> p.transfer
+            4 -> if (p.isDark) Color(0xFF80CBC4) else Color(0xFF00796B)
+            else -> p.inkFaint
+        }
+    }
+}
+
+@Composable
+private fun Nothing() {
+    Text(
+        "Nothing in this period",
+        style = MaterialTheme.typography.bodyMedium,
+        color = LocalBasilPalette.current.inkFaint,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+    )
+}
+
+/** Stacked bars, one per bucket, the highest figure at the top left and a label under every few. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Bars(chart: DashboardChart, board: Dashboard) {
+    val n = board.buckets.size
+    val totals = Dashboards.totals(chart, n)
+    val max = totals.maxOrNull() ?: 0.0
+    if (max <= 0.0 || n == 0) return Nothing()
+    val palette = LocalBasilPalette.current
+    val colours = Dashboards.colours(chart.series).map { seriesColour(it) }
+    val every = Dashboards.labelEvery(n)
+    Text(Dashboards.format(max, chart.kind, chart.unit, board.currency), style = MaterialTheme.typography.labelSmall, color = palette.inkFaint)
+    val description = board.buckets.mapIndexed { i, b ->
+        b.label + ": " + chart.series.joinToString(", ") { s ->
+            (if (chart.series.size > 1) "${s.label} " else "") + Dashboards.format(s.values[i], chart.kind, chart.unit, board.currency)
+        }
+    }.joinToString("; ")
+    Canvas(Modifier.fillMaxWidth().height(110.dp).padding(top = 4.dp).semantics { contentDescription = "${chart.title}. $description" }) {
+        val gap = if (n > 20) 1.dp.toPx() else 3.dp.toPx()
+        val bw = (size.width - gap * (n - 1)) / n
+        val radius = CornerRadius(minOf(3.dp.toPx(), bw / 3))
+        for (i in 0 until n) {
+            var y = size.height
+            val x = i * (bw + gap)
+            chart.series.forEachIndexed { j, s ->
+                val v = s.values[i]
+                if (v <= 0.0) return@forEachIndexed
+                val h = maxOf((v / max * size.height).toFloat(), 1f)
+                y -= h
+                drawRoundRect(colours[j], topLeft = Offset(x, y), size = Size(bw, h), cornerRadius = radius)
+            }
+        }
+        drawLine(palette.inkFaint.copy(alpha = 0.4f), Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx())
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        board.buckets.forEachIndexed { i, b ->
+            Text(
+                if (i % every == 0) b.label else "",
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 9.sp,
+                color = palette.inkFaint,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+    if (chart.series.size > 1) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 8.dp)) {
+            chart.series.forEachIndexed { j, s ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(colours[j]))
+                    Spacer(Modifier.width(6.dp))
+                    Text(s.label, style = MaterialTheme.typography.bodySmall, color = palette.inkMuted)
+                }
+            }
+        }
+    }
+}
+
+/** Rows, biggest first, each with a bar as long as its share of the biggest. */
+@Composable
+private fun Breakdown(chart: DashboardChart, board: Dashboard) {
+    if (chart.rows.isEmpty()) return Nothing()
+    val palette = LocalBasilPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        chart.rows.forEach { row ->
+            Column {
+                Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                    Text(row.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(Dashboards.format(row.value, chart.kind, chart.unit, board.currency), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+                Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(palette.sunken)) {
+                    Box(Modifier.fillMaxWidth(Dashboards.share(row, chart.rows)).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(palette.accent))
+                }
+            }
+        }
+    }
+}

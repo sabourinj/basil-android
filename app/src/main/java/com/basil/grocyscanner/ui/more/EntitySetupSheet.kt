@@ -88,7 +88,7 @@ fun EntitySetupSheet(
     entity: UserEntity?,
     itemCount: Int?,
     isSaving: Boolean,
-    onSave: (caption: String, description: String, inMenu: Boolean, numbering: EntityNumbering?, icon: String?) -> Unit,
+    onSave: (caption: String, description: String, inMenu: Boolean, numbering: EntityNumbering?, icon: String?, onDashboard: Boolean?) -> Unit,
     onDelete: () -> Unit,
     onOpenField: (fieldId: Int?) -> Unit,
     onMoveField: (fieldId: Int, by: Int) -> Unit,
@@ -99,6 +99,8 @@ fun EntitySetupSheet(
     prefixLocked: Boolean = false,
     // Basil Server's codes_on_cards: its cards may leave out the items' codes
     canHideCodes: Boolean = false,
+    // Basil Server's dashboards: the list can show on Dashboards
+    dashboards: Boolean = false,
 ) {
     // A new entity is shown again as itself once added, so this starts over then
     var caption by remember(entity?.id) { mutableStateOf(entity?.label.orEmpty()) }
@@ -110,6 +112,8 @@ fun EntitySetupSheet(
     var codeNext by remember(entity?.id) { mutableStateOf((entity?.codeNext ?: 1).toString()) }
     // Null where the server has no such setting: then there's no switch
     var codesOnCards by remember(entity?.id) { mutableStateOf(entity?.codesOnCards?.takeIf { canHideCodes }) }
+    // Null where the server has no such setting: then there's no switch, and nothing is sent
+    var onDashboard by remember(entity?.id) { mutableStateOf((entity?.onDashboard ?: false).takeIf { dashboards }) }
     val numbering = if (itemLabels && entity != null) EntityNumbering(codePrefix, codeNext, codesOnCards) else null
     val numberingProblem = numbering?.problem()
     // No switch for it: a new list joins the menu, and tap and hold arranges where it sits
@@ -128,7 +132,7 @@ fun EntitySetupSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onDismiss, colors = PinnedFooterDefaults.outlinedButtonColors(), modifier = Modifier.weight(1f).height(52.dp)) { Text("Cancel") }
                 Button(
-                    onClick = { onSave(caption, description, inMenu, numbering, icon) },
+                    onClick = { onSave(caption, description, inMenu, numbering, icon, onDashboard) },
                     enabled = !isSaving && caption.isNotBlank() && numberingProblem == null,
                     modifier = Modifier.weight(1f).height(52.dp).testTag("entity_setup_save"),
                 ) { Text(if (entity == null) "Next: fields" else "Save changes") }
@@ -220,6 +224,19 @@ fun EntitySetupSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+                onDashboard?.let { on ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Show on Dashboards", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Switch(checked = on, onCheckedChange = { onDashboard = it }, modifier = Modifier.testTag("entity_setup_on_dashboard"))
+                        }
+                        Text(
+                            "How many were added over a period, its Log fields' totals by person, and counts by its pick-from-a-list fields.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 if (entity != null) {
