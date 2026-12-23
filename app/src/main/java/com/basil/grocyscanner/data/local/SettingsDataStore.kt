@@ -63,7 +63,8 @@ data class BasilSettings(
     val productBrand: Boolean = false,
     // The Stock list's order
     val stockSort: StockSort = StockSort.DEFAULT,
-    // How many days Plan shows at a time, and its arrows move by: 1, 3, 5 or 7, as in Basil Web; this device's only
+    // How many days Plan shows at a time, and its arrows move by: 1, 3, 5 or 7, as in Basil Web. Follows the
+    // user on Basil Server 0.8.15 or later (ViewPrefs)
     val planDays: Int = DEFAULT_PLAN_DAYS,
     // Chores grouped by person rather than by when they're due
     val choresByPerson: Boolean = false,
@@ -151,7 +152,9 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setPlanDays(days: Int) {
-        context.basilSettingsStore.edit { it[Keys.PLAN_DAYS] = days.takeIf { d -> d in PLAN_DAY_CHOICES } ?: DEFAULT_PLAN_DAYS }
+        val kept = days.takeIf { d -> d in PLAN_DAY_CHOICES } ?: DEFAULT_PLAN_DAYS
+        context.basilSettingsStore.edit { it[Keys.PLAN_DAYS] = kept }
+        saveView(ViewPrefs.planDaysPatch(kept))
     }
 
     suspend fun setExpiringSoonDays(days: Int) {
@@ -224,6 +227,7 @@ class SettingsDataStore(private val context: Context) {
         choresByPerson = prefs[Keys.CHORES_VIEW]?.let { it == "person" },
         choresMine = prefs[Keys.CHORES_MINE],
         entities = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
+        planDays = prefs[Keys.PLAN_DAYS]?.takeIf { it in PLAN_DAY_CHOICES },
     )
 
     /**
@@ -235,8 +239,11 @@ class SettingsDataStore(private val context: Context) {
         val prefs = context.basilSettingsStore.data.first()
         val pending = pendingViews(prefs)
         val body = ViewPrefs.plan(server, localViews(prefs), pending)
-        val views = ViewPrefs.fromServer(if (body != null) write(body) else server)
+        val answer = if (body != null) write(body) else server
+        val views = ViewPrefs.fromServer(answer)
         context.basilSettingsStore.edit {
+            // A server that doesn't keep the days leaves this device's alone
+            if (ViewPrefs.keepsPlanDays(answer)) views.planDays?.let { days -> it[Keys.PLAN_DAYS] = days } ?: it.remove(Keys.PLAN_DAYS)
             if (body != null && it[Keys.VIEWS_PENDING] == prefs[Keys.VIEWS_PENDING]) it.remove(Keys.VIEWS_PENDING)
             views.stockSort?.let { sort -> it[Keys.STOCK_SORT] = sort.name } ?: it.remove(Keys.STOCK_SORT)
             views.choresByPerson?.let { on -> it[Keys.CHORES_VIEW] = if (on) "person" else "due" } ?: it.remove(Keys.CHORES_VIEW)
@@ -256,6 +263,7 @@ class SettingsDataStore(private val context: Context) {
             it.remove(Keys.CHORES_VIEW)
             it.remove(Keys.CHORES_MINE)
             it.remove(Keys.ENTITY_VIEWS)
+            it.remove(Keys.PLAN_DAYS)
         }
     }
 

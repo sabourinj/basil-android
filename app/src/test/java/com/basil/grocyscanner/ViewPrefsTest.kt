@@ -56,6 +56,36 @@ class ViewPrefsTest {
     }
 
     @Test
+    fun daysToShowFollowTheUserWhereTheServerKeepsThem() {
+        val older = GrocyJson.decodeFromString<BasilViewsDto>("""{"stock_sort":"due","chores_view":null,"chores_mine":false,"entities":{}}""")
+        val unset = GrocyJson.decodeFromString<BasilViewsDto>("""{"stock_sort":"due","chores_view":null,"chores_mine":false,"plan_days":null,"entities":{}}""")
+        val five = GrocyJson.decodeFromString<BasilViewsDto>("""{"stock_sort":null,"chores_view":null,"chores_mine":false,"plan_days":5,"entities":{}}""")
+        // A server that leaves plan_days out doesn't keep it; one that sends null keeps it, with none set
+        assertFalse(ViewPrefs.keepsPlanDays(older))
+        assertTrue(ViewPrefs.keepsPlanDays(unset))
+        assertNull(ViewPrefs.fromServer(older).planDays)
+        assertNull(ViewPrefs.fromServer(unset).planDays)
+        assertEquals(5, ViewPrefs.fromServer(five).planDays)
+        assertFalse(ViewPrefs.isEmpty(five))
+        assertEquals("""{"plan_days":7}""", ViewPrefs.planDaysPatch(7).toString())
+
+        val sevenHere = LocalViews(stockSort = StockSort.DUE, planDays = 7)
+        // The server's first days come from this device, once; with pending changes, those win
+        assertEquals("""{"plan_days":7}""", ViewPrefs.plan(unset, sevenHere, empty).toString())
+        assertEquals(
+            """{"plan_days":1,"stock_sort":"name"}""",
+            ViewPrefs.plan(unset, sevenHere, JsonObject(mapOf("plan_days" to JsonPrimitive(1), "stock_sort" to JsonPrimitive("name")))).toString(),
+        )
+        // Not to a server that doesn't keep them, nor over the server's own
+        assertNull(ViewPrefs.plan(older, sevenHere, empty))
+        assertNull(ViewPrefs.plan(five, sevenHere, empty))
+        assertNull(ViewPrefs.plan(unset, LocalViews(stockSort = StockSort.DUE), empty))
+        // A server with nothing set takes everything, the days too
+        val blank = GrocyJson.decodeFromString<BasilViewsDto>("""{"stock_sort":null,"chores_view":null,"chores_mine":false,"plan_days":null,"entities":{}}""")
+        assertEquals(7, ViewPrefs.plan(blank, sevenHere, empty)!!["plan_days"]!!.let { (it as JsonPrimitive).content.toInt() })
+    }
+
+    @Test
     fun patchesNameOnlyWhatChanged() {
         assertEquals("""{"stock_sort":"name"}""", ViewPrefs.stockSortPatch(StockSort.NAME).toString())
         assertEquals("""{"chores_view":"when"}""", ViewPrefs.choresViewPatch(false).toString())
