@@ -825,11 +825,11 @@ fun SettingsSheet(
             },
         ) + listOfNotNull(
             adminAddress?.takeIf { server?.basilServer == true && account?.isAdmin == true }?.let { url ->
-                SettingRow("Server admin page users API keys AI product lookup school menu") {
+                SettingRow("Server admin page accounts users API keys AI product lookup school menu") {
                     NavRow(
                         icon = Icons.Default.AdminPanelSettings,
                         title = "Server admin page",
-                        subtitle = "Users, API keys, AI, product lookup, the school menu and more, in your browser",
+                        subtitle = "Accounts, API keys, AI, product lookup, the school menu and more, in your browser",
                         onClick = { runCatching { uriHandler.openUri(url) } },
                         testTag = "settings_admin_page",
                     )
