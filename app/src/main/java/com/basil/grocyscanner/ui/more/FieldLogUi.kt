@@ -279,10 +279,10 @@ private fun LogHistoryDialog(
     )
 }
 
-/** The list's Report: each log field added up by person and by item, for this week, month or year, or all time. */
+/** The list's History, from the header: each log field added up by person and by item, for this week, month or year, or all time. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun FieldLogReportDialog(
+internal fun FieldLogHistoryDialog(
     entity: UserEntity,
     items: List<EntityItem>,
     load: suspend (entityId: Int, itemId: Int?) -> Result<FieldLogData>,

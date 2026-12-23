@@ -40,7 +40,6 @@ import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -183,13 +182,7 @@ fun EntityScreen(
     onFind: (String) -> Unit = {},
     // A scanned code nothing has: a new item with it in its scan field (null: no button)
     onAddWithCode: ((String) -> Unit)? = null,
-    // Basil Server's Log fields: the list's Report reads its log (null hides Report)
-    logReport: (suspend (entityId: Int, itemId: Int?) -> Result<com.basil.grocyscanner.domain.model.FieldLogData>)? = null,
 ) {
-    var reporting by remember { mutableStateOf(false) }
-    if (reporting && logReport != null) {
-        FieldLogReportDialog(entity, state.items[entity.id].orEmpty(), logReport, onDismiss = { reporting = false })
-    }
     val focusManager = LocalFocusManager.current
     val items = state.items[entity.id]
     val shown = remember(entity, items, state.query, filters) { items?.let { EntityFilters.apply(entity, EntityValues.search(entity, it, state.query), filters) } }
@@ -207,14 +200,6 @@ fun EntityScreen(
         }
         if (entity.fields.isEmpty() && onFields != null) {
             item { FieldsButton(onFields, Modifier.padding(bottom = 12.dp)) }
-        }
-        if (logReport != null && entity.fields.any { it.log != null }) {
-            item {
-                OutlinedButton(onClick = { reporting = true }, modifier = Modifier.padding(bottom = 10.dp).testTag("entity_log_report_open")) {
-                    Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Report", modifier = Modifier.padding(start = 6.dp))
-                }
-            }
         }
         if (entity.fields.isNotEmpty()) {
             item {
@@ -614,6 +599,9 @@ fun EntityItemSheet(
     onSaveAndPrint: ((values: Map<String, String>, pictures: Map<String, ByteArray>) -> Unit)? = null,
     // The hardware scanner's codes while the sheet is open: into its first empty scan field
     scans: Flow<String>? = null,
+    // A code with no empty scan field to go in, over an item nothing was changed in: the item
+    // closes and the list looks the code up, as if the sheet weren't open (sabourinj/Basil#11)
+    onScanPast: ((String) -> Unit)? = null,
     // The list's items: a text field suggests the values they already use
     items: List<EntityItem> = emptyList(),
     // Basil Server's Log fields (field_log): null where the server has none
@@ -645,11 +633,17 @@ fun EntityItemSheet(
     var confirmDelete by remember { mutableStateOf(false) }
     val lookups = rememberFieldLookups(entity, edit, values, pictures, if (canEdit) onLookUp else null, onDownloadPicture)
     val sheetMessage = rememberBasilMessage()
-    LaunchedEffect(scans, lookups, canEdit, canScan) {
+    // Keyed on the item too, so a scan reads the values of the item open now
+    LaunchedEffect(scans, lookups, canEdit, canScan, edit) {
         scans?.collect { code ->
             val field = if (canEdit && canScan) EntityScan.sheetField(entity, values) else null
-            if (field == null) {
-                sheetMessage("Close this item to scan into ${entity.label}", false)
+            // Nothing typed, picked or photographed since it opened
+            val unchanged = pictures.isEmpty() &&
+                values.filterValues { it.isNotEmpty() } == edit.values.filterValues { it.isNotEmpty() }
+            if (field == null && onScanPast != null && unchanged) {
+                onScanPast(code)
+            } else if (field == null) {
+                sheetMessage("Save or close this item to scan into ${entity.label}", false)
             } else {
                 values[field.name] = code
                 lookups.run(field, code, typed = false)

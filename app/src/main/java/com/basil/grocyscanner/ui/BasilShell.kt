@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Restaurant
@@ -116,6 +117,7 @@ import com.basil.grocyscanner.ui.components.StockIcons
 import com.basil.grocyscanner.ui.screens.DeviceSettings
 import com.basil.grocyscanner.ui.screens.ServerSettings
 import com.basil.grocyscanner.ui.inventory.ProductTarget
+import com.basil.grocyscanner.ui.inventory.SheetAccess
 import com.basil.grocyscanner.ui.inventory.SheetStock
 import com.basil.grocyscanner.domain.model.StockGroup
 import com.basil.grocyscanner.ui.rememberCameraScanner
@@ -179,7 +181,8 @@ fun BasilShell(
     scanActions: @Composable RowScope.() -> Unit = {},
     scanContent: @Composable () -> Unit,
     // The product sheet with Basil's stock actions, for a product picked or scanned on Inventory
-    productSheet: @Composable (target: ProductTarget, stock: List<SheetStock>, onEdit: (productId: Int) -> Unit, onDismiss: () -> Unit) -> Unit,
+    // onEdit is null for a user without Edit on Stock (Basil Server)
+    productSheet: @Composable (target: ProductTarget, stock: List<SheetStock>, onEdit: ((productId: Int) -> Unit)?, onDismiss: () -> Unit, access: SheetAccess) -> Unit,
     // Scans from a hardware scanner while Inventory is open: they search
     inventoryScans: Flow<String>? = null,
     // Whether the Inventory search offers the camera
@@ -289,6 +292,8 @@ fun BasilShell(
     LaunchedEffect(entityId) { viewModel.more.setEntityQuery("") }
     // The custom entity whose screen is up, if one is: a scan searches it, never buys it as groceries
     val listOnScreen = entityId.takeIf { selectedTab == BasilTab.MORE && morePage == MorePage.ENTITY }
+    // The list whose History (its Log fields added up) is open, from the header
+    var historyFor by remember { mutableStateOf<Int?>(null) }
     val currentListOnScreen by rememberUpdatedState(listOnScreen)
     SideEffect { onListShown(listOnScreen != null) }
     DisposableEffect(Unit) { onDispose { onListShown(false) } }
@@ -450,6 +455,7 @@ fun BasilShell(
     val listEdit = features.can("shopping_list", "edit")
     val planEdit = features.can("meal_plan", "edit")
     val choresEdit = features.can("chores", "edit")
+    val recipesEdit = features.can("recipes", "edit")
     fun viewOnly(name: String) = showMessage("You can only view $name", true)
     // Offline, controls that need the server say so instead of failing
     val connection by viewModel.connection.collectAsStateWithLifecycle()
@@ -652,7 +658,15 @@ fun BasilShell(
                                     }
                                     // Leftovers from the meal just eaten, where the meals are
                                     BasilTab.PLAN -> if (stockEdit) leftoverAction()
-                                    BasilTab.RESTOCK, BasilTab.MORE, BasilTab.SETTINGS, BasilTab.AUDIT -> Unit
+                                    // A list with Log fields: its History, as on Basil Web
+                                    BasilTab.MORE -> entities.entity(listOnScreen)
+                                        ?.takeIf { e -> features.fieldLog && e.fields.any { it.log != null } }
+                                        ?.let { e ->
+                                            IconButton(onClick = { historyFor = e.id }, modifier = Modifier.testTag("entity_log_report_open")) {
+                                                Icon(Icons.Default.History, contentDescription = "History")
+                                            }
+                                        }
+                                    BasilTab.RESTOCK, BasilTab.SETTINGS, BasilTab.AUDIT -> Unit
                                 }
                                 settingsAction()
                             },
@@ -795,7 +809,7 @@ fun BasilShell(
                                         onRetry = { viewModel.more.loadChores() },
                                         onOnlyMine = viewModel.more::setOnlyMine,
                                         onByPerson = viewModel.more::setByPerson,
-                                        onDone = { edit(choresEdit, "Chores") { viewModel.more.trackChore(it) } },
+                                        onDone = if (choresEdit) ({ id -> edit(true, "Chores") { viewModel.more.trackChore(id) } }) else null,
                                         onOpen = viewModel.more::openChore,
                                         onTurnOnAlerts = { mineOnly ->
                                             if (uiState.settings.choreAlerts == com.basil.grocyscanner.data.local.ChoreAlerts.OFF) {
@@ -828,7 +842,6 @@ fun BasilShell(
                                                 onScanSearch = if (cameraSearch) openListCamera else null,
                                                 onFind = { viewModel.more.findInList(entity.id, it) },
                                                 onAddWithCode = if (features.canEntity(entity.id, "edit")) ({ code -> viewModel.more.openItem(entity.id, null, code) }) else null,
-                                                logReport = if (features.fieldLog) viewModel.more::fieldLog else null,
                                             )
                                         }
                                     }
@@ -882,16 +895,17 @@ fun BasilShell(
                     onDecrement = { viewModel.adjustItemQuantity(item.id, -1) },
                 )
             },
-            { productId ->
+            if (stockEdit) { productId ->
                 productTarget = null
                 uiState.allItems.firstOrNull { it.productKey == productId.toString() }
                     ?.let(viewModel::openEditItem)
-            },
+            } else null,
             {
                 productTarget = null
                 // Opening or printing changes what Grocy holds
                 viewModel.refreshBackend(silent = true)
             },
+            SheetAccess(stock = stockEdit, shop = listEdit),
         )
     }
 
@@ -968,6 +982,7 @@ fun BasilShell(
                 loadActAsChoices = viewModel::actAsChoices,
                 onActAs = viewModel::changeActing,
             ),
+            can = features::can,
         )
     }
 
@@ -977,10 +992,13 @@ fun BasilShell(
         LaunchedEffect(Unit) { if (features.mealPlan && mealPlan.week == null) viewModel.loadMealPlan() }
         RecipeSheet(
             state = recipes,
-            mealSections = if (features.mealPlan) mealPlan.week?.sections.orEmpty() else null,
+            // Plan it needs Edit on the meal plan; Use ingredients, steps and amount checks Edit on Recipes,
+            // Missing to list Edit on the shopping list, as on Basil Web
+            mealSections = if (features.mealPlan && planEdit) mealPlan.week?.sections.orEmpty() else null,
             onServings = { by -> recipes.openId?.let { viewModel.more.changeServings(it, by) } },
-            onCook = { recipes.openId?.let(viewModel.more::cook) },
-            onShopMissing = { recipes.openId?.let(viewModel.more::addMissingToShoppingList) },
+            onCook = if (recipesEdit) ({ recipes.openId?.let(viewModel.more::cook) }) else null,
+            onShopMissing = if (listEdit) ({ recipes.openId?.let(viewModel.more::addMissingToShoppingList) }) else null,
+            canEditSteps = recipesEdit,
             onPlan = { day, sectionId, whenText ->
                 recipes.openId?.let { id ->
                     viewModel.more.planRecipe(id, day, sectionId, whenText) {
@@ -992,7 +1010,7 @@ fun BasilShell(
             onEditSteps = viewModel.more::setEditingSteps,
             onSaveSteps = { steps -> recipes.openId?.let { viewModel.more.saveSteps(it, steps) } },
             onDismiss = viewModel.more::closeRecipe,
-            onAmountCheck = viewModel.more::settleAmountCheck,
+            onAmountCheck = if (recipesEdit) viewModel.more::settleAmountCheck else null,
         )
     }
 
@@ -1064,6 +1082,7 @@ fun BasilShell(
                 onSave = viewModel.more::saveItem,
                 onDelete = viewModel.more::deleteItem,
                 onDismiss = viewModel.more::closeItem,
+                onScanPast = { code -> viewModel.more.scanPastItem(entity.id, code) },
                 canEdit = features.canEntity(entity.id, "edit"),
                 // Basil Server only: grocy's fields have no scan button or lookup
                 canScan = features.fieldScan,
@@ -1099,12 +1118,21 @@ fun BasilShell(
         }
     }
 
+    historyFor?.let { id ->
+        entities.entity(id)?.let { entity ->
+            com.basil.grocyscanner.ui.more.FieldLogHistoryDialog(
+                entity, entities.items[entity.id].orEmpty(), viewModel.more::fieldLog, onDismiss = { historyFor = null },
+            )
+        }
+    }
+
     if (selectedTab == BasilTab.MORE && chores.open != null) {
         ChoreSheet(
             state = chores,
             onDone = { day -> chores.openId?.let { viewModel.more.trackChore(it, day = day) } },
             onSkip = { chores.openId?.let { viewModel.more.trackChore(it, skipped = true) } },
             onUndo = { logId -> chores.openId?.let { viewModel.more.undoChore(logId, it) } },
+            canTrack = choresEdit,
             // Pausing changes the chore itself, so it needs Manage on Chores, as on Basil Web
             canPause = features.chorePause && features.can("chores", "manage"),
             onPause = { from, until -> chores.openId?.let { viewModel.more.pauseChore(it, from, until) } },
@@ -1142,7 +1170,8 @@ fun BasilShell(
             errorMessage = uiState.sheetErrorMessage,
             dueRules = remember(item.id) { viewModel.productDueRules(item) },
             onSave = viewModel::saveEditedItem,
-            onDelete = viewModel::deleteItem,
+            // Deleting a product is setup: Manage on Stock
+            onDelete = if (features.can("stock", "manage")) viewModel::deleteItem else null,
             onDismiss = viewModel::dismissEditItem,
             onPhotoTaken = viewModel::addProductPhoto,
             showBrand = uiState.settings.productBrand,

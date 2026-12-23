@@ -2129,6 +2129,9 @@ class BasilViewModel(
             sheetState.update { it.copy(isRefreshingBackend = true) }
             // The user's views, in case they changed them on another device
             launch { com.basil.grocyscanner.data.ViewPrefs.resync?.invoke() }
+            // ...and on a sync someone asked for (not the quiet one on changing tabs), what they may
+            // do in each module, in case an admin changed it
+            if (!silent) launch { more.refreshAccess() }
             repository.refreshFromBackend()
                 .onSuccess {
                     sheetState.update {

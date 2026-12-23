@@ -83,6 +83,12 @@ class SheetStock(
 )
 
 /**
+ * What this user may do from the sheet, on Basil Server: [stock] is Edit on Stock (− and +, Open,
+ * a batch's due date), [shop] Edit on the shopping list. Everything, on grocy.
+ */
+class SheetAccess(val stock: Boolean = true, val shop: Boolean = true)
+
+/**
  * A product's stock, batch by batch, with Basil's label, open, shopping list and
  * Grocycode actions: what the Scan tab's old Inventory mode showed, now one tap from
  * the list. [onEdit] opens the product's details for editing.
@@ -99,6 +105,7 @@ fun ProductStockSheet(
     stock: List<SheetStock> = emptyList(),
     // Grocy's stock changed from the sheet (a due date): the lists behind it should catch up
     onStockChanged: () -> Unit = {},
+    access: SheetAccess = SheetAccess(),
 ) {
     val state by scanner.state.collectAsState()
     // The batch whose due date is being changed
@@ -149,11 +156,11 @@ fun ProductStockSheet(
         ) {
             when (val s = state) {
                 is AppState.InventoryResult -> {
-                    InventoryResultView(currentState = s, viewModel = scanner, layout = ScreenLayout.Phone) {
+                    InventoryResultView(currentState = s, viewModel = scanner, layout = ScreenLayout.Phone, canOpen = access.stock, canShop = access.shop) {
                         BatchChipRow(
                             entries = s.labelEntries,
                             locationName = { id -> locations.firstOrNull { it.id == id }?.name },
-                            onChangeDue = { dueChip = it },
+                            onChangeDue = if (access.stock) ({ dueChip = it }) else null,
                         )
                         dueChip?.let { chip ->
                             EditBatchDialog(
@@ -167,7 +174,7 @@ fun ProductStockSheet(
                             )
                         }
                     }
-                    if (stock.isNotEmpty()) {
+                    if (stock.isNotEmpty() && access.stock) {
                         Spacer(modifier = Modifier.height(16.dp))
                         QuantitySteppers(stock = stock, productName = s.product.name)
                     }

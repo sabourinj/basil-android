@@ -591,7 +591,7 @@ fun FieldDialog(
                 }
                 if (draft.isLog) {
                     Text(
-                        "Each time is logged with who and when, like minutes read or a tool used, and the field shows the total. The list's Report adds them up by person.",
+                        "Each time is logged with who and when, like minutes read or a tool used, and the field shows the total. The list's History adds them up by person.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
