@@ -94,6 +94,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -532,7 +533,10 @@ internal fun ModeSelector(current: AppMode, withStock: Boolean, onSelect: (AppMo
         Triple(AppMode.INVENTORY, "Stock", StockIcons.Filled).takeIf { withStock },
     )
     // As in Basil Web: a sunken track with tall, rounded buttons; the chosen one is raised, its icon
-    // in the mode's colour
+    // in the mode's colour. On a narrow screen, like a 320dp handheld scanner, a smaller icon and
+    // label keep "Purchase" and "Consume" whole
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val compact = maxWidth < 360.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -559,17 +563,19 @@ internal fun ModeSelector(current: AppMode, withStock: Boolean, onSelect: (AppMo
                     icon,
                     contentDescription = null,
                     tint = if (selected) mode.accent() else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(if (compact) 18.dp else 20.dp),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(if (compact) 5.dp else 8.dp))
                 Text(
                     label,
                     maxLines = 1,
+                    style = if (compact) MaterialTheme.typography.labelLarge else LocalTextStyle.current,
                     fontWeight = FontWeight.Bold,
                     color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+    }
     }
 }
 
