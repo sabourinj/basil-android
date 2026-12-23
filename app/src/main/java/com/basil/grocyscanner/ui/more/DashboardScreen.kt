@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -108,12 +109,19 @@ fun DashboardScreen(
                         )
                     }
                     item(key = "kpis_${section.key}") {
+                        // Two to a row on a phone, four on a wider screen. Rows that share out the width, not
+                        // tiles of a width worked out ahead: rounded to pixels, two of those came out wider
+                        // than the screen, so each went on a row of its own
                         BoxWithConstraints {
                             val columns = if (maxWidth > 600.dp) 4 else 2
                             val gap = 10.dp
-                            val tile = (maxWidth - gap * (columns - 1)) / columns
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
-                                section.kpis.forEach { KpiTile(it, board, Modifier.width(tile).fillMaxHeight()) }
+                            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                                section.kpis.chunked(columns).forEach { row ->
+                                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                        row.forEach { KpiTile(it, board, Modifier.weight(1f).fillMaxHeight()) }
+                                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
                             }
                         }
                     }
