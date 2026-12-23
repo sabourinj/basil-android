@@ -112,6 +112,7 @@ class GrocyHouseholdSource(
             itemLabels = info?.itemLabels == true,
             codesOnCards = info?.codesOnCards == true,
             recipeSteps = info?.recipeSteps == true,
+            recipeAmountChecks = info?.recipeAmountChecks == true,
             dashboards = info?.dashboards == true,
             chorePause = info?.chorePause == true,
             basilServer = info?.server != null,
@@ -136,7 +137,8 @@ class GrocyHouseholdSource(
     // The API key stands for the user (only a hash of it is kept with the cache), or the one it acts as
     private fun accountOf(apiKey: String): String = com.basil.grocyscanner.data.remote.ActAs.account(apiKey)
 
-    suspend fun recipes(): Result<List<Recipe>> = call { api ->
+    /** The recipes; with [checks] (Basil Server), each says whether an ingredient's amount needs a look. */
+    suspend fun recipes(checks: Boolean = false): Result<List<Recipe>> = call { api ->
         coroutineScope {
             val recipes = async { api.getRecipes() }
             // Coverage is a nicety: a Grocy that can't work it out still lists its recipes
@@ -144,15 +146,28 @@ class GrocyHouseholdSource(
             val products = async { api.getProducts() }
             val units = async { api.getQuantityUnits() }
             val conversions = async { runCatchingIo { api.getUnitConversions() } ?: emptyList() }
+            val flagged = async { if (checks) runCatchingIo { api.getAmountChecks().checks }.orEmpty().map { it.recipeId }.toSet() else emptySet() }
             this@GrocyHouseholdSource.products = products.await()
             this@GrocyHouseholdSource.units = units.await()
             this@GrocyHouseholdSource.conversions = conversions.await()
+            val ids = flagged.await()
             RecipeMapper.toRecipes(recipes.await(), fulfillment.await(), settingsStore.getCurrentSettings().grocyServerUrl)
+                .map { if (it.id in ids) it.copy(checkAmounts = true) else it }
         }
     }
 
-    suspend fun ingredients(recipeId: Int): Result<RecipeIngredients> = call { api ->
-        RecipeMapper.toIngredients(api.getRecipeIngredients(recipeId), products, units, conversions)
+    suspend fun ingredients(recipeId: Int, checks: Boolean = false): Result<RecipeIngredients> = call { api ->
+        coroutineScope {
+            val rows = async { api.getRecipeIngredients(recipeId) }
+            val found = async { if (checks) runCatchingIo { api.getAmountChecks(recipeId).checks }.orEmpty() else emptyList() }
+            RecipeMapper.toIngredients(rows.await(), products, units, conversions, RecipeMapper.toChecks(found.await(), units))
+        }
+    }
+
+    /** Fixes an ingredient's amount as its check says, or keeps it as it is ([fix] false). */
+    suspend fun settleAmountCheck(recipePosId: Int, fix: Boolean): Result<Unit> = call { api ->
+        api.settleAmountCheck(recipePosId, if (fix) "fix" else "keep")
+        Unit
     }
 
     /** A recipe's steps: Basil Server's, or read from its description on Grocy. */

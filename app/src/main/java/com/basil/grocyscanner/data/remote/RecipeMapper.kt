@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.data.remote
 
+import com.basil.grocyscanner.domain.model.AmountCheck
 import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeIngredient
 import com.basil.grocyscanner.domain.model.RecipeIngredients
@@ -53,15 +54,13 @@ object RecipeMapper {
         products: List<GrocyProductDto>,
         units: List<GrocyQuantityUnitDto>,
         conversions: List<GrocyUnitConversionDto>,
+        // Basil Server's amount checks, by ingredient row
+        checks: Map<Int, AmountCheck> = emptyMap(),
     ): RecipeIngredients {
         val productsById = products.associateBy { it.id }
         val unitsById = units.associateBy { it.id }
-        fun unitName(quId: Int?, amount: Double): String {
-            val unit = quId?.let(unitsById::get) ?: return ""
-            return if (amount == 1.0) unit.name else unit.namePlural?.takeIf { it.isNotBlank() } ?: unit.name
-        }
         fun amountText(amount: Double, quId: Int?): String =
-            listOf(MealPlanMapper.formatAmount(round(amount)), unitName(quId, amount)).filter { it.isNotEmpty() }.joinToString(" ")
+            listOf(MealPlanMapper.formatAmount(round(amount)), unitName(unitsById, quId, amount)).filter { it.isNotEmpty() }.joinToString(" ")
 
         val ingredients = rows.map { row ->
             val product = row.productId?.let(productsById::get)
@@ -90,9 +89,40 @@ object RecipeMapper {
                 inStock = inStock,
                 onList = !inStock && row.needFulfilledWithShoppingList == 1,
                 status = status,
+                check = checks[row.id],
             )
         }
         return RecipeIngredients.of(ingredients)
+    }
+
+    /** Basil Server's amount checks as they're asked, by ingredient row: worded as Basil Web words them. */
+    fun toChecks(checks: List<BasilAmountCheckDto>, units: List<GrocyQuantityUnitDto>): Map<Int, AmountCheck> {
+        val unitsById = units.associateBy { it.id }
+        return checks.associate { c ->
+            val n = MealPlanMapper.formatAmount(c.amount)
+            val was = listOf(n, unitName(unitsById, c.quId, c.amount)).filter { it.isNotEmpty() }.joinToString(" ")
+            val check = if (c.kind == "piece") {
+                AmountCheck(
+                    recipePosId = c.recipePosId,
+                    ask = "Did you mean $n ${unitName(unitsById, c.fixQuId, c.amount)}? It reads as $was, and servings multiply it.",
+                    fix = "Use ${unitName(unitsById, c.fixQuId, 2.0)}",
+                    keep = "Keep $was",
+                )
+            } else {
+                AmountCheck(
+                    recipePosId = c.recipePosId,
+                    ask = "Is $was right? Servings multiply it. If it's a count of what's inside, just check some is in stock.",
+                    fix = "Just check it's in stock",
+                    keep = "Keep $was",
+                )
+            }
+            c.recipePosId to check
+        }
+    }
+
+    private fun unitName(unitsById: Map<Int, GrocyQuantityUnitDto>, quId: Int?, amount: Double): String {
+        val unit = quId?.let(unitsById::get) ?: return ""
+        return if (amount == 1.0) unit.name else unit.namePlural?.takeIf { it.isNotBlank() } ?: unit.name
     }
 
     /** How many of [toQu] make one of the product's [stockQu]; 1 when it's the same or unknown. */

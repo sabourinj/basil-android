@@ -1,5 +1,7 @@
 package com.basil.grocyscanner
 
+import com.basil.grocyscanner.data.remote.BasilAmountCheckDto
+import com.basil.grocyscanner.data.remote.BasilAmountChecksDto
 import com.basil.grocyscanner.data.remote.GrocyJson
 import com.basil.grocyscanner.data.remote.GrocyProductDto
 import com.basil.grocyscanner.data.remote.GrocyQuantityUnitDto
@@ -192,5 +194,38 @@ class RecipesTest {
         )
         assertEquals("Saffron", ingredients.all.single().name)
         assertNull(ingredients.groups.single().first)
+    }
+
+    @Test
+    fun `amount checks are asked as Basil Web asks them, under their ingredient`() {
+        val units = listOf(
+            GrocyQuantityUnitDto(id = 1, name = "Piece", namePlural = "Pieces"),
+            GrocyQuantityUnitDto(id = 2, name = "Pack", namePlural = "Packs"),
+            GrocyQuantityUnitDto(id = 3, name = "Bag", namePlural = "Bags"),
+        )
+        val dto = GrocyJson.decodeFromString<BasilAmountChecksDto>(
+            """{"checks": [{"recipe_pos_id": 7, "recipe_id": 1, "product_id": 4, "kind": "piece", "amount": 2, "qu_id": 2, "fix_qu_id": 1, "fix_amount": 0.1667},
+                {"recipe_pos_id": 8, "recipe_id": 1, "product_id": 5, "kind": "bulk", "amount": 6, "qu_id": 3, "fix_qu_id": null, "fix_amount": null}]}""",
+        )
+        val checks = RecipeMapper.toChecks(dto.checks, units)
+        val eggs = checks.getValue(7)
+        assertEquals("Did you mean 2 Pieces? It reads as 2 Packs, and servings multiply it.", eggs.ask)
+        assertEquals("Use Pieces", eggs.fix)
+        assertEquals("Keep 2 Packs", eggs.keep)
+        val nuggets = checks.getValue(8)
+        assertEquals("Is 6 Bags right? Servings multiply it. If it's a count of what's inside, just check some is in stock.", nuggets.ask)
+        assertEquals("Just check it's in stock", nuggets.fix)
+        assertEquals("Keep 6 Bags", nuggets.keep)
+        assertEquals("Keep 1 Pack", RecipeMapper.toChecks(listOf(BasilAmountCheckDto(recipePosId = 9, recipeId = 1, kind = "piece", amount = 1.0, quId = 2, fixQuId = 1)), units).getValue(9).keep)
+
+        val ingredients = RecipeMapper.toIngredients(
+            listOf(
+                GrocyRecipeIngredientDto(id = 7, productId = 4, productName = "Eggs", recipeAmount = 8.0, quId = 2),
+                GrocyRecipeIngredientDto(id = 10, productId = 6, productName = "Flour", recipeAmount = 1.0, quId = 2),
+            ),
+            emptyList(), units, emptyList(), checks,
+        )
+        assertEquals(eggs, ingredients.all.first { it.id == 7 }.check)
+        assertNull(ingredients.all.first { it.id == 10 }.check)
     }
 }

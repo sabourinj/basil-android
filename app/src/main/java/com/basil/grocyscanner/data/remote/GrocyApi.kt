@@ -66,6 +66,8 @@ data class GrocySystemInfoDto(
      * idea becomes a recipe with its ingredients matched to products (POST /basil/recipes).
      */
     val recipeSteps: Boolean get() = server?.features.orEmpty().contains("recipe_steps")
+    // Ingredient amounts that look like the wrong unit, asked about (Basil Server's /basil/recipes/amount-checks)
+    val recipeAmountChecks: Boolean get() = server?.features.orEmpty().contains("recipe_amount_checks")
     // An admin may act as another user with the BASIL-ACT-AS header (ActAs)
     val actAs: Boolean get() = server?.features.orEmpty().contains(ActAs.FEATURE)
 
@@ -774,6 +776,26 @@ data class GrocyUnitConversionDto(
     val factor: GrocyDoubleOrNull = null,
 )
 
+/**
+ * Basil Server's /api/basil/recipes/amount-checks: an ingredient whose amount, in its product's stock unit,
+ * likely means a count of something smaller. "piece": the product has a unit for one piece ([fixQuId]), so
+ * 2 Packs of eggs likely means 2 eggs; "bulk": 2 or more Bags or Loaves of a product with no such unit.
+ */
+@Serializable
+data class BasilAmountCheckDto(
+    @SerialName("recipe_pos_id") val recipePosId: Int,
+    @SerialName("recipe_id") val recipeId: Int,
+    @SerialName("product_id") val productId: Int? = null,
+    val kind: String = "",
+    // The number as stored, in [quId] (the stock unit)
+    val amount: Double = 0.0,
+    @SerialName("qu_id") val quId: Int? = null,
+    @SerialName("fix_qu_id") val fixQuId: Int? = null,
+)
+
+@Serializable
+data class BasilAmountChecksDto(val checks: List<BasilAmountCheckDto> = emptyList())
+
 /** Basil Server's /api/basil/recipes/{id}/steps: a recipe's instructions as steps. */
 @Serializable
 data class BasilRecipeStepsDto(
@@ -1322,6 +1344,15 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     suspend fun createRecipeFromIdea(body: BasilRecipeFromIdeaDto): BasilRecipeMadeDto =
         send(HttpMethod.Post, "basil/recipes", json(body)).orThrow().decode()
+
+    /** Ingredient amounts that look like the wrong unit: [recipeId]'s, or every recipe's. */
+    suspend fun getAmountChecks(recipeId: Int? = null): BasilAmountChecksDto =
+        send(HttpMethod.Get, "basil/recipes/amount-checks", query = listOfNotNull(recipeId?.let { "recipe_id" to "$it" })).orThrow().decode()
+
+    /** Fixes an ingredient's amount as its check says ("fix"), or keeps it ("keep"). -> its recipe's checks left */
+    suspend fun settleAmountCheck(recipePosId: Int, action: String): BasilAmountChecksDto =
+        send(HttpMethod.Post, "basil/recipes/amount-checks/$recipePosId", json(JsonObject(mapOf("action" to JsonPrimitive(action)))))
+            .orThrow().decode()
 
     suspend fun createMealPlanRecipe(body: GrocyMealPlanRecipeRequest): GrocyReply =
         send(HttpMethod.Post, "objects/meal_plan", json(body))
