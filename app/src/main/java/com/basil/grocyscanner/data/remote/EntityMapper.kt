@@ -33,6 +33,7 @@ object EntityMapper {
                     codePrefix = e.codePrefix?.trim()?.takeIf { it.isNotEmpty() },
                     codeNext = e.codeNext?.takeIf { it >= 1 } ?: 1,
                     codesOnCards = e.codesOnCards?.let { it != 0 },
+                    onDashboard = e.showOnDashboard == 1,
                     printLabels = e.printLabels?.let { it != 0 },
                     iconClass = e.iconCssClass?.trim()?.takeIf { it.isNotEmpty() },
                     fields = byEntity["userentity-${e.name}"].orEmpty()

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
@@ -43,7 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import com.basil.grocyscanner.data.remote.GrocyFeatures
 
 /** What More shows: its list of pages, or one of them. */
-enum class MorePage { HUB, RECIPES, CHORES, ENTITY }
+enum class MorePage { HUB, RECIPES, CHORES, ENTITY, DASHBOARDS }
 
 /**
  * More: what isn't in the tab bar, in the menu's order (a tab moved past the first four too), as
@@ -111,6 +112,13 @@ fun MoreHub(
                         testTag = "more_chores",
                     )
                 }
+                item.page == MorePage.DASHBOARDS -> MoreCard(
+                    icon = Icons.Default.BarChart,
+                    title = "Dashboards",
+                    subtitle = "Spending, waste and your lists over time",
+                    onClick = { onOpenItem(item) },
+                    testTag = "more_dashboards",
+                )
                 item.page == MorePage.ENTITY -> MoreCard(
                     icon = item.selectedIcon,
                     title = item.label,

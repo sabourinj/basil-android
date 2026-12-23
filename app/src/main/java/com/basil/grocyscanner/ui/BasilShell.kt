@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.SnackbarResult
 import com.basil.grocyscanner.ui.more.ChoreSheet
 import com.basil.grocyscanner.ui.more.ChoresScreen
+import com.basil.grocyscanner.ui.more.DashboardScreen
 import com.basil.grocyscanner.ui.more.EntityItemSheet
 import com.basil.grocyscanner.ui.more.EntitySetupSheet
 import com.basil.grocyscanner.ui.more.FieldDialog
@@ -247,6 +248,7 @@ fun BasilShell(
     // More: Grocy's feature flags decide which of its pages show
     val features by viewModel.more.features.collectAsStateWithLifecycle()
     val recipes by viewModel.more.recipes.collectAsStateWithLifecycle()
+    val dashboard by viewModel.more.dashboard.collectAsStateWithLifecycle()
     val chores by viewModel.more.chores.collectAsStateWithLifecycle()
     val choreUndo by viewModel.more.choreUndo.collectAsStateWithLifecycle()
     val entities by viewModel.more.entities.collectAsStateWithLifecycle()
@@ -270,6 +272,7 @@ fun BasilShell(
             MorePage.RECIPES -> viewModel.more.loadRecipes()
             MorePage.CHORES -> viewModel.more.loadChores()
             MorePage.ENTITY -> entityId?.let { viewModel.more.loadItems(it) }
+            MorePage.DASHBOARDS -> viewModel.more.loadDashboard()
         }
     }
     // A tab this user can't see (a module set to None, or Scan without Edit on Stock) opens the first they can
@@ -278,7 +281,9 @@ fun BasilShell(
     }
     // A page Grocy has turned off goes back to More's list
     LaunchedEffect(features, morePage) {
-        if ((morePage == MorePage.RECIPES && !features.recipes) || (morePage == MorePage.CHORES && !features.chores)) morePage = MorePage.HUB
+        if ((morePage == MorePage.RECIPES && !features.recipes) || (morePage == MorePage.CHORES && !features.chores) ||
+            (morePage == MorePage.DASHBOARDS && !features.dashboards)
+        ) morePage = MorePage.HUB
     }
     // Each entity has a search of its own
     LaunchedEffect(entityId) { viewModel.more.setEntityQuery("") }
@@ -340,7 +345,8 @@ fun BasilShell(
         .map { NavItem(it.navId()!!, stringResource(it.labelRes), it.selectedIcon, it.unselectedIcon, it) } +
         (if (features.recipes) listOf(recipesItem()) else emptyList()) +
         (if (features.chores) listOf(choresItem()) else emptyList()) +
-        entities.entities.map { entityItem(it.id, it.label, it.iconClass) }
+        entities.entities.map { entityItem(it.id, it.label, it.iconClass) } +
+        (if (features.dashboards) listOf(dashboardsItem()) else emptyList())
     val arranged = NavOrder.arrange(navItems, navOrder) { it.id }
     val barItems = arranged.take(NavOrder.BAR)
     val moreItems = arranged.drop(NavOrder.BAR)
@@ -621,6 +627,7 @@ fun BasilShell(
                         val title = when {
                             selectedTab == BasilTab.MORE && morePage == MorePage.RECIPES -> "Recipes"
                             selectedTab == BasilTab.MORE && morePage == MorePage.CHORES -> "Chores"
+                            selectedTab == BasilTab.MORE && morePage == MorePage.DASHBOARDS -> "Dashboards"
                             selectedTab == BasilTab.MORE && morePage == MorePage.ENTITY -> entities.entity(entityId)?.label ?: "More"
                             else -> stringResource(tab = selectedTab)
                         }
@@ -773,6 +780,13 @@ fun BasilShell(
                                         onQueryChange = viewModel.more::setRecipeQuery,
                                         onFilterChange = viewModel.more::setRecipeFilter,
                                         onOpen = viewModel.more::openRecipe,
+                                    )
+                                }
+                                MorePage.DASHBOARDS -> PullToRefresh(dashboard.isLoading, { viewModel.more.loadDashboard(announce = true) }) {
+                                    DashboardScreen(
+                                        state = dashboard,
+                                        onDays = viewModel.more::setDashboardDays,
+                                        onRetry = { viewModel.more.loadDashboard() },
                                     )
                                 }
                                 MorePage.CHORES -> PullToRefresh(chores.isLoading, { viewModel.more.loadChores(announce = true) }) {
@@ -1007,6 +1021,7 @@ fun BasilShell(
                 onDismiss = viewModel.more::closeSetup,
                 itemLabels = features.itemLabels,
                 canHideCodes = features.codesOnCards,
+                dashboards = features.dashboards,
                 canStopLabels = features.labelSwitch,
                 prefixLocked = entity != null && com.basil.grocyscanner.domain.model.ItemLabels.prefixIssued(entity, entities.items[entity.id]),
             )

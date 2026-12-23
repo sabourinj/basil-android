@@ -2,6 +2,7 @@ package com.basil.grocyscanner.data.repository
 
 import com.basil.grocyscanner.data.local.SettingsDataStore
 import com.basil.grocyscanner.data.remote.ChoreMapper
+import com.basil.grocyscanner.data.remote.DashboardMapper
 import com.basil.grocyscanner.data.remote.GrocyApi
 import com.basil.grocyscanner.data.remote.GrocyChoreExecuteRequest
 import com.basil.grocyscanner.data.remote.GrocyChoreLogDto
@@ -110,6 +111,7 @@ class GrocyHouseholdSource(
             itemLabels = info?.itemLabels == true,
             codesOnCards = info?.codesOnCards == true,
             recipeSteps = info?.recipeSteps == true,
+            dashboards = info?.dashboards == true,
             basilServer = info?.server != null,
             actAs = info?.actAs == true,
         ).also { features -> saveMenu { it.copy(features = features) } }
@@ -302,9 +304,21 @@ class GrocyHouseholdSource(
 
     // ------------------------------------------------------------------ the entities themselves
 
+    /** Figures over the last [days] days (Basil Server's Dashboards). */
+    suspend fun dashboard(days: Int): Result<com.basil.grocyscanner.domain.model.Dashboard> = call { api ->
+        DashboardMapper.map(api.getDashboard(days))
+    }
+
     /** A new custom entity, under its short [name], with icon_css_class [iconClass] if any; gives its id. */
-    suspend fun addEntity(name: String, caption: String, description: String?, inMenu: Boolean, iconClass: String? = null): Result<Int> = call { api ->
-        val body = entityBody(caption, description, inMenu, name, iconClass)
+    suspend fun addEntity(
+        name: String,
+        caption: String,
+        description: String?,
+        inMenu: Boolean,
+        iconClass: String? = null,
+        onDashboard: Boolean? = null,
+    ): Result<Int> = call { api ->
+        val body = entityBody(caption, description, inMenu, name, iconClass, onDashboard)
         requireNotNull(api.createUserEntity(body).createdObjectId) { "The server didn't say which entity it added" }
     }
 
@@ -320,8 +334,9 @@ class GrocyHouseholdSource(
         inMenu: Boolean,
         numbering: EntityNumbering? = null,
         iconClass: String? = null,
+        onDashboard: Boolean? = null,
     ): Result<Unit> = call { api ->
-        val body = entityBody(caption, description, inMenu, iconClass = iconClass)
+        val body = entityBody(caption, description, inMenu, iconClass = iconClass, onDashboard = onDashboard)
         val labels = numbering?.let { ItemLabels.entityFields(it.prefix, it.next, it.codesOnCards, it.printLabels) }.orEmpty()
         api.updateUserEntity(id, JsonObject(body + labels)).orThrow()
         Unit
@@ -454,14 +469,23 @@ class GrocyHouseholdSource(
         Unit
     }
 
-    // An icon class of null leaves the entity's icon as it is; "" takes it away
-    private fun entityBody(caption: String, description: String?, inMenu: Boolean, name: String? = null, iconClass: String? = null) = JsonObject(
+    // An icon class of null leaves the entity's icon as it is; "" takes it away. Show on Dashboards goes only
+    // when given: to a server that has the setting
+    private fun entityBody(
+        caption: String,
+        description: String?,
+        inMenu: Boolean,
+        name: String? = null,
+        iconClass: String? = null,
+        onDashboard: Boolean? = null,
+    ) = JsonObject(
         listOfNotNull(
             name?.let { "name" to JsonPrimitive(it) },
             "caption" to JsonPrimitive(caption.trim()),
             "description" to (description?.trim()?.takeIf { it.isNotEmpty() }?.let { JsonPrimitive(it) } ?: JsonNull),
             "show_in_sidebar_menu" to JsonPrimitive(if (inMenu) 1 else 0),
             iconClass?.let { "icon_css_class" to JsonPrimitive(it) },
+            onDashboard?.let { "show_on_dashboard" to JsonPrimitive(if (it) 1 else 0) },
         ).toMap(),
     )
 

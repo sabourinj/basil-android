@@ -67,6 +67,17 @@ data class RecipesUiState(
     val open: Recipe? get() = openId?.let { id -> recipes.firstOrNull { it.id == id } }
 }
 
+/** Dashboards (Basil Server): the period picked and the figures for it, once read. */
+data class DashboardUiState(
+    val days: Int = com.basil.grocyscanner.domain.model.Dashboards.DEFAULT_DAYS,
+    // The last figures read; shown only for the period they're of
+    val board: com.basil.grocyscanner.domain.model.Dashboard? = null,
+    val isLoading: Boolean = false,
+    val error: String? = null,
+) {
+    val shown: com.basil.grocyscanner.domain.model.Dashboard? get() = board?.takeIf { it.days == days }
+}
+
 data class ChoresUiState(
     val chores: List<Chore> = emptyList(),
     val loaded: Boolean = false,
@@ -180,6 +191,9 @@ class MoreController(
     private val _choreUndo = MutableStateFlow<ChoreUndo?>(null)
     val choreUndo: StateFlow<ChoreUndo?> = _choreUndo.asStateFlow()
 
+    private val _dashboard = MutableStateFlow(DashboardUiState())
+    val dashboard: StateFlow<DashboardUiState> = _dashboard.asStateFlow()
+
     private val _entities = MutableStateFlow(EntitiesUiState())
     val entities: StateFlow<EntitiesUiState> = _entities.asStateFlow()
 
@@ -193,6 +207,7 @@ class MoreController(
 
     private var recipesJob: Job? = null
     private var choresJob: Job? = null
+    private var dashboardJob: Job? = null
 
     // Read from the server this run: the cached menu no longer applies to them
     @Volatile private var featuresRead = false
@@ -231,6 +246,29 @@ class MoreController(
             _loaded.value = true
             _menuReady.value = true
         }
+    }
+
+    // ------------------------------------------------------------------ dashboards
+
+    /** The figures for the period picked; [announce] says so once they're in (a pull to refresh). */
+    fun loadDashboard(announce: Boolean = false) {
+        dashboardJob?.cancel()
+        val days = _dashboard.value.days
+        _dashboard.update { it.copy(isLoading = true, error = null) }
+        dashboardJob = scope.launch {
+            source.dashboard(days)
+                .onSuccess { board ->
+                    _dashboard.update { it.copy(board = board, isLoading = false) }
+                    if (announce) message("Dashboards synced")
+                }
+                .onFailure { e -> _dashboard.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the figures.") } }
+        }
+    }
+
+    fun setDashboardDays(days: Int) {
+        if (days == _dashboard.value.days) return
+        _dashboard.update { it.copy(days = days) }
+        loadDashboard()
     }
 
     // ------------------------------------------------------------------ recipes
@@ -779,9 +817,17 @@ class MoreController(
     /**
      * Adds the entity or saves its name, description and side menu; a new one opens to get fields.
      * [numbering] is its code prefix and next number (Basil Server's item_labels), for one that exists.
-     * [icon] is the ListIcons id chosen, null for none.
+     * [icon] is the ListIcons id chosen, null for none. [onDashboard] is its Show on Dashboards (Basil
+     * Server's dashboards), null where there's no such setting.
      */
-    fun saveEntity(caption: String, description: String, inMenu: Boolean, numbering: EntityNumbering? = null, icon: String? = null) {
+    fun saveEntity(
+        caption: String,
+        description: String,
+        inMenu: Boolean,
+        numbering: EntityNumbering? = null,
+        icon: String? = null,
+        onDashboard: Boolean? = null,
+    ) {
         if (needsServer("Setting up lists")) return
         val state = _entities.value
         val open = state.setup ?: return
@@ -790,6 +836,7 @@ class MoreController(
             return
         }
         val labels = numbering?.takeIf { _features.value.itemLabels }
+        val dashboardSetting = onDashboard?.takeIf { _features.value.dashboards }
         labels?.problem()?.let {
             message(it)
             return
@@ -800,7 +847,7 @@ class MoreController(
             val id = open.entityId
             if (id == null) {
                 val name = EntitySetup.entityName(caption, state.entities.map { it.name })
-                source.addEntity(name, caption, description, inMenu, ListIcons.classToSave(icon, null)?.takeIf { it.isNotEmpty() })
+                source.addEntity(name, caption, description, inMenu, ListIcons.classToSave(icon, null)?.takeIf { it.isNotEmpty() }, dashboardSetting)
                     .onSuccess { newId ->
                         // The new entity's Manage comes with module access: re-read it, or Fields stays hidden
                         refreshFeatures()
@@ -811,7 +858,7 @@ class MoreController(
                     .onFailure { e -> message("Couldn't add it: ${e.message}") }
             } else {
                 val iconClass = ListIcons.classToSave(icon, state.entities.firstOrNull { it.id == id }?.iconClass)
-                source.updateEntity(id, caption, description, inMenu, labels, iconClass)
+                source.updateEntity(id, caption, description, inMenu, labels, iconClass, dashboardSetting)
                     .onSuccess {
                         loadEntities()
                         message("Saved ${caption.trim()}")
