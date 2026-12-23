@@ -108,6 +108,7 @@ class GrocyHouseholdSource(
             codesOnCards = info?.codesOnCards == true,
             recipeSteps = info?.recipeSteps == true,
             basilServer = info?.server != null,
+            actAs = info?.actAs == true,
         ).also { features -> saveMenu { it.copy(features = features) } }
     }
 
@@ -125,10 +126,8 @@ class GrocyHouseholdSource(
         withContext(Dispatchers.IO) { cache.updateMenu(settings.grocyServerUrl, accountOf(settings.grocyApiKey), change) }
     }
 
-    // The API key stands for the user; only a hash of it is kept with the cache
-    private fun accountOf(apiKey: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(apiKey.toByteArray())
-            .take(8).joinToString("") { "%02x".format(it) }
+    // The API key stands for the user (only a hash of it is kept with the cache), or the one it acts as
+    private fun accountOf(apiKey: String): String = com.basil.grocyscanner.data.remote.ActAs.account(apiKey)
 
     suspend fun recipes(): Result<List<Recipe>> = call { api ->
         coroutineScope {

@@ -88,8 +88,11 @@ class LowStockNotifier(private val context: Context) {
         }
     }
 
+    // Alerts are the admin's own: none while acting as someone else (Act as)
+    private fun mayNotify(): Boolean = !com.basil.grocyscanner.data.remote.ActAs.acting && hasNotificationPermission()
+
     suspend fun notifyItemLowStock(item: InventoryItem) {
-        if (!item.hasDefinedMinimum || !item.isLowStock || !hasNotificationPermission()) return
+        if (!item.hasDefinedMinimum || !item.isLowStock || !mayNotify()) return
         ensureChannel()
 
         val photo = loadProductBitmap(item.imageUrl, sizePx = 320)
@@ -133,7 +136,7 @@ class LowStockNotifier(private val context: Context) {
             .filter { it.hasDefinedMinimum && it.isLowStock }
             .distinctBy { it.productKey }
             .sortedWith(compareBy<InventoryItem> { it.quantity }.thenBy { it.name.lowercase() })
-        if (alertItems.isEmpty() || !hasNotificationPermission()) return
+        if (alertItems.isEmpty() || !mayNotify()) return
         ensureChannel()
 
         if (alertItems.size == 1) {
@@ -235,7 +238,7 @@ class LowStockNotifier(private val context: Context) {
             }
             .sortedWith(compareBy<Pair<InventoryItem, Int>> { it.second }.thenBy { it.first.name.lowercase() })
 
-        if (expiringWithDays.isEmpty() || !hasNotificationPermission()) return
+        if (expiringWithDays.isEmpty() || !mayNotify()) return
         ensureChannel()
 
         val hasExpired = expiringWithDays.any { it.second < 0 }

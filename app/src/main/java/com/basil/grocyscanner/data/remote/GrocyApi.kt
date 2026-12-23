@@ -66,6 +66,8 @@ data class GrocySystemInfoDto(
      * idea becomes a recipe with its ingredients matched to products (POST /basil/recipes).
      */
     val recipeSteps: Boolean get() = server?.features.orEmpty().contains("recipe_steps")
+    // An admin may act as another user with the BASIL-ACT-AS header (ActAs)
+    val actAs: Boolean get() = server?.features.orEmpty().contains(ActAs.FEATURE)
 
     /** A phone names its own API key after pairing (Basil Server's PUT /basil/me/key). */
     val keyNames: Boolean get() = server?.features.orEmpty().contains("key_names")
@@ -587,6 +589,8 @@ data class BasilAdminMeDto(
 data class BasilPublicUserDto(
     val id: GrocyInt = 0,
     val username: String? = null,
+    @SerialName("first_name") val firstName: String? = null,
+    @SerialName("last_name") val lastName: String? = null,
     @SerialName("display_name") val displayName: String? = null,
 )
 
@@ -1190,6 +1194,7 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         val response = client.request(full) {
             method = HttpMethod.Get
             header(GrocyHttp.API_KEY_HEADER, apiKey)
+            ActAs.headerFor(apiKey)?.let { header(ActAs.HEADER, it) }
             timeout { socketTimeoutMillis = 60_000 }
         }
         if (!response.status.isSuccess()) throw java.io.IOException("HTTP ${response.status.value} fetching the picture")
@@ -1334,6 +1339,8 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
             val response = client.request(url) {
                 this.method = method
                 header(GrocyHttp.API_KEY_HEADER, apiKey)
+                // An admin acting as someone else (Basil Server): every request is theirs
+                ActAs.headerFor(apiKey)?.let { header(ActAs.HEADER, it) }
                 header(HttpHeaders.Accept, "application/json")
                 query.forEach { (name, value) -> parameter(name, value) }
                 if (body != null) setBody(body)

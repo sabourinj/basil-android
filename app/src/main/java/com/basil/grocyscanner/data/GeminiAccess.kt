@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.data
 
 import android.content.SharedPreferences
+import com.basil.grocyscanner.data.remote.ActAs
 
 /**
  * How Basil reaches Gemini: with a key saved on this device, straight to Google, or through
@@ -11,18 +12,22 @@ sealed interface GeminiAccess {
     /** Where Gemini's v1beta API is, without a trailing slash. */
     val baseUrl: String
 
-    /** The header that signs the request in. */
-    val header: Pair<String, String>
+    /** The headers that sign the request in. */
+    val headers: List<Pair<String, String>>
 
     data class OwnKey(val key: String) : GeminiAccess {
         override val baseUrl get() = GeminiClient.BASE_URL
-        override val header get() = "x-goog-api-key" to key
+        override val headers get() = listOf("x-goog-api-key" to key)
         override fun toString() = "OwnKey(…${key.takeLast(4)})"
     }
 
     data class Server(val serverUrl: String, val grocyApiKey: String) : GeminiAccess {
         override val baseUrl get() = serverUrl.trimEnd('/').removeSuffix("/api") + "/api/basil/gemini/v1beta"
-        override val header get() = "GROCY-API-KEY" to grocyApiKey
+        // Acting as someone else (Basil Server): Gemini is theirs to use, or not
+        override val headers get() = listOfNotNull(
+            "GROCY-API-KEY" to grocyApiKey,
+            ActAs.headerFor(grocyApiKey)?.let { ActAs.HEADER to it },
+        )
         override fun toString() = "Server($serverUrl)"
     }
 

@@ -83,6 +83,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -484,6 +485,8 @@ fun BasilShell(
         }
     }
     BackHandler(enabled = editingNav) { finishEditingNav() }
+    // Act as (Basil Server): who this admin is using Basil as, until they stop
+    val actingAs by com.basil.grocyscanner.data.remote.ActAs.session.collectAsState()
     CompositionLocalProvider(LocalBasilMessage provides showMessage) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             // Scan only (a dedicated scanner): no tab bar or rail, just Scan and Settings
@@ -646,6 +649,8 @@ fun BasilShell(
                                 settingsAction()
                             },
                         )
+                    // An admin acting as someone else sees so on every screen, with the way back
+                    actingAs?.let { ActingBar(name = it.name, onStop = { viewModel.changeActing(null) }) }
                     // A photo tapped in Stock or Plan opens large over the tab
                     PhotoViewerHost(modifier = Modifier.weight(1f)) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -735,6 +740,8 @@ fun BasilShell(
 
                             BasilTab.MORE -> when (morePage) {
                                 MorePage.HUB -> MoreHub(
+                                    acting = actingAs,
+                                    onStopActing = { viewModel.changeActing(null) },
                                     items = moreItems,
                                     recipes = recipes,
                                     chores = chores,
@@ -925,6 +932,9 @@ fun BasilShell(
                 onChoresSoonDaysChange = viewModel.more::setSoonDays,
                 loadApiKeys = { viewModel.yourApiKeys(deviceSettings.apiKeyEnding) },
                 revokeApiKey = viewModel::revokeApiKey,
+                actAs = features.actAs,
+                loadActAsChoices = viewModel::actAsChoices,
+                onActAs = viewModel::changeActing,
             ),
         )
     }

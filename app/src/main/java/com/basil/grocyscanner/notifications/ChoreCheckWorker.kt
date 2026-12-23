@@ -42,6 +42,8 @@ class ChoreCheckWorker(
     override suspend fun doWork(): Result {
         val settings = SettingsDataStore(applicationContext).getCurrentSettings()
         if (settings.choreAlerts == ChoreAlerts.OFF || !settings.isGrocyConfigured) return Result.success()
+        // Your turn means yours: no chore alerts while acting as someone else (Act as)
+        if (com.basil.grocyscanner.data.remote.ActAs.acting) return Result.success()
         return try {
             val api = GrocyClientFactory.create(settings.grocyServerUrl, settings.grocyApiKey)
             // Chores turned off for this user (or on the server): nothing to alert about

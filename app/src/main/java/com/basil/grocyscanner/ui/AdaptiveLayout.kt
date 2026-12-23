@@ -254,6 +254,7 @@ fun ProductImage(product: ProductDetails, size: Dp, placeholder: Boolean = false
             model = ImageRequest.Builder(context)
                 .data(imageUrl)
                 .addHeader("GROCY-API-KEY", apiToken)
+                .apply { com.basil.grocyscanner.data.remote.ActAs.headerFor(apiToken)?.let { addHeader(com.basil.grocyscanner.data.remote.ActAs.HEADER, it) } }
                 .crossfade(true)
                 .build(),
             contentDescription = "Product Image",

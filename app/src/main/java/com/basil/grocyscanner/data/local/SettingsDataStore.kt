@@ -245,6 +245,20 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    /**
+     * Forgets the views this device kept for the user, when it becomes someone else (Act as): the
+     * next sync takes the new user's from Basil Server, rather than handing them this user's.
+     */
+    suspend fun forgetViews() {
+        context.basilSettingsStore.edit {
+            it.remove(Keys.VIEWS_PENDING)
+            it.remove(Keys.STOCK_SORT)
+            it.remove(Keys.CHORES_VIEW)
+            it.remove(Keys.CHORES_MINE)
+            it.remove(Keys.ENTITY_VIEWS)
+        }
+    }
+
     suspend fun setBackendMode(mode: DatabaseBackendMode) {
         context.basilSettingsStore.edit { it[Keys.BACKEND_MODE] = mode.name }
     }

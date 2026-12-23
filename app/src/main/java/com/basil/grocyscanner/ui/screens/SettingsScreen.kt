@@ -31,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.basil.grocyscanner.ui.scan.ProduceIcon
 import com.basil.grocyscanner.data.repository.GrocyEntity
+import com.basil.grocyscanner.data.remote.ActAs
+import androidx.compose.ui.draw.clip
 import com.basil.grocyscanner.domain.model.ApiKeyEntry
 import com.basil.grocyscanner.domain.model.ServerLists
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -300,6 +302,11 @@ class ServerSettings(
     val onChoresSoonDaysChange: (Int) -> Unit,
     val loadApiKeys: suspend () -> Result<List<ApiKeyEntry>>,
     val revokeApiKey: suspend (Int) -> Result<Unit>,
+    // Basil Server lets admins act as another user (act_as)
+    val actAs: Boolean = false,
+    val loadActAsChoices: suspend () -> Result<List<ActAs.Choice>> = { Result.success(emptyList()) },
+    // Acts as the one picked, or stops (null); Basil starts again as them
+    val onActAs: (ActAs.Choice?) -> Unit = {},
 )
 
 /**
@@ -361,6 +368,7 @@ fun SettingsSheet(
     var showDueSoonPicker by remember { mutableStateOf(false) }
     var showChoresSoonPicker by remember { mutableStateOf(false) }
     var showApiKeys by remember { mutableStateOf(false) }
+    var showActAs by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     var showPlanDaysPicker by remember { mutableStateOf(false) }
     // Searches every section, not just the tab's own
@@ -826,6 +834,19 @@ fun SettingsSheet(
                     )
                 }
             },
+            // As Basil Web: an admin may use Basil as someone else, and stop
+            account?.takeIf { server?.basilServer == true && ActAs.offered(server.actAs, it.isAdmin, it.actingBy) }?.let { acc ->
+                val actingBy = acc.actingBy
+                SettingRow("Act as another user stop acting impersonate") {
+                    NavRow(
+                        icon = Icons.Default.SwapHoriz,
+                        title = if (actingBy != null) "Stop acting as ${acc.userName ?: "this user"}" else "Act as…",
+                        subtitle = if (actingBy != null) "Back to $actingBy" else "Use Basil as another user, with their access, until you stop",
+                        onClick = { if (actingBy != null) server?.onActAs?.invoke(null) else showActAs = true },
+                        testTag = if (actingBy != null) "settings_act_stop" else "settings_act_as",
+                    )
+                }
+            },
         )))
 
         add(SettingBlock(SettingsSection.ABOUT, "about", "About", listOf(
@@ -1013,6 +1034,13 @@ fun SettingsSheet(
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { showChoresSoonPicker = false }) { Text("Cancel") } },
+        )
+    }
+    if (showActAs && server != null) {
+        ActAsDialog(
+            load = server.loadActAsChoices,
+            onPick = { showActAs = false; server.onActAs(it) },
+            onDismiss = { showActAs = false },
         )
     }
     if (showApiKeys && server != null) {
@@ -2058,6 +2086,56 @@ private fun UnitPicker(
             }
         }
     }
+}
+
+/** Act as: everyone on Basil Server but you, to use Basil as until you stop, as Basil Web lists them. */
+@Composable
+private fun ActAsDialog(
+    load: suspend () -> Result<List<ActAs.Choice>>,
+    onPick: (ActAs.Choice) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var people by remember { mutableStateOf<List<ActAs.Choice>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        load().onSuccess { people = it }.onFailure { error = "Couldn't list users: " + (it.message ?: "the server said no") }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
+        title = { Text("Act as") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Basil works as this user, with their access, until you stop. What you do is done in their name.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                when {
+                    error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    people == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp).align(Alignment.CenterHorizontally))
+                    people.orEmpty().isEmpty() -> Text("There's no one else to act as.", style = MaterialTheme.typography.bodyMedium)
+                    else -> people.orEmpty().forEach { person ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onPick(person) }
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                                .testTag("settings_act_as_${person.id}"),
+                        ) {
+                            Text(person.label, style = MaterialTheme.typography.titleSmall)
+                            person.sub?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /**

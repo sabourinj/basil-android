@@ -32,6 +32,8 @@ data class ServerAccount(
     val userId: Int?,
     val publicUrl: String?,
     val actingBy: String? = null,
+    // The signed-in user's name, or the one acted as
+    val userName: String? = null,
 )
 
 /** An API key as Basil Server lists it, without its secret: [preview] is "****" and its last four characters. */

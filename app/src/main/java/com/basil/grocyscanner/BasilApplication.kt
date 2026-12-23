@@ -4,6 +4,8 @@ import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.basil.grocyscanner.data.Connectivity
+import com.basil.grocyscanner.data.SecurePrefs
+import com.basil.grocyscanner.data.remote.ActAs
 import com.basil.grocyscanner.data.local.SettingsDataStore
 import com.basil.grocyscanner.work.ShoppingSyncWorker
 import com.basil.grocyscanner.data.remote.BarcodeLookupRepository
@@ -16,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -50,11 +53,15 @@ class BasilApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // Before any request: an admin acting as someone else stays so until they stop
+        runCatching { ActAs.load(SecurePrefs.get(this)) }
         lowStockNotifier.ensureChannel()
         Connectivity.start(this)
         appScope.launch {
             settingsStore.settingsFlow.collect {
                 latestSettings = it
+                // Acting started on a key Basil no longer signs in with (signed in again some other way)
+                if (ActAs.acting && ActAs.userIdFor(it.grocyApiKey) == null) runCatching { ActAs.stop(SecurePrefs.get(this@BasilApplication)) }
                 // Only this server's answers say whether Basil is online
                 Connectivity.serverUrl = it.grocyServerUrl.trimEnd('/')
             }
@@ -81,7 +88,34 @@ class BasilApplication : Application(), ImageLoaderFactory {
 
     /** Logout: forget the server, so the next one connected starts clean. */
     suspend fun clearGrocyConnection() {
+        ActAs.stop(SecurePrefs.get(this))
         settingsStore.clearGrocyConfig()
+    }
+
+    /**
+     * Starts acting as [choice] for [by], or stops (null), then starts Basil again, as Basil Web
+     * reloads: what was read from the server, here and kept on the phone, was the other user's.
+     */
+    suspend fun changeActing(choice: ActAs.Choice?, by: String) {
+        withContext(Dispatchers.IO) {
+            val prefs = SecurePrefs.get(this@BasilApplication)
+            if (choice == null) ActAs.stop(prefs)
+            else ActAs.start(prefs, settingsStore.getCurrentSettings().grocyApiKey, choice.id, choice.label, by)
+            forgetServerCaches()
+        }
+        restart()
+    }
+
+    /** What Basil kept of the server's answers and the user's views, so the new user's are read afresh. */
+    suspend fun forgetServerCaches() {
+        java.io.File(cacheDir, "grocy").listFiles()?.forEach { it.deleteRecursively() }
+        settingsStore.forgetViews()
+    }
+
+    /** Starts Basil again from its first screen, in a new process, so nothing is left in memory. */
+    fun restart() {
+        startActivity(android.content.Intent.makeRestartActivityTask(android.content.ComponentName(this, MainActivity::class.java)))
+        Runtime.getRuntime().exit(0)
     }
 
     // Grocy serves product pictures only with the API key. The scanner's screens add the
@@ -97,14 +131,17 @@ class BasilApplication : Application(), ImageLoaderFactory {
                 // Stored already normalized (see syncGrocyConnection)
                 val baseUrl = settings?.grocyServerUrl?.takeIf { it.isNotBlank() }?.toHttpUrlOrNull()
                 val isGrocyRequest = baseUrl != null && apiKey.isNotEmpty() &&
-                    request.header("GROCY-API-KEY") == null &&
                     request.url.scheme == baseUrl.scheme &&
                     request.url.host.equals(baseUrl.host, ignoreCase = true) &&
                     request.url.port == baseUrl.port &&
                     request.url.encodedPath.startsWith(baseUrl.encodedPath)
-                chain.proceed(
-                    if (isGrocyRequest) request.newBuilder().header("GROCY-API-KEY", apiKey).build() else request
-                )
+                if (!isGrocyRequest) return@addInterceptor chain.proceed(request)
+                val signed = request.newBuilder()
+                if (request.header("GROCY-API-KEY") == null) signed.header("GROCY-API-KEY", apiKey)
+                // Acting as someone else: pictures are fetched as them too
+                val actAs = ActAs.headerFor(request.header("GROCY-API-KEY") ?: apiKey)
+                if (actAs != null && request.header(ActAs.HEADER) == null) signed.header(ActAs.HEADER, actAs)
+                chain.proceed(signed.build())
             }
             .build()
 

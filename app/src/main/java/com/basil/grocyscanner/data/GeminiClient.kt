@@ -80,7 +80,7 @@ class GeminiClient(private val client: HttpClient) {
     /** Every model the key can use, as Gemini lists them. */
     suspend fun listModels(access: GeminiAccess): List<JsonObject> {
         val response = client.get("${access.baseUrl}/models") {
-            header(access.header.first, access.header.second)
+            access.headers.forEach { (name, value) -> header(name, value) }
             parameter("pageSize", 1000)
         }
         val root = json.parseToJsonElement(okBody(response)).jsonObject
@@ -101,7 +101,7 @@ class GeminiClient(private val client: HttpClient) {
 
     private suspend fun post(access: GeminiAccess, model: String, body: JsonObject): String {
         val response = client.post("${access.baseUrl}/models/${model.encodeURLPathPart()}:generateContent") {
-            header(access.header.first, access.header.second)
+            access.headers.forEach { (name, value) -> header(name, value) }
             setBody(TextContent(body.toString(), ContentType.Application.Json))
         }
         return okBody(response)

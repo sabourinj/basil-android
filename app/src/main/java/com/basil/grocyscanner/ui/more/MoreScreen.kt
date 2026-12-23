@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,6 +60,9 @@ fun MoreHub(
     modifier: Modifier = Modifier,
     // Adds a custom entity; null when this user may not (Basil Server: admins only)
     onAddList: (() -> Unit)? = null,
+    // An admin acting as someone else (Act as): who, and the way back, as Basil Web's More shows it
+    acting: com.basil.grocyscanner.data.remote.ActAs.Session? = null,
+    onStopActing: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -66,6 +71,23 @@ fun MoreHub(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        acting?.let { a ->
+            val name = a.name.ifBlank { "this user" }
+            MoreCard(
+                icon = Icons.Default.Person,
+                title = a.name.ifBlank { "User" },
+                subtitle = if (a.by.isNotBlank()) "You are ${a.by}, acting as them" else "You're acting as them",
+                onClick = null,
+                testTag = "more_acting_user",
+            )
+            MoreCard(
+                icon = Icons.Default.SwapHoriz,
+                title = "Stop acting as $name",
+                subtitle = if (a.by.isNotBlank()) "Back to ${a.by}" else "Back to yourself",
+                onClick = onStopActing,
+                testTag = "more_act_stop",
+            )
+        }
         items.forEach { item ->
             when {
                 item.page == MorePage.RECIPES -> {
@@ -128,7 +150,8 @@ private fun MoreCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    onClick: () -> Unit,
+    // Null for a card that only says something
+    onClick: (() -> Unit)?,
     testTag: String,
     badge: Int = 0,
 ) {
@@ -139,7 +162,7 @@ private fun MoreCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag(testTag),
     ) {
         Row(
@@ -161,7 +184,7 @@ private fun MoreCard(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (badge > 0) Badge { Text(badge.toString()) }
-            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onClick != null) Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
