@@ -992,6 +992,7 @@ fun BasilShell(
             onEditSteps = viewModel.more::setEditingSteps,
             onSaveSteps = { steps -> recipes.openId?.let { viewModel.more.saveSteps(it, steps) } },
             onDismiss = viewModel.more::closeRecipe,
+            onAmountCheck = viewModel.more::settleAmountCheck,
         )
     }
 

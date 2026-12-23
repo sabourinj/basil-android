@@ -277,7 +277,7 @@ class MoreController(
         recipesJob?.cancel()
         _recipes.update { it.copy(isLoading = true, error = null) }
         recipesJob = scope.launch {
-            source.recipes()
+            source.recipes(_features.value.recipeAmountChecks)
                 .onSuccess { list ->
                     _recipes.update { it.copy(recipes = list, loaded = true, isLoading = false) }
                     if (announce) message("Recipes synced")
@@ -336,7 +336,7 @@ class MoreController(
 
     private fun loadIngredients(id: Int) {
         scope.launch {
-            source.ingredients(id)
+            source.ingredients(id, _features.value.recipeAmountChecks)
                 .onSuccess { ingredients ->
                     _recipes.update { state ->
                         val names = state.ingredientNames + (id to ingredients.all.map { it.name })
@@ -423,8 +423,20 @@ class MoreController(
 
     // Readiness and ingredients follow stock, the list and servings
     private suspend fun refreshAfterChange(id: Int) {
-        source.recipes().onSuccess { list -> _recipes.update { it.copy(recipes = list) } }
+        source.recipes(_features.value.recipeAmountChecks).onSuccess { list -> _recipes.update { it.copy(recipes = list) } }
         if (_recipes.value.openId == id) loadIngredients(id)
+    }
+
+    /** Fixes an ingredient's amount as Basil Server's amount check says ([fix]), or keeps it as it is. */
+    fun settleAmountCheck(recipePosId: Int, fix: Boolean) {
+        if (needsServer("Changing a recipe")) return
+        val id = _recipes.value.openId ?: return
+        busyRecipe {
+            source.settleAmountCheck(recipePosId, fix)
+                .onSuccess { message(if (fix) "Amount fixed" else "Kept as it is") }
+                .onFailure { e -> message("Couldn't change the ingredient: ${e.message}") }
+            refreshAfterChange(id)
+        }
     }
 
     // ------------------------------------------------------------------ chores

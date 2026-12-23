@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -69,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import com.basil.grocyscanner.domain.model.AmountCheck
 import com.basil.grocyscanner.domain.model.MealPlanSection
 import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeFilter
@@ -187,6 +190,7 @@ private fun RecipeCard(recipe: Recipe, onClick: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     ReadinessTag(recipe)
+                    if (recipe.checkAmounts) Tag("CHECK AMOUNTS", AmberContainer, AmberContent)
                 }
             }
         }
@@ -278,6 +282,8 @@ fun RecipeSheet(
     onEditSteps: (Boolean) -> Unit,
     onSaveSteps: (List<String>) -> Unit,
     onDismiss: () -> Unit,
+    // An ingredient's amount check, by its row: fixed (true) or kept as it is
+    onAmountCheck: (Int, Boolean) -> Unit = { _, _ -> },
 ) {
     val recipe = state.open ?: return
     var confirmCook by remember { mutableStateOf(false) }
@@ -345,7 +351,7 @@ fun RecipeSheet(
                 )
                 else -> ingredients.groups.forEach { (group, rows) ->
                     group?.let { Text(it, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp)) }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { rows.forEach { IngredientRow(it) } }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { rows.forEach { IngredientRow(it, enabled = !state.isBusy, onAmountCheck = onAmountCheck) } }
                 }
             }
             recipe.costs?.let { costs ->
@@ -504,7 +510,7 @@ private fun ServingsStepper(recipe: Recipe, enabled: Boolean, onServings: (Int) 
 }
 
 @Composable
-private fun IngredientRow(ingredient: RecipeIngredient) {
+private fun IngredientRow(ingredient: RecipeIngredient, enabled: Boolean = true, onAmountCheck: (Int, Boolean) -> Unit = { _, _ -> }) {
     val (icon, tint) = when {
         ingredient.inStock -> Icons.Default.Check to MaterialTheme.colorScheme.secondary
         ingredient.onList -> Icons.Default.ShoppingCart to AmberContent
@@ -525,5 +531,31 @@ private fun IngredientRow(ingredient: RecipeIngredient) {
             )
         }
         Text(ingredient.amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+    ingredient.check?.let { AmountCheckCard(it, enabled, onAmountCheck) }
+}
+
+/** Basil Server's question about an amount that looks like the wrong unit, with its fix, as on Basil Web. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AmountCheckCard(check: AmountCheck, enabled: Boolean, onAmountCheck: (Int, Boolean) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 38.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(AmberContainer)
+            .padding(10.dp)
+            .testTag("amount_check_${check.recipePosId}"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = AmberContent, modifier = Modifier.size(16.dp).padding(top = 2.dp))
+            Text(check.ask, style = MaterialTheme.typography.bodySmall, color = AmberContent)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(onClick = { onAmountCheck(check.recipePosId, true) }, enabled = enabled) { Text(check.fix) }
+            TextButton(onClick = { onAmountCheck(check.recipePosId, false) }, enabled = enabled) { Text(check.keep) }
+        }
     }
 }

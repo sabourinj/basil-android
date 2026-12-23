@@ -31,6 +31,21 @@ data class Recipe(
     val dueScore: Double,
     // Grocy's description, as HTML: the instructions, which the steps are read from on Grocy
     val description: String = "",
+    // An ingredient's amount looks like the wrong unit (Basil Server's amount check)
+    val checkAmounts: Boolean = false,
+)
+
+/**
+ * Basil Server's question about an ingredient whose amount looks like the wrong unit: 2 eggs kept as
+ * 2 packs, or 6 bags of nuggets, which servings then multiply. Worded as on Basil Web.
+ */
+data class AmountCheck(
+    val recipePosId: Int,
+    val ask: String,
+    // The fix's button: "Use Pieces", or "Just check it's in stock"
+    val fix: String,
+    // "Keep 2 Packs"
+    val keep: String,
 )
 
 /** One ingredient of a recipe as it shows: how much, and whether stock covers it. */
@@ -48,6 +63,8 @@ data class RecipeIngredient(
     val onList: Boolean,
     // "3 in stock", or "200 g missing · 100 on the list"
     val status: String,
+    // Its amount looks like the wrong unit
+    val check: AmountCheck? = null,
 )
 
 /** A recipe's ingredients, grouped as the recipe groups them: ungrouped first, then by name. */
