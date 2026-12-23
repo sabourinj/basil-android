@@ -113,6 +113,18 @@ class PlanTonightTest {
     }
 
     @Test
+    fun `a meal period that isn't suggested shows only when something's planned in it`() {
+        val snack = MealPlanSection(5, "Snack", "15:00", suggest = false)
+        val all = listOf(breakfast, lunch, snack, dinner)
+        val tomorrow = today.plusDays(1)
+        val days = page(week(meal(1, today.plusDays(2), snack) to snack, sections = all)).days
+        assertEquals(listOf(1, 2, 3), days.first { it.date == tomorrow }.open.map { it.period.sectionId })
+        assertEquals(listOf(5), days.first { it.date == today.plusDays(2) }.planned.map { it.period.sectionId })
+        // Nor is it the next open meal for leftovers and What can I make?
+        assertTrue(week(sections = all).openMeals(today, at(14)).none { it.section?.id == 5 })
+    }
+
+    @Test
     fun `an empty focus meal still takes an add`() {
         val tonight = page(week(), now = at(17)).tonight!!
         assertEquals(dinner, tonight.focus.section)

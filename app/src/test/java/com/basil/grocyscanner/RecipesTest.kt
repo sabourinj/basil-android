@@ -92,6 +92,16 @@ class RecipesTest {
     )
 
     @Test
+    fun `What can I make offers recipes stock covers, due soon first, at most six`() {
+        val list = listOf(recipe(1, "Bread", RecipeReadiness.MISSING), recipe(2, "Toast", RecipeReadiness.UNKNOWN)) +
+            (3..9).map { recipe(it, "R$it", RecipeReadiness.READY, dueScore = if (it == 8) 2.0 else 0.0) }
+        val picked = com.basil.grocyscanner.domain.model.Cookable.of(list, { id -> -id.toDouble() })
+        assertEquals(listOf(8, 9, 7, 6, 5, 4), picked.map { it.id })
+        assertEquals("Uses things due soon", com.basil.grocyscanner.domain.model.Cookable.note(picked[0]))
+        assertEquals("All in stock", com.basil.grocyscanner.domain.model.Cookable.note(picked[1]))
+    }
+
+    @Test
     fun `ready recipes come first, then what uses things due soonest, then by name`() {
         val list = listOf(
             recipe(1, "Bread", RecipeReadiness.MISSING),

@@ -99,6 +99,8 @@ fun EntitySetupSheet(
     prefixLocked: Boolean = false,
     // Basil Server's codes_on_cards: its cards may leave out the items' codes
     canHideCodes: Boolean = false,
+    // Basil Server's label_switch: its items may not print labels
+    canStopLabels: Boolean = false,
 ) {
     // A new entity is shown again as itself once added, so this starts over then
     var caption by remember(entity?.id) { mutableStateOf(entity?.label.orEmpty()) }
@@ -110,7 +112,9 @@ fun EntitySetupSheet(
     var codeNext by remember(entity?.id) { mutableStateOf((entity?.codeNext ?: 1).toString()) }
     // Null where the server has no such setting: then there's no switch
     var codesOnCards by remember(entity?.id) { mutableStateOf(entity?.codesOnCards?.takeIf { canHideCodes }) }
-    val numbering = if (itemLabels && entity != null) EntityNumbering(codePrefix, codeNext, codesOnCards) else null
+    // Null where the server has no such setting: then there's no switch
+    var printLabels by remember(entity?.id) { mutableStateOf(if (canStopLabels) entity?.printsLabels ?: true else null) }
+    val numbering = if (itemLabels && entity != null) EntityNumbering(codePrefix, codeNext, codesOnCards, printLabels) else null
     val numberingProblem = numbering?.problem()
     // No switch for it: a new list joins the menu, and tap and hold arranges where it sits
     val inMenu = entity?.showInMenu ?: true
@@ -208,6 +212,19 @@ fun EntitySetupSheet(
                         color = if (numberingProblem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("entity_setup_code_hint"),
                     )
+                    printLabels?.let { on ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Print labels", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                Switch(checked = on, onCheckedChange = { printLabels = it }, modifier = Modifier.testTag("entity_setup_print_labels"))
+                            }
+                            Text(
+                                "Off, its items don't offer Print label. Codes, stickers and scanning still work.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     codesOnCards?.let { on ->
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -488,6 +505,9 @@ fun FieldDialog(
     canLabel: Boolean = false,
     // Basil Server's field_log: the Log kind
     canLog: Boolean = false,
+    // Basil Server's user_fields: the People kind, and what a field changed into one keeps
+    canPeople: Boolean = false,
+    previewPeople: (suspend (Int) -> Result<com.basil.grocyscanner.data.remote.PeoplePreviewDto>)? = null,
     // What stopped the last save: shown here, the dialog and what was typed staying
     error: FieldProblem? = null,
     onEdited: () -> Unit = {},
@@ -529,7 +549,10 @@ fun FieldDialog(
                 )
                 Text("Kind", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (EntitySetup.KINDS + listOfNotNull(EntitySetup.LOG_KIND.takeIf { canLog || draft.isLog })).forEach { kind ->
+                    (EntitySetup.KINDS + listOfNotNull(
+                        EntitySetup.PEOPLE_KIND.takeIf { canPeople || draft.type == UserField.PEOPLE },
+                        EntitySetup.LOG_KIND.takeIf { canLog || draft.isLog },
+                    )).forEach { kind ->
                         FilterChip(
                             selected = draft.type == kind.type,
                             onClick = { draft = draft.copy(type = kind.type) },
@@ -537,6 +560,18 @@ fun FieldDialog(
                             modifier = Modifier.testTag("entity_field_kind_${kind.type}"),
                         )
                     }
+                }
+                // A field changed into People keeps the names that match someone; say beforehand which don't
+                val from = field?.let { if (it.log != null) UserField.LOG else it.type }
+                var preview by remember(field?.id) { mutableStateOf<com.basil.grocyscanner.data.remote.PeoplePreviewDto?>(null) }
+                LaunchedEffect(field?.id, draft.type) {
+                    if (field != null && preview == null && draft.type == UserField.PEOPLE && from != UserField.PEOPLE) {
+                        preview = previewPeople?.invoke(field.id)?.getOrNull()
+                    }
+                }
+                EntitySetup.peopleHint(from, draft.type, preview?.kept, preview?.unmatched.orEmpty())?.let { hint ->
+                    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("entity_field_people_hint"))
                 }
                 if (draft.isLog) {
                     Text(

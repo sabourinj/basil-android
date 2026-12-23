@@ -68,7 +68,7 @@ object MealPlanMapper {
         val named = sections
             .filter { !it.name.isNullOrBlank() }
             .sortedWith(compareBy({ it.sortNumber ?: 0 }, { it.id }))
-            .map { MealPlanSection(id = it.id, name = it.name!!.trim(), timeInfo = it.timeInfo?.takeIf { t -> t.isNotBlank() }) }
+            .map { MealPlanSection(id = it.id, name = it.name!!.trim(), timeInfo = it.timeInfo?.takeIf { t -> t.isNotBlank() }, suggest = it.suggest != 0) }
         val hidden = hiddenSchool.mapNotNull { h ->
             val date = runCatching { LocalDate.parse(h.day.take(10)) }.getOrNull() ?: return@mapNotNull null
             val section = h.sectionId?.takeIf { it in sectionsById } ?: return@mapNotNull null

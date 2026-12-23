@@ -18,6 +18,7 @@ import com.basil.grocyscanner.data.remote.GrocyShoppingListItemDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingLocationDto
 import com.basil.grocyscanner.data.remote.GrocyStockEntryDto
 import com.basil.grocyscanner.data.remote.GrocyUserEntityDto
+import com.basil.grocyscanner.data.remote.GrocyUserDto
 import com.basil.grocyscanner.data.remote.GrocyUserfieldDto
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -67,6 +68,8 @@ data class MenuCacheBundle(
     val features: GrocyFeatures? = null,
     val entities: List<GrocyUserEntityDto>? = null,
     val fields: List<GrocyUserfieldDto> = emptyList(),
+    // The household's people, read when a list has a People field
+    val users: List<GrocyUserDto> = emptyList(),
 )
 
 /**

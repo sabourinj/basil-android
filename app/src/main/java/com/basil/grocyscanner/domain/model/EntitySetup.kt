@@ -107,10 +107,35 @@ object EntitySetup {
         FieldKind(UserField.FILE, "File"),
     )
 
+    /** Basil Server's People (user_fields), offered after the others where the server has it. */
+    val PEOPLE_KIND = FieldKind(UserField.PEOPLE, "People")
+
     /** Basil Server's Log (field_log), offered after the others where the server has it. */
     val LOG_KIND = FieldKind(UserField.LOG, "Log")
 
-    fun kindLabel(type: String): String = if (type == UserField.LOG) LOG_KIND.label else KINDS.firstOrNull { it.type == type }?.label ?: type
+    fun kindLabel(type: String): String = when (type) {
+        UserField.LOG -> LOG_KIND.label
+        UserField.PEOPLE -> PEOPLE_KIND.label
+        else -> KINDS.firstOrNull { it.type == type }?.label ?: type
+    }
+
+    /**
+     * What the field dialog says of changing [from] into [to] a People field, or out of one: which
+     * names already there match people ([kept] items keep someone; [unmatched] names match no one).
+     */
+    fun peopleHint(from: String?, to: String, kept: Int? = null, unmatched: List<String> = emptyList()): String? {
+        if (from == null || from == to) return null
+        if (from == UserField.PEOPLE) return "Each item keeps its people's names, as text."
+        if (to != UserField.PEOPLE) return null
+        if (kept == null) return "Pick one or more of the household's people. Names already here are matched to them…"
+        val n = unmatched.size
+        val missed = when {
+            n == 0 -> ""
+            n > 3 -> " ${unmatched.take(3).joinToString(", ")} and ${n - 3} more match no one, and are cleared."
+            else -> " ${unmatched.joinToString(", ")} ${if (n == 1) "matches" else "match"} no one, and ${if (n == 1) "is" else "are"} cleared."
+        }
+        return "Names already here are matched to people by first name or username: $kept ${if (kept == 1) "item keeps" else "items keep"} someone.$missed"
+    }
 
     // JavaScript's \s: Java's own leaves out Unicode spaces like the no-break space
     private const val SPACE = "\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF"

@@ -40,7 +40,8 @@ data class MealPlanWeek(
             sections.forEach { section ->
                 val past = mealIsOver(day.date, section.timeInfo, today, now, sections)
                 val planned = day.sections.any { it.id == section.id && it.entries.isNotEmpty() }
-                if (!past && !planned) yield(MealSlot(day.date, section))
+                // A meal period that isn't suggested isn't offered to fill
+                if (section.suggest && !past && !planned) yield(MealSlot(day.date, section))
             }
         }
     }
@@ -129,6 +130,8 @@ data class MealPlanSection(
     val id: Int,
     val name: String,
     val timeInfo: String?,
+    // Basil Server's meal_suggest: off, Plan doesn't offer to fill it when it's open (snacks, desserts)
+    val suggest: Boolean = true,
 )
 
 enum class MealPlanKind { RECIPE, PRODUCT, NOTE }

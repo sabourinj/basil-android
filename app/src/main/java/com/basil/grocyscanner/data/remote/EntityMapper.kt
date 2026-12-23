@@ -3,6 +3,7 @@ package com.basil.grocyscanner.data.remote
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntityValues
 import com.basil.grocyscanner.domain.model.FieldLookupSetting
+import com.basil.grocyscanner.domain.model.Person
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.UserField
 import kotlinx.serialization.json.JsonArray
@@ -32,6 +33,7 @@ object EntityMapper {
                     codePrefix = e.codePrefix?.trim()?.takeIf { it.isNotEmpty() },
                     codeNext = e.codeNext?.takeIf { it >= 1 } ?: 1,
                     codesOnCards = e.codesOnCards?.let { it != 0 },
+                    printLabels = e.printLabels?.let { it != 0 },
                     iconClass = e.iconCssClass?.trim()?.takeIf { it.isNotEmpty() },
                     fields = byEntity["userentity-${e.name}"].orEmpty()
                         .sortedWith(compareBy<GrocyUserfieldDto>({ it.sortNumber ?: 0 }, { (it.caption ?: it.name).lowercase() }))
@@ -55,6 +57,17 @@ object EntityMapper {
                 )
             }
             .sortedBy { it.label.lowercase() }
+    }
+
+    /** The household's people, by first name (else the display name, else the username), as People fields offer them. */
+    fun toPeople(users: List<GrocyUserDto>): List<Person> = users.filter { it.id > 0 }.map { u ->
+        Person(u.id, u.firstName?.trim()?.takeIf { it.isNotEmpty() } ?: u.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: u.username.orEmpty())
+    }
+
+    /** [entities] with [people] on each People field. */
+    fun withPeople(entities: List<UserEntity>, people: List<Person>): List<UserEntity> = entities.map { e ->
+        if (e.fields.none { it.type == UserField.PEOPLE }) e
+        else e.copy(fields = e.fields.map { if (it.type == UserField.PEOPLE) it.copy(people = people) else it })
     }
 
     /**

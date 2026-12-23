@@ -116,3 +116,18 @@ object RecipeList {
         return if (servings == 1.0) "$n serving" else "$n servings"
     }
 }
+
+/** What can I make? on Plan: recipes stock covers, as on Basil Web. */
+object Cookable {
+    /**
+     * Up to [limit] recipes with everything in stock: ones using things due soon first, the rest in
+     * [shuffle]'s order (a number per recipe id, kept while the app is open, so the row doesn't jump).
+     */
+    fun of(recipes: List<Recipe>, shuffle: (Int) -> Double, limit: Int = 6): List<Recipe> =
+        recipes.filter { it.readiness == RecipeReadiness.READY }
+            .sortedWith(compareByDescending<Recipe> { it.dueScore > 0 }.thenBy { shuffle(it.id) })
+            .take(limit)
+
+    /** What a tile says under the recipe's name. */
+    fun note(recipe: Recipe): String = if (recipe.dueScore > 0) "Uses things due soon" else "All in stock"
+}
