@@ -109,6 +109,7 @@ import com.basil.grocyscanner.ui.scan.ProduceButton
 import com.basil.grocyscanner.ui.theme.BasilSheet
 import com.basil.grocyscanner.ui.theme.BasilScrim
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.focus.onFocusChanged
 import com.basil.grocyscanner.domain.model.ProduceCatalog
 import com.basil.grocyscanner.domain.model.StockGroup
 import com.basil.grocyscanner.ui.scan.ProduceSheet
@@ -715,7 +716,7 @@ private fun ShoppingListItemCard(
 
 /**
  * Adding to the shopping list, as a sheet like the rest of Basil. Products matching what's
- * typed are listed as on the Stock search; picking one (or typing its whole name) puts that
+ * typed are listed right under the box, ahead of the rest, so several fit above the keyboard; picking one (or typing its whole name) puts that
  * product on the list, so Grocy takes it off once it's bought. Any other text goes on as a
  * note. The pepper beside the box picks produce instead.
  */
@@ -739,6 +740,7 @@ private fun AddShoppingListItemSheet(
     val showList = note != pickedAt && suggestions.isNotEmpty() && !(suggestions.size == 1 && match != null)
     val focus = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
+    var typing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
     fun add() {
         val text = note.trim()
@@ -790,6 +792,7 @@ private fun AddShoppingListItemSheet(
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(focusRequester)
+                        .onFocusChanged { typing = it.isFocused }
                         .testTag("add_shopping_item_note_input"),
                 )
                 if (produceEnabled) {
@@ -800,50 +803,60 @@ private fun AddShoppingListItemSheet(
                     )
                 }
             }
-            Text(
-                when {
-                    match != null -> "A product: it comes off the list once it's bought"
-                    note.isNotBlank() -> "Goes on the list as a note"
-                    else -> ""
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp, top = 4.dp),
-            )
-            if (showList) {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(top = 4.dp)
-                        .testTag("add_shopping_item_suggestions"),
+            // The matches go right under the box and get the room first, ahead of the amount and button, so
+            // several show above the keyboard (sabourinj/Basil#10). Weighted after the button, they were left one
+            // row. Until one is picked the button may sit under the keyboard; the keyboard's Done still adds.
+            if (showList && typing) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 ) {
-                    items(suggestions, key = { it.productKey }) { group ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    // Completes the typing: the whole name, which makes it this product
-                                    note = group.primary.name
-                                    pickedAt = group.primary.name
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                        ) {
-                            Text(
-                                highlightMatch(group.primary.name, note.trim()),
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                if (group.isOutOfStock) "Out of stock" else "${group.quantity} ${group.unit}".trim() + " in stock",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
+                    LazyColumn(
+                        modifier = Modifier
+                            .heightIn(max = 264.dp)
+                            .testTag("add_shopping_item_suggestions"),
+                    ) {
+                        items(suggestions, key = { it.productKey }) { group ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        // Completes the typing: the whole name, which makes it this product
+                                        note = group.primary.name
+                                        pickedAt = group.primary.name
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                                    .testTag("add_shopping_item_suggestion_${group.productKey}"),
+                            ) {
+                                Text(
+                                    highlightMatch(group.primary.name, note.trim()),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    if (group.isOutOfStock) "Out of stock" else "${group.quantity} ${group.unit}".trim() + " in stock",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
+            } else {
+                Text(
+                    when {
+                        match != null -> "A product: it comes off the list once it's bought"
+                        note.isNotBlank() -> "Goes on the list as a note"
+                        else -> ""
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+                )
             }
             Spacer(Modifier.height(12.dp))
             QuantityStepperBox(
