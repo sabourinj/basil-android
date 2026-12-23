@@ -74,8 +74,8 @@ import com.basil.grocyscanner.domain.model.ListIcons
 import com.basil.grocyscanner.domain.model.UserEntity
 import com.basil.grocyscanner.domain.model.UserField
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 
 /**
  * A custom entity added ([entity] null) or changed, as Basil Web's sheet does it: its name,
@@ -120,8 +120,8 @@ fun EntitySetupSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         PinnedFooterBox(footer = {

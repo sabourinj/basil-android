@@ -42,10 +42,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.domain.model.RecipeSteps
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.BasilGreenDarkText
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilOnAccent
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
+import com.basil.grocyscanner.ui.theme.BasilAccent
 
 /**
  * A recipe's steps to edit: one box each, moved up or down, removed or added. Instructions pasted
@@ -70,8 +70,8 @@ fun StepsEditor(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -92,9 +92,9 @@ fun StepsEditor(
             rows.forEachIndexed { index, (rowKey, text) ->
                 key(rowKey) { Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        modifier = Modifier.padding(top = 14.dp).size(28.dp).clip(CircleShape).background(SuccessGreen),
+                        modifier = Modifier.padding(top = 14.dp).size(28.dp).clip(CircleShape).background(BasilAccent),
                         contentAlignment = Alignment.Center,
-                    ) { Text("${index + 1}", color = BasilGreenDarkText, fontWeight = FontWeight.Bold) }
+                    ) { Text("${index + 1}", color = BasilOnAccent, fontWeight = FontWeight.Bold) }
                     OutlinedTextField(
                         value = text,
                         onValueChange = { value ->

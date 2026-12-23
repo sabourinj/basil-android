@@ -189,11 +189,6 @@ internal fun Tag(text: String, container: Color, content: Color, icon: ImageVect
     }
 }
 
-internal val AmberContainer = Color(0xFF5A4317)
-internal val AmberContent = Color(0xFFFFD08A)
-internal val RedContainer = Color(0xFF5C2626)
-internal val RedContent = Color(0xFFFFB4AB)
-
 @Composable
 internal fun MoreErrorCard(message: String, onRetry: () -> Unit) {
     Card(

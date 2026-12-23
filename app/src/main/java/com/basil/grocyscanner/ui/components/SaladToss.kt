@@ -20,10 +20,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
-import com.basil.grocyscanner.ui.theme.SheetPurple
+import com.basil.grocyscanner.ui.theme.BasilSheet
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import com.basil.grocyscanner.ui.theme.BasilInk
 
 /**
  * While Gemini thinks: a salad bowl tossing its leaves, tomato, cucumber, crouton,
@@ -33,8 +34,8 @@ import kotlin.math.sin
 @Composable
 fun SaladToss(
     modifier: Modifier = Modifier,
-    color: Color = Color.White,
-    cutout: Color = SheetPurple,
+    color: Color = BasilInk,
+    cutout: Color = BasilSheet,
 ) {
     val transition = rememberInfiniteTransition(label = "salad_toss")
     val t by transition.animateFloat(

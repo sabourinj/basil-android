@@ -106,13 +106,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import com.basil.grocyscanner.ui.sheetBelowHeader
 import com.basil.grocyscanner.ui.scan.ProduceButton
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.basil.grocyscanner.domain.model.ProduceCatalog
 import com.basil.grocyscanner.domain.model.StockGroup
 import com.basil.grocyscanner.ui.scan.ProduceSheet
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilAccent
 import com.basil.grocyscanner.viewmodel.AppMode
 import com.basil.grocyscanner.data.local.DatabaseBackendMode
 import com.basil.grocyscanner.domain.model.ExpirationHelper
@@ -569,7 +569,7 @@ fun RestockScreen(
         }
         ProduceSheet(
             mode = AppMode.PURCHASE,
-            accent = SuccessGreen,
+            accent = BasilAccent,
             onPick = onAddProduceToShoppingList,
             onDismiss = { showProduce = false },
             grocyLoader = { produceInGrocy },
@@ -751,8 +751,8 @@ private fun AddShoppingListItemSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
     ) {
         Column(
             modifier = Modifier

@@ -62,8 +62,8 @@ import com.basil.grocyscanner.domain.model.MealSlot
 import com.basil.grocyscanner.ui.components.ChoiceChip
 import com.basil.grocyscanner.ui.components.ChoiceChips
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import java.time.LocalTime
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.FilledTonalButton
@@ -156,6 +156,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import com.basil.grocyscanner.ui.theme.AmberContainer
+import com.basil.grocyscanner.ui.theme.AmberContent
 
 /** Grocy's meal planner, a week at a time: what's planned each day and whether stock covers it. */
 @Composable
@@ -714,8 +716,8 @@ internal fun MealSlotSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         PinnedFooterBox(footer = {
@@ -1333,9 +1335,9 @@ private fun EntryCard(
                         if (entry.done) { if (!entry.school) add(Chip("DONE", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)) }
                         else when {
                             entry.missingCount == 0 -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
-                            (entry.missingCount ?: 0) > 0 -> add(Chip("MISSING ${entry.missingCount}", MissingContainer, MissingContent))
+                            (entry.missingCount ?: 0) > 0 -> add(Chip("MISSING ${entry.missingCount}", AmberContainer, AmberContent))
                             stock == ProductStock.Enough -> add(Chip("IN STOCK", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer))
-                            stock is ProductStock.Some -> add(Chip("ONLY ${stock.have} ${stock.unit}".trim().uppercase(), MissingContainer, MissingContent))
+                            stock is ProductStock.Some -> add(Chip("ONLY ${stock.have} ${stock.unit}".trim().uppercase(), AmberContainer, AmberContent))
                             stock == ProductStock.Out -> add(Chip("OUT OF STOCK", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer))
                         }
                     }
@@ -1604,8 +1606,6 @@ private fun EntryMenu(
 
 private class Chip(val label: String, val container: Color, val content: Color)
 
-private val MissingContainer = Color(0xFF5A4317)
-private val MissingContent = Color(0xFFFFD08A)
 
 /** One of a school meal's kids, as a small pill: filled when they're having it, outlined and struck through when not. */
 @Composable

@@ -33,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
@@ -56,14 +55,15 @@ import com.basil.grocyscanner.ui.screens.DeviceSettings
 import com.basil.grocyscanner.ui.BasilTab
 import com.basil.grocyscanner.ui.BasilViewModel
 import com.basil.grocyscanner.ui.theme.BasilTheme
-import com.basil.grocyscanner.ui.theme.BasilTypography
+import com.basil.grocyscanner.ui.theme.ThemeChoice
+import com.basil.grocyscanner.ui.theme.isDark
+import android.graphics.drawable.ColorDrawable
 import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.data.remote.GrocyClientFactory
 import com.basil.grocyscanner.data.UserfieldCreateRequest
 import com.basil.grocyscanner.ui.CameraScanning
 import com.basil.grocyscanner.ui.inventory.ProductStockSheet
 import com.basil.grocyscanner.ui.scan.ScanScreen
-import com.basil.grocyscanner.ui.theme.DeepPurple
 import com.basil.grocyscanner.notifications.MealIdeasNotifier
 import com.basil.grocyscanner.viewmodel.AppMode
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
@@ -78,6 +78,8 @@ import com.basil.grocyscanner.data.GeminiModels
 import com.basil.grocyscanner.data.SecurePrefs
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import com.basil.grocyscanner.ui.theme.BasilBackground
+import com.basil.grocyscanner.ui.theme.BasilInk
 
 class MainActivity : ComponentActivity(), ScannerKeyHost {
 
@@ -244,6 +246,17 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         false
     }
 
+    /**
+     * The status and navigation bars, light icons on dark plum or dark on cream, and the
+     * window behind everything, for the theme on screen.
+     */
+    private fun applySystemBars(dark: Boolean) {
+        val bars = if (dark) SystemBarStyle.dark("#422939".toColorInt())
+        else SystemBarStyle.light("#EFE5EB".toColorInt(), "#422939".toColorInt())
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        window.setBackgroundDrawable(ColorDrawable(if (dark) "#5D3A50".toColorInt() else "#F7F1F4".toColorInt()))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(
@@ -278,8 +291,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         }
 
         setContent {
-            // The scanner's screens keep their colors and take the tab screens' fonts
-            MaterialTheme(typography = BasilTypography) {
+            // Light, dark or as the device is set: this device's choice, never the server's
+            var themeChoice by remember { mutableStateOf(ThemeChoice.load(sharedPrefs)) }
+            val darkTheme = themeChoice.isDark()
+            LaunchedEffect(darkTheme) { applySystemBars(darkTheme) }
+            BasilTheme(choice = themeChoice) {
                 val currentVm = viewModel
                 // The open tab; Scan is home
                 var shellTab by rememberSaveable { mutableStateOf(BasilTab.SCAN) }
@@ -414,7 +430,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     }
                 }
 
-                Surface(modifier = Modifier.fillMaxSize(), color = DeepPurple, contentColor = Color.White) {
+                Surface(modifier = Modifier.fillMaxSize(), color = BasilBackground, contentColor = BasilInk) {
 
                     val context = LocalContext.current
                     val lifecycleOwner = LocalLifecycleOwner.current
@@ -648,6 +664,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     sharedPrefs.edit { putString(ScreenTimeout.PREF_KEY, timeout.prefValue) }
                                     applyScreenTimeout(timeout)
                                 },
+                                theme = themeChoice,
+                                onThemeChange = { choice ->
+                                    themeChoice = choice
+                                    sharedPrefs.edit { putString(ThemeChoice.PREF_KEY, choice.prefValue) }
+                                },
                                 isProduceEnabled = produceEnabled,
                                 onToggleProduce = { enabled ->
                                     produceEnabled = enabled
@@ -699,10 +720,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     // starts over from the first-run question
                                     sharedPrefs.edit {
                                         clear()
-                                        // How the screen is mounted, and whether it's a dedicated
-                                        // scanner, aren't about the account; keep them
+                                        // How the screen is mounted, its theme, and whether it's a
+                                        // dedicated scanner aren't about the account; keep them
                                         putString(ScreenOrientation.PREF_KEY, screenOrientation.prefValue)
                                         putString(ScreenTimeout.PREF_KEY, screenTimeoutState.prefValue)
+                                        putString(ThemeChoice.PREF_KEY, themeChoice.prefValue)
                                         putBoolean(SCAN_ONLY, deviceScanOnly)
                                     }
                                     // The admin's settings were for that account

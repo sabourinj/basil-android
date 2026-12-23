@@ -2,9 +2,8 @@ package com.basil.grocyscanner.ui.onboarding
 
 import androidx.compose.foundation.background
 import com.basil.grocyscanner.ui.CameraBoxColor
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
-import com.basil.grocyscanner.ui.theme.DarkerHeaderPurple
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import com.basil.grocyscanner.ui.components.ForwardScannerKeys
 import com.basil.grocyscanner.ui.components.basilWordmark
 import com.basil.grocyscanner.ui.sheetBelowHeader
@@ -93,9 +92,11 @@ import com.basil.grocyscanner.data.remote.GrocyConnectionTestResult
 import com.basil.grocyscanner.data.remote.GrocyQrParser
 import com.basil.grocyscanner.ui.scan.LiveScanCamera
 import com.basil.grocyscanner.ui.rememberCameraPermission
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilAccent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import com.basil.grocyscanner.ui.theme.LocalBasilPalette
+import com.basil.grocyscanner.ui.theme.SuccessGreen
 
 // ------------------------------------------------------------------ Welcome
 
@@ -309,14 +310,14 @@ fun GrocyConnectSheet(
         }
 
         if (serverUrl.trim().startsWith("http://", ignoreCase = true)) {
-            Notice(Icons.Filled.WarningAmber, "Unencrypted HTTP! Fine on your home network; use HTTPS for remote access.", Color(0xFFFFB74D))
+            Notice(Icons.Filled.WarningAmber, "Unencrypted HTTP! Fine on your home network; use HTTPS for remote access.", LocalBasilPalette.current.consume)
         }
         error?.let { Notice(Icons.Filled.WarningAmber, it, MaterialTheme.colorScheme.error) }
         tested?.let {
             Notice(
                 Icons.Filled.CheckCircle,
                 "Found ${it.serverLabel}\n${it.productCount} products · ${it.locations.size} locations",
-                SuccessGreen,
+                BasilAccent,
             )
         }
 
@@ -548,8 +549,8 @@ private fun BasilSheet(onDismiss: () -> Unit, enabled: Boolean = true, content: 
         onDismissRequest = { if (enabled) onDismiss() },
         modifier = Modifier.sheetBelowHeader(),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
         tonalElevation = 0.dp,
     ) {
         // A USB scanner's keys reach this sheet's window, not the activity
@@ -636,7 +637,7 @@ private fun InlineCamera(onScan: (String) -> Unit, onClose: () -> Unit) {
         if (granted) {
             LiveScanCamera(paused = false, accentColor = SuccessGreen, onScan = onScan, modifier = Modifier.fillMaxSize())
         } else {
-            Text("Allow camera access to scan", style = MaterialTheme.typography.bodyMedium)
+            Text("Allow camera access to scan", style = MaterialTheme.typography.bodyMedium, color = Color.White)
         }
         IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart)) {
             Icon(Icons.Filled.Close, contentDescription = "Stop scanning", tint = Color.White)

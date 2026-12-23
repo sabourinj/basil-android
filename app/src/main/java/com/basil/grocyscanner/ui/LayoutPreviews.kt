@@ -20,9 +20,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.data.ProductDetails
 import com.basil.grocyscanner.data.StockEntry
-import com.basil.grocyscanner.ui.theme.DarkerHeaderPurple
-import com.basil.grocyscanner.ui.theme.DeepPurple
+import com.basil.grocyscanner.ui.theme.BasilHeader
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
+import com.basil.grocyscanner.ui.theme.BasilBackground
+import com.basil.grocyscanner.ui.theme.BasilInk
 
 // Previews of the result screens at the sizes Basil has to fit, for reviewing the
 // phone and two-pane layouts without a device. The bars are stand-ins at the real heights.
@@ -41,11 +42,11 @@ private val previewProduct = ProductDetails(id = 12, name = "Honey Nut Cheerios"
 private fun PreviewFrame(content: @Composable ColumnScope.(ScreenLayout) -> Unit) {
     val layout = rememberScreenLayout()
     MaterialTheme {
-        Column(modifier = Modifier.fillMaxSize().background(DeepPurple)) {
+        Column(modifier = Modifier.fillMaxSize().background(BasilBackground)) {
             Box(
-                modifier = Modifier.fillMaxWidth().height(if (layout.compactHeight) 48.dp else 64.dp).background(DarkerHeaderPurple).padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().height(if (layout.compactHeight) 48.dp else 64.dp).background(BasilHeader).padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart
-            ) { Text("Basil", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge) }
+            ) { Text("Basil", color = BasilInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge) }
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = if (layout.compactHeight) 8.dp else 16.dp),

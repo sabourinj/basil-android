@@ -85,12 +85,14 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeIngredients
-import com.basil.grocyscanner.ui.theme.BasilGreenDarkText
-import com.basil.grocyscanner.ui.theme.DarkerHeaderPurple
-import com.basil.grocyscanner.ui.theme.DeepPurple
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilOnAccent
+import com.basil.grocyscanner.ui.theme.BasilHeader
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilAccent
 import kotlinx.coroutines.launch
+import com.basil.grocyscanner.ui.theme.BasilBackground
+import com.basil.grocyscanner.ui.theme.BasilScrim
+import com.basil.grocyscanner.ui.theme.BasilInk
 
 /**
  * Cooking mode: the recipe full screen, one step at a time, large enough to read from the counter.
@@ -157,7 +159,7 @@ private fun CookingPages(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkerHeaderPurple)
+            .background(BasilHeader)
             .focusRequester(focus)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -179,19 +181,19 @@ private fun CookingPages(
                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp),
             ) {
                 IconButton(onClick = onClose, modifier = Modifier.testTag("cooking_close")) {
-                    Icon(Icons.Default.Close, contentDescription = "Leave cooking mode", tint = Color.White)
+                    Icon(Icons.Default.Close, contentDescription = "Leave cooking mode", tint = BasilInk)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         recipe.name,
-                        color = Color.White,
+                        color = BasilInk,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         if (done) "All ${steps.size} steps done" else "Step ${page + 1} of ${steps.size}",
-                        color = SuccessGreen,
+                        color = BasilAccent,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag("cooking_position"),
                     )
@@ -201,15 +203,15 @@ private fun CookingPages(
                         onClick = { showIngredients = true },
                         modifier = Modifier.testTag("cooking_ingredients"),
                     ) {
-                        Icon(Icons.Default.FormatListBulleted, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Text("Ingredients", color = Color.White, modifier = Modifier.padding(start = 6.dp))
+                        Icon(Icons.Default.FormatListBulleted, contentDescription = null, tint = BasilInk, modifier = Modifier.size(18.dp))
+                        Text("Ingredients", color = BasilInk, modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }
             LinearProgressIndicator(
                 progress = { (page + 1f) / pages },
-                color = SuccessGreen,
-                trackColor = DeepPurple,
+                color = BasilAccent,
+                trackColor = BasilBackground,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
             )
             HorizontalPager(
@@ -239,7 +241,7 @@ private fun CookingPages(
                     onClick = { go(page - 1) },
                     enabled = page > 0,
                     modifier = Modifier.size(64.dp).testTag("cooking_back"),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = SheetPurple, contentColor = Color.White),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = BasilSheet, contentColor = BasilInk),
                 ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Step before", modifier = Modifier.size(30.dp)) }
                 Row(
                     modifier = Modifier.weight(1f),
@@ -252,7 +254,7 @@ private fun CookingPages(
                             Modifier
                                 .size(if (i == page) 10.dp else 7.dp)
                                 .clip(CircleShape)
-                                .background(if (i == page) SuccessGreen else Color.White.copy(alpha = 0.3f))
+                                .background(if (i == page) BasilAccent else BasilInk.copy(alpha = 0.3f))
                                 .clickable { go(i) },
                         )
                     }
@@ -261,7 +263,7 @@ private fun CookingPages(
                     onClick = { go(page + 1) },
                     enabled = !done,
                     modifier = Modifier.size(64.dp).testTag("cooking_next"),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = SuccessGreen, contentColor = BasilGreenDarkText),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = BasilAccent, contentColor = BasilOnAccent),
                 ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next step", modifier = Modifier.size(30.dp)) }
             }
         }
@@ -271,7 +273,7 @@ private fun CookingPages(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.5f))
+                    .background(BasilScrim)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showIngredients = false },
             )
         }
@@ -303,14 +305,14 @@ private fun StepPage(number: Int, text: String) {
         verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
     ) {
         Box(
-            modifier = Modifier.size(64.dp).clip(CircleShape).background(SuccessGreen),
+            modifier = Modifier.size(64.dp).clip(CircleShape).background(BasilAccent),
             contentAlignment = Alignment.Center,
         ) {
-            Text("$number", color = BasilGreenDarkText, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("$number", color = BasilOnAccent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         }
         Text(
             text,
-            color = Color.White,
+            color = BasilInk,
             fontSize = when {
                 text.length > 400 -> 22.sp
                 text.length > 200 -> 26.sp
@@ -342,13 +344,13 @@ private fun DonePage(
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         Box(
-            modifier = Modifier.size(80.dp).clip(CircleShape).background(SuccessGreen),
+            modifier = Modifier.size(80.dp).clip(CircleShape).background(BasilAccent),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.Restaurant, contentDescription = null, tint = BasilGreenDarkText, modifier = Modifier.size(40.dp)) }
-        Text("Enjoy!", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        ) { Icon(Icons.Default.Restaurant, contentDescription = null, tint = BasilOnAccent, modifier = Modifier.size(40.dp)) }
+        Text("Enjoy!", color = BasilInk, fontSize = 34.sp, fontWeight = FontWeight.Bold)
         Text(
             "That's every step of ${recipe.name}.",
-            color = Color.White.copy(alpha = 0.8f),
+            color = BasilInk.copy(alpha = 0.8f),
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
@@ -357,17 +359,17 @@ private fun DonePage(
             Button(
                 onClick = onCook,
                 enabled = !busy,
-                colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = BasilGreenDarkText),
+                colors = ButtonDefaults.buttonColors(containerColor = BasilAccent, contentColor = BasilOnAccent),
                 modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp).height(56.dp).testTag("cooking_cook"),
             ) { Text("Take the ingredients out of stock", fontWeight = FontWeight.SemiBold) }
         }
         OutlinedButton(
             onClick = onClose,
             modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp).height(52.dp),
-        ) { Text("Close", color = Color.White) }
+        ) { Text("Close", color = BasilInk) }
         TextButton(onClick = onRestart) {
-            Icon(Icons.Default.Replay, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(18.dp))
-            Text("Back to step 1", color = SuccessGreen, modifier = Modifier.padding(start = 6.dp))
+            Icon(Icons.Default.Replay, contentDescription = null, tint = BasilAccent, modifier = Modifier.size(18.dp))
+            Text("Back to step 1", color = BasilAccent, modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
@@ -384,7 +386,7 @@ private fun IngredientsPanel(
             .fillMaxWidth()
             .fillMaxHeight(0.7f)
             .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-            .background(SheetPurple)
+            .background(BasilSheet)
             .safeDrawingPadding()
             .testTag("cooking_ingredients_panel"),
     ) {
@@ -392,12 +394,12 @@ private fun IngredientsPanel(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
         ) {
-            Text("Ingredients", color = Color.White, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close ingredients", tint = Color.White) }
+            Text("Ingredients", color = BasilInk, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close ingredients", tint = BasilInk) }
         }
         Text(
             "Tap one to tick it off.",
-            color = Color.White.copy(alpha = 0.7f),
+            color = BasilInk.copy(alpha = 0.7f),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
@@ -407,7 +409,7 @@ private fun IngredientsPanel(
         ) {
             ingredients.groups.forEach { (group, rows) ->
                 group?.let {
-                    Text(it, color = SuccessGreen, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp, top = 8.dp))
+                    Text(it, color = BasilAccent, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp, top = 8.dp))
                 }
                 rows.forEach { ingredient ->
                     val done = ingredient.id in ticked
@@ -424,25 +426,25 @@ private fun IngredientsPanel(
                             modifier = Modifier
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .background(if (done) SuccessGreen else Color.White.copy(alpha = 0.12f)),
+                                .background(if (done) BasilAccent else BasilInk.copy(alpha = 0.12f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (done) Icon(Icons.Default.Check, contentDescription = "Ticked off", tint = BasilGreenDarkText, modifier = Modifier.size(18.dp))
+                            if (done) Icon(Icons.Default.Check, contentDescription = "Ticked off", tint = BasilOnAccent, modifier = Modifier.size(18.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 ingredient.name,
-                                color = if (done) Color.White.copy(alpha = 0.5f) else Color.White,
+                                color = if (done) BasilInk.copy(alpha = 0.5f) else BasilInk,
                                 style = MaterialTheme.typography.titleMedium,
                                 textDecoration = if (done) TextDecoration.LineThrough else null,
                             )
                             ingredient.note?.let {
-                                Text(it, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+                                Text(it, color = BasilInk.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                         Text(
                             ingredient.amount,
-                            color = if (done) Color.White.copy(alpha = 0.5f) else SuccessGreen,
+                            color = if (done) BasilInk.copy(alpha = 0.5f) else BasilAccent,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )

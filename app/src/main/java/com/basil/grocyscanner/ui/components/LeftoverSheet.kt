@@ -46,8 +46,8 @@ import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.domain.model.LeftoverMeal
 import com.basil.grocyscanner.domain.model.Leftovers
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import androidx.compose.material3.Slider
 import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.roundToInt
@@ -100,8 +100,8 @@ fun LeftoverSheet(
         onDismissRequest = { if (!saving) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
     ) {
         ForwardScannerKeys()
         PinnedFooterBox(modifier = Modifier.fillMaxWidth().imePadding(), footer = {

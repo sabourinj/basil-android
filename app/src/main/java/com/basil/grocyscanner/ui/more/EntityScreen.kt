@@ -141,8 +141,8 @@ import com.basil.grocyscanner.ui.rememberCameraScanner
 import com.basil.grocyscanner.ui.scan.rememberProductPhotoCapture
 import com.basil.grocyscanner.ui.scan.rememberProductPhotoPick
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import com.basil.grocyscanner.work.ProductPictureWorker
 import java.time.Instant
 import java.time.LocalDate
@@ -669,8 +669,8 @@ fun EntityItemSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.sheetBelowHeader(),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         PinnedFooterBox(footer = {

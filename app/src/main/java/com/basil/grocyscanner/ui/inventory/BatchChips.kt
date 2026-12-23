@@ -51,7 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.data.StockEntry
-import com.basil.grocyscanner.ui.theme.ErrorRed
+import com.basil.grocyscanner.ui.theme.BasilDanger
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -59,6 +59,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import com.basil.grocyscanner.ui.theme.BasilInk
+import com.basil.grocyscanner.ui.theme.BasilSunken
+import com.basil.grocyscanner.ui.theme.LocalBasilPalette
+import androidx.compose.runtime.ReadOnlyComposable
 
 /** How soon a batch is due, which colours its chip. */
 enum class BatchUrgency { EXPIRED, SOON, LATER, NEVER }
@@ -125,7 +129,7 @@ data class BatchChip(
     }
 }
 
-private val SoonAmber = Color(0xFFFFCC80)
+private val SoonAmber: Color @Composable @ReadOnlyComposable get() = LocalBasilPalette.current.warnContent
 
 /**
  * The product's batches as a row of chips that scrolls sideways, in place of the old
@@ -147,7 +151,7 @@ fun BatchChipRow(
     val showLocation = onChangeDue != null || chips.mapNotNull { it.locationId }.distinct().size > 1
     Column(modifier = modifier.fillMaxWidth()) {
         if (chips.isEmpty()) {
-            Text("No stock", color = ErrorRed, style = MaterialTheme.typography.titleMedium)
+            Text("No stock", color = BasilDanger, style = MaterialTheme.typography.titleMedium)
         } else {
             LazyRow(
                 modifier = Modifier.fillMaxWidth().testTag("sheet_batches"),
@@ -166,7 +170,7 @@ fun BatchChipRow(
         }
         footnote?.let {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(it, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+            Text(it, color = BasilInk.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -175,14 +179,14 @@ fun BatchChipRow(
 private fun BatchChipCard(chip: BatchChip, today: LocalDate, location: String?, onClick: (() -> Unit)?) {
     val urgency = chip.urgency(today)
     val accent = when (urgency) {
-        BatchUrgency.EXPIRED -> ErrorRed
+        BatchUrgency.EXPIRED -> BasilDanger
         BatchUrgency.SOON -> SoonAmber
-        else -> Color.White
+        else -> BasilInk
     }
     val container = when (urgency) {
-        BatchUrgency.EXPIRED -> ErrorRed.copy(alpha = 0.18f)
+        BatchUrgency.EXPIRED -> BasilDanger.copy(alpha = 0.18f)
         BatchUrgency.SOON -> SoonAmber.copy(alpha = 0.14f)
-        else -> Color.Black.copy(alpha = 0.18f)
+        else -> BasilSunken
     }
     val border = if (urgency == BatchUrgency.EXPIRED || urgency == BatchUrgency.SOON) BorderStroke(1.dp, accent.copy(alpha = 0.6f)) else null
     val content: @Composable () -> Unit = {
@@ -192,31 +196,31 @@ private fun BatchChipCard(chip: BatchChip, today: LocalDate, location: String?, 
                     chip.dueLabel(today),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = if (urgency == BatchUrgency.NEVER) Color.White.copy(alpha = 0.75f) else accent,
+                    color = if (urgency == BatchUrgency.NEVER) BasilInk.copy(alpha = 0.75f) else accent,
                     maxLines = 1,
                 )
                 if (onClick != null) {
                     // Says the date and place can be changed here
                     Spacer(modifier = Modifier.size(6.dp))
-                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White.copy(alpha = 0.6f))
+                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = BasilInk.copy(alpha = 0.6f))
                 }
             }
             Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (chip.isOpen) {
-                    Icon(Icons.Filled.Unarchive, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White.copy(alpha = 0.8f))
+                    Icon(Icons.Filled.Unarchive, contentDescription = null, modifier = Modifier.size(14.dp), tint = BasilInk.copy(alpha = 0.8f))
                     Spacer(modifier = Modifier.size(4.dp))
                 }
-                Text(chip.amountLabel, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
+                Text(chip.amountLabel, style = MaterialTheme.typography.bodyMedium, color = BasilInk.copy(alpha = 0.85f))
             }
             location?.let {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White.copy(alpha = 0.6f))
+                    Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp), tint = BasilInk.copy(alpha = 0.6f))
                     Spacer(modifier = Modifier.size(4.dp))
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = BasilInk.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -230,14 +234,14 @@ private fun BatchChipCard(chip: BatchChip, today: LocalDate, location: String?, 
         Surface(
             onClick = onClick,
             color = container,
-            contentColor = Color.White,
+            contentColor = BasilInk,
             shape = shape,
             border = border,
             modifier = sized.semantics { onClick(label = "Change the due date or location", action = null) }.testTag("sheet_batch_chip"),
             content = content,
         )
     } else {
-        Surface(color = container, contentColor = Color.White, shape = shape, border = border, modifier = sized, content = content)
+        Surface(color = container, contentColor = BasilInk, shape = shape, border = border, modifier = sized, content = content)
     }
 }
 

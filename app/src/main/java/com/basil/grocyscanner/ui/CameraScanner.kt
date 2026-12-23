@@ -85,7 +85,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.basil.grocyscanner.ui.theme.DeepPurple
-import com.basil.grocyscanner.ui.theme.SuccessGreen
+import com.basil.grocyscanner.ui.theme.BasilAccent
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -96,6 +96,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.hypot
 import com.basil.grocyscanner.ui.components.rememberBasilMessage
+import com.basil.grocyscanner.ui.theme.BasilBackground
+import com.basil.grocyscanner.ui.theme.BasilInk
+import com.basil.grocyscanner.ui.theme.BasilInkMuted
+import com.basil.grocyscanner.ui.theme.LocalBasilPalette
+import com.basil.grocyscanner.ui.theme.SuccessGreen
 
 /**
  * Whether this device scans with its camera instead of a hardware scanner.
@@ -285,7 +290,7 @@ private fun CameraScanCard(onResult: (String) -> Unit, onDismiss: () -> Unit, cl
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.88f)
-                .background(DeepPurple, RoundedCornerShape(16.dp))
+                .background(BasilBackground, RoundedCornerShape(16.dp))
                 .padding(16.dp)
                 .then(
                     if (!closeOnVolumeKeys) Modifier
@@ -315,10 +320,10 @@ private fun CameraScanCard(onResult: (String) -> Unit, onDismiss: () -> Unit, cl
                 "Point the camera at a barcode",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = BasilInk,
                 textAlign = TextAlign.Center
             )
-            TextButton(onClick = onDismiss) { Text("Cancel", color = Color.LightGray) }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = BasilInkMuted) }
         }
     }
 }
@@ -435,6 +440,7 @@ fun CameraViewfinder(onResult: (String) -> Unit, modifier: Modifier = Modifier) 
                     torchOn = !torchOn
                     camera?.cameraControl?.enableTorch(torchOn)
                 },
+                // On the camera's picture, which is dark whatever the theme
                 accentColor = SuccessGreen,
                 modifier = Modifier.align(Alignment.TopEnd),
             )
@@ -498,9 +504,12 @@ fun TorchButton(on: Boolean, onToggle: () -> Unit, accentColor: Color, modifier:
     }
 }
 
-/** The box a viewfinder sits in while its camera starts: the frosted plum of Basil's fields. */
+/**
+ * The box a viewfinder sits in while its camera starts: the frosted plum of Basil's fields,
+ * and plum in the light theme too, as the camera's picture and its white corners are dark.
+ */
 val CameraBoxColor: Color
-    @Composable get() = MaterialTheme.colorScheme.surface
+    @Composable get() = if (LocalBasilPalette.current.isDark) MaterialTheme.colorScheme.surface else DeepPurple
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -512,12 +521,12 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 fun ScannerChoiceScreen(onChoose: (useCamera: Boolean) -> Unit) {
     SetupScaffold {
-        Text("How will you scan?", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+        Text("How will you scan?", style = MaterialTheme.typography.headlineMedium, color = BasilInk, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             "Basil works with a scanner device's built-in barcode reader, a USB or Bluetooth barcode scanner, or this phone's camera. To change this later, use Logout / Disconnect in Settings.",
             textAlign = TextAlign.Center,
-            color = Color.LightGray
+            color = BasilInkMuted
         )
         Spacer(modifier = Modifier.height(32.dp))
         ScannerChoiceCard(
@@ -539,13 +548,13 @@ private fun ScannerChoiceCard(title: String, icon: ImageVector, onClick: () -> U
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.08f), MaterialTheme.shapes.large)
+            .background(BasilInk.copy(alpha = 0.08f), MaterialTheme.shapes.large)
             .clickable(onClick = onClick)
             .padding(20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(32.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = BasilAccent, modifier = Modifier.size(32.dp))
         Spacer(modifier = Modifier.width(16.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = BasilInk, fontWeight = FontWeight.Bold)
     }
 }

@@ -93,13 +93,10 @@ import com.basil.grocyscanner.domain.model.StockGroup
 import com.basil.grocyscanner.domain.model.LifespanState
 import com.basil.grocyscanner.domain.model.LifespanStatus
 import com.basil.grocyscanner.ui.BasilUiState
-import com.basil.grocyscanner.ui.theme.BasilGreenDarkText
-import com.basil.grocyscanner.ui.theme.DarkerHeaderPurple
-import com.basil.grocyscanner.ui.theme.DeepPurple
-import com.basil.grocyscanner.ui.theme.ErrorRed
-import com.basil.grocyscanner.ui.theme.SuccessGreen
 import com.basil.grocyscanner.ui.components.bleedHorizontally
 import com.basil.grocyscanner.ui.components.trimVertically
+import com.basil.grocyscanner.ui.theme.LocalBasilPalette
+import androidx.compose.runtime.ReadOnlyComposable
 
 @Composable
 fun InventoryScreen(
@@ -761,7 +758,7 @@ private fun InventoryItemCard(
     }
 }
 
-private val LifespanWarningAmber = Color(0xFFFFB74D)
+private val LifespanWarningAmber: Color @Composable @ReadOnlyComposable get() = LocalBasilPalette.current.consume
 
 @Composable
 private fun InventoryEmptyCard(

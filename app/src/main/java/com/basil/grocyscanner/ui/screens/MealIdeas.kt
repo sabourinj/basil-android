@@ -11,8 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxScope
 import androidx.activity.compose.BackHandler
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import com.basil.grocyscanner.ui.components.ForwardScannerKeys
 import com.basil.grocyscanner.ui.components.SaladToss
 import androidx.compose.runtime.mutableIntStateOf
@@ -168,8 +168,8 @@ fun MealIdeasSheet(
         modifier = Modifier
             .sheetBelowHeader()
             .testTag("meal_ideas_card"),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
     ) {
         ForwardScannerKeys()
         // The question is only as tall as it needs, and the wait keeps that size; the ideas get the whole sheet
@@ -234,7 +234,7 @@ fun MealIdeasSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    SaladToss(cutout = SheetPurple)
+                    SaladToss(cutout = BasilSheet)
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         state.loadingStep ?: "Looking through your stock…",

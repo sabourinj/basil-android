@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.data.ParentStock
+import com.basil.grocyscanner.ui.theme.BasilInk
+import com.basil.grocyscanner.ui.theme.BasilInkMuted
 
 fun parentStockLabel(parentStock: ParentStock): String {
     val amount = parentStock.otherAmount
@@ -31,7 +33,7 @@ fun parentStockLabel(parentStock: ParentStock): String {
 fun ParentStockBadge(parentStock: ParentStock, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
-            .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(50))
+            .background(BasilInk.copy(alpha = 0.12f), RoundedCornerShape(50))
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -39,13 +41,13 @@ fun ParentStockBadge(parentStock: ParentStock, modifier: Modifier = Modifier) {
         Icon(
             imageVector = Icons.Filled.Inventory2,
             contentDescription = null,
-            tint = Color.LightGray,
+            tint = BasilInkMuted,
             modifier = Modifier.size(14.dp)
         )
         Text(
             text = parentStockLabel(parentStock),
             style = MaterialTheme.typography.labelMedium,
-            color = Color.LightGray,
+            color = BasilInkMuted,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

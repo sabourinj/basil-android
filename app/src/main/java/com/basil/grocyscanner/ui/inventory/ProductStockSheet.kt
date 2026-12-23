@@ -1,7 +1,7 @@
 package com.basil.grocyscanner.ui.inventory
 
-import com.basil.grocyscanner.ui.theme.SheetPurple
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilSheet
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import com.basil.grocyscanner.ui.components.ForwardScannerKeys
 import com.basil.grocyscanner.ui.sheetBelowHeader
 import androidx.compose.foundation.background
@@ -53,10 +53,11 @@ import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.ui.InventoryResultView
 import com.basil.grocyscanner.ui.ScreenLayout
 import com.basil.grocyscanner.ui.parentStockLabel
-import com.basil.grocyscanner.ui.theme.DeepPurple
-import com.basil.grocyscanner.ui.theme.ErrorRed
+import com.basil.grocyscanner.ui.theme.BasilDanger
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
 import com.basil.grocyscanner.viewmodel.ScannerViewModel.AppState
+import com.basil.grocyscanner.ui.theme.BasilInk
+import com.basil.grocyscanner.ui.theme.BasilSunken
 
 /** Which product the Inventory tab's product sheet is for. */
 sealed interface ProductTarget {
@@ -133,9 +134,9 @@ fun ProductStockSheet(
         onDismissRequest = close,
         modifier = Modifier.sheetBelowHeader(),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SheetPurple,
-        scrimColor = SheetScrim,
-        contentColor = Color.White,
+        containerColor = BasilSheet,
+        scrimColor = BasilScrim,
+        contentColor = BasilInk,
     ) {
         ForwardScannerKeys()
         Column(
@@ -175,7 +176,7 @@ fun ProductStockSheet(
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             parentStockLabel(parent),
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = BasilInk.copy(alpha = 0.7f),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.fillMaxWidth().testTag("sheet_parent_stock"),
                         )
@@ -195,7 +196,7 @@ fun ProductStockSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(28.dp))
+                        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = BasilDanger, modifier = Modifier.size(28.dp))
                         Text(s.error, style = MaterialTheme.typography.titleMedium)
                     }
                 }
@@ -208,7 +209,7 @@ fun ProductStockSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = Color.White.copy(alpha = 0.7f))
+                            CircularProgressIndicator(color = BasilInk.copy(alpha = 0.7f))
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 "Loading...",
@@ -227,8 +228,8 @@ fun ProductStockSheet(
 @Composable
 private fun QuantitySteppers(stock: List<SheetStock>, productName: String) {
     Surface(
-        color = Color.Black.copy(alpha = 0.18f),
-        contentColor = Color.White,
+        color = BasilSunken,
+        contentColor = BasilInk,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -240,7 +241,7 @@ private fun QuantitySteppers(stock: List<SheetStock>, productName: String) {
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
                             .height(1.dp)
-                            .background(Color.White.copy(alpha = 0.12f)),
+                            .background(BasilInk.copy(alpha = 0.12f)),
                     )
                 }
                 QuantityStepperRow(row, productName)
@@ -269,10 +270,10 @@ private fun QuantityStepperRow(stock: SheetStock, productName: String) {
                 .testTag("sheet_qty_location"),
         )
         val colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = Color.White,
-            contentColor = DeepPurple,
-            disabledContainerColor = Color.White.copy(alpha = 0.25f),
-            disabledContentColor = DeepPurple.copy(alpha = 0.6f),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+            disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f),
         )
         val where = location?.let { " in $it" }.orEmpty()
         FilledIconButton(
@@ -300,7 +301,7 @@ private fun QuantityStepperRow(stock: SheetStock, productName: String) {
                 Text(
                     text = stock.unit,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = BasilInk.copy(alpha = 0.7f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 72.dp),

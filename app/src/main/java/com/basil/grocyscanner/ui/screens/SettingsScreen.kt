@@ -51,7 +51,7 @@ import com.basil.grocyscanner.domain.model.MealPlanSection
 import com.basil.grocyscanner.domain.model.StockSort
 import com.basil.grocyscanner.domain.model.UNGROUPED_CATEGORY_ID
 import com.basil.grocyscanner.ui.sheetBelowHeader
-import com.basil.grocyscanner.ui.theme.SheetScrim
+import com.basil.grocyscanner.ui.theme.BasilScrim
 import com.basil.grocyscanner.ui.scan.RESULT_FOREVER
 import android.content.Context
 import android.os.VibrationEffect
@@ -156,6 +156,10 @@ import com.basil.grocyscanner.ui.DeviceLocationPicker
 import com.basil.grocyscanner.ui.GeminiModelPicker
 import com.basil.grocyscanner.ui.AttributionsDialog
 import com.basil.grocyscanner.ui.OpenSourceLicensesDialog
+import com.basil.grocyscanner.ui.theme.ThemeChoice
+import com.basil.grocyscanner.ui.theme.isDark
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import com.basil.grocyscanner.ui.modelLabel
 
 /**
@@ -217,6 +221,9 @@ class DeviceSettings(
     // The produce button on Scan, for fruit and vegetables without a barcode
     val isProduceEnabled: Boolean = true,
     val onToggleProduce: (Boolean) -> Unit = {},
+    // Light, dark or as the device is set; this device's alone
+    val theme: ThemeChoice = ThemeChoice.SYSTEM,
+    val onThemeChange: (ThemeChoice) -> Unit = {},
 )
 
 
@@ -569,6 +576,9 @@ fun SettingsSheet(
             SettingRow("Sort order needs attention due date name") {
                 StockSortRow(uiState.settings.stockSort, onStockSortChange)
             },
+            SettingRow("Theme light dark system appearance") {
+                ThemeRow(device.theme, device.onThemeChange)
+            },
         )))
         add(SettingBlock(SettingsSection.STOCK, "locations", "Locations", grocyListRows(
             entries = locations,
@@ -873,7 +883,7 @@ fun SettingsSheet(
         modifier = Modifier.sheetBelowHeader(),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background,
-        scrimColor = SheetScrim,
+        scrimColor = BasilScrim,
     ) {
         LazyColumn(
             modifier = Modifier
@@ -1752,6 +1762,28 @@ private fun StockSortRow(current: StockSort, onChange: (StockSort) -> Unit) {
             selected = current,
             onSelect = onChange,
             testTagPrefix = "stock_sort",
+            modifier = Modifier.padding(start = 38.dp),
+        )
+    }
+}
+
+/** Light, dark or as the device is set, as Basil Web's Theme row offers: kept on this device. */
+@Composable
+private fun ThemeRow(current: ThemeChoice, onChange: (ThemeChoice) -> Unit) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            RowIcon(if (current.isDark()) Icons.Default.DarkMode else Icons.Default.LightMode)
+            RowText("Theme", current.description, modifier = Modifier.weight(1f))
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        ChoiceChips(
+            options = ThemeChoice.entries.map { ChoiceChip(it, it.label) },
+            selected = current,
+            onSelect = onChange,
+            testTagPrefix = "theme",
             modifier = Modifier.padding(start = 38.dp),
         )
     }
