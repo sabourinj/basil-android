@@ -519,6 +519,36 @@ class MoreController(
         }
     }
 
+    /**
+     * Pauses [id] from [from] through [until] (Basil Server's chore_pause): what falls in it is due on the
+     * first day its schedule has afterwards. [from] today or before is from now; [until] null takes it off.
+     */
+    fun pauseChore(id: Int, from: LocalDate?, until: LocalDate?) {
+        if (needsServer("Chores")) return
+        val chore = _chores.value.chores.firstOrNull { it.id == id } ?: return
+        if (_chores.value.isBusy) return
+        val today = LocalDate.now()
+        if (until != null && until.isBefore(today)) {
+            message("That day has already gone by.")
+            return
+        }
+        if (until != null && from != null && until.isBefore(from)) {
+            message("The pause can't end before it starts.")
+            return
+        }
+        _chores.update { it.copy(isBusy = true) }
+        scope.launch {
+            source.setChorePause(id, from?.takeIf { it.isAfter(today) }, until)
+                .onSuccess {
+                    reloadChores(id)
+                    val now = _chores.value.chores.firstOrNull { it.id == id }
+                    message(if (until == null) "${chore.name} isn't paused" else "${now?.let { ChoreSchedule.pauseText(it) } ?: "Paused"}: ${chore.name}")
+                }
+                .onFailure { e -> message("Couldn't pause ${chore.name}: ${e.message}") }
+            _chores.update { it.copy(isBusy = false) }
+        }
+    }
+
     fun consumeChoreUndo() {
         _choreUndo.value = null
     }

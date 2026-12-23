@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
@@ -44,6 +45,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -326,9 +329,11 @@ private fun ChoreCard(chore: Chore, due: ChoreDue, mine: Boolean, enabled: Boole
 @Composable
 private fun ChoreTags(chore: Chore, due: ChoreDue, mine: Boolean) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        when (due.group) {
-            ChoreGroup.OVERDUE -> Tag(due.label, RedContainer, RedContent)
-            ChoreGroup.TODAY, ChoreGroup.SOON -> Tag(due.label, AmberContainer, AmberContent)
+        val pause = ChoreSchedule.pauseText(chore)
+        when {
+            chore.paused && pause != null -> Tag(pause, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, Icons.Default.Pause)
+            due.group == ChoreGroup.OVERDUE -> Tag(due.label, RedContainer, RedContent)
+            due.group == ChoreGroup.TODAY || due.group == ChoreGroup.SOON -> Tag(due.label, AmberContainer, AmberContent)
             else -> Tag(due.label, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
         }
         chore.assigneeName?.let { name ->
@@ -505,9 +510,10 @@ private fun PersonChoreRow(chore: Chore, due: ChoreDue, now: LocalDateTime, enab
             }
         }
         val label = ChoreSchedule.shortDue(chore, due, now)
-        when (due.group) {
-            ChoreGroup.OVERDUE -> Tag(label, RedContainer, RedContent)
-            ChoreGroup.TODAY -> Tag(label, AmberContainer, AmberContent)
+        when {
+            chore.paused -> Tag("Paused", MaterialTheme.colorScheme.background.copy(alpha = 0.6f), MaterialTheme.colorScheme.onSurfaceVariant, Icons.Default.Pause)
+            due.group == ChoreGroup.OVERDUE -> Tag(label, RedContainer, RedContent)
+            due.group == ChoreGroup.TODAY -> Tag(label, AmberContainer, AmberContent)
             else -> Tag(label, MaterialTheme.colorScheme.background.copy(alpha = 0.6f), MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -560,9 +566,13 @@ fun ChoreSheet(
     onSkip: () -> Unit,
     onUndo: (logId: Int) -> Unit,
     onDismiss: () -> Unit,
+    // Basil Server's chore_pause, for someone with Manage on Chores: from (null: now) and until; until null takes it off
+    canPause: Boolean = false,
+    onPause: (from: LocalDate?, until: LocalDate?) -> Unit = { _, _ -> },
 ) {
     val chore = state.open ?: return
     var pickDay by remember { mutableStateOf(false) }
+    var pickPause by remember { mutableStateOf(false) }
     val now = LocalDateTime.now()
     val due = ChoreSchedule.dueOf(chore, now, state.soonDays)
     val mine = state.myUserId != null && chore.assigneeId == state.myUserId
@@ -611,6 +621,16 @@ fun ChoreSheet(
                     }
                 }
             }
+            if (canPause && (chore.nextDue != null || chore.pausedUntil != null)) {
+                OutlinedButton(
+                    onClick = { pickPause = true },
+                    enabled = !state.isBusy,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("chore_sheet_pause"),
+                ) {
+                    Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(if (chore.pausedUntil != null) "Change pause" else "Pause", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                }
+            }
             if (chore.description.isNotBlank()) {
                 Text(chore.description, style = MaterialTheme.typography.bodyMedium)
             }
@@ -620,6 +640,14 @@ fun ChoreSheet(
                 title = chore.schedule,
                 detail = chore.nextDue?.let { "Next: " + it.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault())) },
             )
+            ChoreSchedule.pauseText(chore)?.let { pause ->
+                InfoRow(
+                    icon = { Icon(Icons.Default.Pause, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp)) },
+                    title = pause,
+                    detail = "It isn't due while it's paused, and picks up on its usual schedule afterwards",
+                    modifier = Modifier.testTag("chore_sheet_paused"),
+                )
+            }
             InfoRow(
                 icon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp)) },
                 title = ChoreSchedule.agoText(chore.lastTracked, now.toLocalDate()),
@@ -664,6 +692,71 @@ fun ChoreSheet(
                 onDone(day)
             },
             onDismiss = { pickDay = false },
+        )
+    }
+    if (pickPause) {
+        ChorePauseDialog(
+            from = chore.pausedFrom,
+            until = chore.pausedUntil,
+            onPick = { from, until ->
+                pickPause = false
+                onPause(from, until)
+            },
+            onDismiss = { pickPause = false },
+        )
+    }
+}
+
+/**
+ * The days a chore is paused, from today on: tap the first and the last. The first day alone pauses it
+ * for just that day. Take off pause shows when it's already paused.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChorePauseDialog(from: LocalDate?, until: LocalDate?, onPick: (LocalDate?, LocalDate?) -> Unit, onDismiss: () -> Unit) {
+    // The picker counts in UTC midnights
+    val today = LocalDate.now()
+    fun millis(day: LocalDate) = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    fun day(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+    val todayMillis = millis(today)
+    val state = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = until?.let { millis(maxOf(from ?: today, today)) },
+        initialSelectedEndDateMillis = until?.let { millis(it) },
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis >= todayMillis
+            override fun isSelectableYear(year: Int): Boolean = year >= today.year
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val start = state.selectedStartDateMillis?.let(::day) ?: return@TextButton
+                    onPick(start, state.selectedEndDateMillis?.let(::day) ?: start)
+                },
+                enabled = state.selectedStartDateMillis != null,
+                modifier = Modifier.testTag("chore_pause_save"),
+            ) { Text("Pause") }
+        },
+        dismissButton = {
+            if (until != null) {
+                TextButton(onClick = { onPick(null, null) }, modifier = Modifier.testTag("chore_pause_off")) { Text("Take off pause") }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    ) {
+        DateRangePicker(
+            state = state,
+            title = {
+                Text(
+                    "Pause from and until",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp),
+                )
+            },
+            modifier = Modifier.weight(1f),
         )
     }
 }

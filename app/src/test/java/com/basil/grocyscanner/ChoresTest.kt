@@ -330,4 +330,36 @@ class ChoresTest {
             ChoreMapper.toPeople(users).map { it.name },
         )
     }
+
+    @Test
+    fun `a pause comes from Basil Server and reads as words`() {
+        val chores = ChoreMapper.toChores(
+            current = listOf(
+                GrocyChoreCurrentDto(
+                    choreId = 1, choreName = "Pack snacks", nextEstimatedExecutionTime = "2027-01-05 07:00:00",
+                    pausedUntil = "2027-01-04", isPaused = 1,
+                ),
+                GrocyChoreCurrentDto(
+                    choreId = 2, choreName = "Pack lunch", nextEstimatedExecutionTime = "2027-01-05 07:00:00",
+                    pausedFrom = "2026-12-24", pausedUntil = "2027-01-04", isPaused = 0,
+                ),
+                GrocyChoreCurrentDto(choreId = 3, choreName = "Bins", nextEstimatedExecutionTime = "2026-12-17 07:00:00"),
+            ),
+            definitions = emptyList(),
+            users = emptyList(),
+            locale = locale,
+        )
+        val (snacks, lunch, bins) = chores
+        assertTrue(snacks.paused)
+        assertNull(snacks.pausedFrom)
+        assertEquals(LocalDate.of(2027, 1, 4), snacks.pausedUntil)
+        assertEquals("Paused until Jan 4", ChoreSchedule.pauseText(snacks, locale))
+        // One still to come isn't on yet
+        assertFalse(lunch.paused)
+        assertEquals("Pausing Dec 24 to Jan 4", ChoreSchedule.pauseText(lunch, locale))
+        // grocy, or no pause
+        assertFalse(bins.paused)
+        assertNull(ChoreSchedule.pauseText(bins, locale))
+        assertFalse(GrocyFeatures().chorePause)
+    }
 }

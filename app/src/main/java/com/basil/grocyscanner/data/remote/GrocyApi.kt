@@ -99,6 +99,9 @@ data class GrocySystemInfoDto(
     /** Figures over a period (Basil Server's /basil/dashboard), and a custom entity's Show on Dashboards. */
     val dashboards: Boolean get() = server?.features.orEmpty().contains("dashboards")
 
+    /** A chore can be paused for a stretch of days (Basil Server's chores.paused_from and paused_until). */
+    val chorePause: Boolean get() = server?.features.orEmpty().contains("chore_pause")
+
     /** A meal period can stop being suggested on Plan (meal_plan_sections.suggest). */
     val mealSuggest: Boolean get() = server?.features.orEmpty().contains("meal_suggest")
 
@@ -852,6 +855,11 @@ data class GrocyChoreCurrentDto(
     @SerialName("track_date_only") val trackDateOnly: GrocyIntOrNull = null,
     @SerialName("next_execution_assigned_to_user_id") val nextExecutionAssignedToUserId: GrocyIntOrNull = null,
     @SerialName("next_execution_assigned_user") val nextExecutionAssignedUser: GrocyUserDto? = null,
+    // Basil Server (chore_pause): a pause that hasn't ended (from null: from now), and whether it's on today.
+    // What falls in it is due after it, so next_estimated_execution_time already allows for it.
+    @SerialName("paused_from") val pausedFrom: String? = null,
+    @SerialName("paused_until") val pausedUntil: String? = null,
+    @SerialName("is_paused") val isPaused: GrocyIntOrNull = null,
 )
 
 /** A chore's own definition: its schedule and description. */

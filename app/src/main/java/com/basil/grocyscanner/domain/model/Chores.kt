@@ -31,6 +31,11 @@ data class Chore(
     val consumesProduct: Boolean = false,
     // Who takes turns at it (Grocy's assignment_config); empty when nobody is assigned
     val rotation: List<Int> = emptyList(),
+    // Basil Server: a pause that hasn't ended (from null: from now); [paused] while it's on today.
+    // What falls in it is due after it, and [nextDue] already says so.
+    val pausedFrom: LocalDate? = null,
+    val pausedUntil: LocalDate? = null,
+    val paused: Boolean = false,
 )
 
 /** Someone chores can be assigned to. */
@@ -87,6 +92,14 @@ object ChoreSchedule {
             ?: runCatching { LocalDate.parse(clean.take(10)).atStartOfDay() }.getOrNull()
             ?: return null
         return parsed.takeIf { it.year < NEVER_YEAR }
+    }
+
+    /** "Paused until Jan 4", or a pause still to come, "Pausing Dec 24 to Jan 4"; null for none. */
+    fun pauseText(chore: Chore, locale: Locale = Locale.getDefault()): String? {
+        val until = chore.pausedUntil ?: return null
+        val day = DateTimeFormatter.ofPattern("MMM d", locale)
+        val from = chore.pausedFrom
+        return if (chore.paused || from == null) "Paused until ${until.format(day)}" else "Pausing ${from.format(day)} to ${until.format(day)}"
     }
 
     /** Grocy's format for a tracked time. */

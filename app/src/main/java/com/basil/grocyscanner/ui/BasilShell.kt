@@ -1104,6 +1104,9 @@ fun BasilShell(
             onDone = { day -> chores.openId?.let { viewModel.more.trackChore(it, day = day) } },
             onSkip = { chores.openId?.let { viewModel.more.trackChore(it, skipped = true) } },
             onUndo = { logId -> chores.openId?.let { viewModel.more.undoChore(logId, it) } },
+            // Pausing changes the chore itself, so it needs Manage on Chores, as on Basil Web
+            canPause = features.chorePause && features.can("chores", "manage"),
+            onPause = { from, until -> chores.openId?.let { viewModel.more.pauseChore(it, from, until) } },
             onDismiss = viewModel.more::closeChore,
         )
     }
