@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.more
 
+import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -22,7 +23,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -64,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -121,13 +127,24 @@ fun CookingMode(
     }
 }
 
-/** The dialog's window: edge to edge, system bars out of the way until swiped in, and the screen kept on. */
+/**
+ * The dialog's window: edge to edge, into the camera's cutout too, system bars out of the way until
+ * swiped in, and the screen kept on. A dialog stays out of the cutout unless told otherwise: it then
+ * started below it, leaving a black band at the top and pushing its last row off the bottom.
+ */
 @Composable
 private fun FullScreenWindow() {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
     DisposableEffect(window) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -179,7 +196,7 @@ private fun CookingPages(
             .testTag("cooking_mode"),
     ) {
         // The recipe's picture: the left third, beside the steps, where there's room (wide and not tall),
-        // else a small round one by its name, as on Basil Web
+        // else a slice of it behind the header, up to the top edge
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val picture = recipe.pictureUrl
         val wide = picture != null && maxWidth >= 760.dp && maxWidth >= maxHeight
@@ -192,21 +209,33 @@ private fun CookingPages(
                 modifier = Modifier.weight(1f).fillMaxHeight().background(BasilSheet).testTag("cooking_picture"),
             )
         }
-        Column(modifier = Modifier.weight(2f).fillMaxHeight().safeDrawingPadding()) {
+        Column(modifier = Modifier.weight(2f).fillMaxHeight()) {
+            Box(Modifier.fillMaxWidth()) {
+            if (picture != null && !wide) {
+                AsyncImage(
+                    model = picture,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize().testTag("cooking_picture_slice"),
+                )
+                // Darker at the top for the status bar, into the page's colour at the bottom, so the text reads
+                Box(
+                    Modifier.matchParentSize().background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.55f),
+                            0.45f to BasilHeader.copy(alpha = 0.6f),
+                            1f to BasilHeader,
+                        ),
+                    ),
+                )
+            }
+            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = if (picture != null && !wide) 12.dp else 4.dp),
             ) {
                 IconButton(onClick = onClose, modifier = Modifier.testTag("cooking_close")) {
                     Icon(Icons.Default.Close, contentDescription = "Leave cooking mode", tint = BasilInk)
-                }
-                if (picture != null && !wide) {
-                    AsyncImage(
-                        model = picture,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.padding(end = 10.dp).size(40.dp).clip(CircleShape).background(BasilSheet).testTag("cooking_picture_small"),
-                    )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -239,6 +268,9 @@ private fun CookingPages(
                 trackColor = BasilBackground,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
             )
+            }
+            }
+            Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -290,6 +322,7 @@ private fun CookingPages(
                     modifier = Modifier.size(64.dp).testTag("cooking_next"),
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = BasilAccent, contentColor = BasilOnAccent),
                 ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next step", modifier = Modifier.size(30.dp)) }
+            }
             }
         }
         }
@@ -414,7 +447,8 @@ private fun IngredientsPanel(
             .fillMaxHeight(0.7f)
             .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
             .background(BasilSheet)
-            .safeDrawingPadding()
+            // It sits at the bottom: clear of the navigation bar and the sides, not the camera at the top
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .testTag("cooking_ingredients_panel"),
     ) {
         Row(
