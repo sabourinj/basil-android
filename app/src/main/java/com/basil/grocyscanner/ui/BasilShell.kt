@@ -279,10 +279,10 @@ fun BasilShell(
     LaunchedEffect(features, selectedTab) {
         if (!features.shows(selectedTab)) BasilTab.barTabs.firstOrNull { features.shows(it) }?.let(onSelectTab)
     }
-    // A page Grocy has turned off goes back to More's list
+    // A page Grocy has turned off, or this user can't see, goes back to More's list
     LaunchedEffect(features, morePage) {
         if ((morePage == MorePage.RECIPES && !features.recipes) || (morePage == MorePage.CHORES && !features.chores) ||
-            (morePage == MorePage.DASHBOARDS && !features.dashboards)
+            (morePage == MorePage.DASHBOARDS && !features.dashboardsPage)
         ) morePage = MorePage.HUB
     }
     // Each entity has a search of its own
@@ -346,7 +346,7 @@ fun BasilShell(
         (if (features.recipes) listOf(recipesItem()) else emptyList()) +
         (if (features.chores) listOf(choresItem()) else emptyList()) +
         entities.entities.map { entityItem(it.id, it.label, it.iconClass) } +
-        (if (features.dashboards) listOf(dashboardsItem()) else emptyList())
+        (if (features.dashboardsPage) listOf(dashboardsItem()) else emptyList())
     val arranged = NavOrder.arrange(navItems, navOrder) { it.id }
     val barItems = arranged.take(NavOrder.BAR)
     val moreItems = arranged.drop(NavOrder.BAR)

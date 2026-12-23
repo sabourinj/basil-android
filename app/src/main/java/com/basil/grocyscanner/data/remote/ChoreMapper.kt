@@ -66,6 +66,12 @@ data class GrocyFeatures(
     val scan: Boolean get() = can("stock", "edit")
     val shoppingList: Boolean get() = can("shopping_list", "view")
 
+    /**
+     * The Dashboards page shows where the server has it and this user isn't None on it (Basil Server
+     * 0.8.17). [dashboards] alone is the server's feature, which a custom entity's Show on Dashboards needs.
+     */
+    val dashboardsPage: Boolean get() = dashboards && can("dashboards", "view")
+
     /** A custom entity's level key. */
     fun canEntity(id: Int, level: String): Boolean = can("entity:$id", level)
 

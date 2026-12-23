@@ -38,6 +38,20 @@ class ModuleAccessTest {
     }
 
     @Test
+    fun dashboardsFollowTheirLevel() {
+        val on = GrocyFeatures(dashboards = true)
+        // An older server lists no level: Edit, the default
+        assertTrue(on.withModules(mapOf("stock" to "edit")).dashboardsPage)
+        assertTrue(on.withModules(mapOf("dashboards" to "view")).dashboardsPage)
+        // None hides the page, but a custom entity's Show on Dashboards still has the server's feature
+        val none = on.withModules(mapOf("dashboards" to "none"))
+        assertFalse(none.dashboardsPage)
+        assertTrue(none.dashboards)
+        // A server without Dashboards has no page, whatever the level
+        assertFalse(GrocyFeatures().withModules(mapOf("dashboards" to "manage")).dashboardsPage)
+    }
+
+    @Test
     fun aServerFlagStaysOff() {
         val features = GrocyFeatures(recipes = false).withModules(mapOf("recipes" to "manage"))
         assertFalse(features.recipes)
