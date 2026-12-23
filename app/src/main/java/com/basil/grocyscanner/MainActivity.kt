@@ -59,6 +59,7 @@ import com.basil.grocyscanner.ui.theme.ThemeChoice
 import com.basil.grocyscanner.ui.theme.isDark
 import android.graphics.drawable.ColorDrawable
 import com.basil.grocyscanner.data.GrocyScanApi
+import com.basil.grocyscanner.data.remote.ActAs
 import com.basil.grocyscanner.data.remote.GrocyClientFactory
 import com.basil.grocyscanner.data.UserfieldCreateRequest
 import com.basil.grocyscanner.ui.CameraScanning
@@ -848,6 +849,29 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         }
     }
 
+    // Acting as someone (Act as), as Basil Web checks on loading: when Basil Server no longer lets this
+    // key act as them (they're gone, or its user is no longer an admin), be yourself again. Offline,
+    // the acting stands. Otherwise the names it gives go on the banner.
+    private suspend fun checkActing(url: String, token: String) {
+        val prefs = SecurePrefs.get(this)
+        val session = ActAs.session.value ?: return
+        if (ActAs.userIdFor(token) == null) {
+            // Started on another key: nothing of it applies here
+            ActAs.stop(prefs)
+            return
+        }
+        val answer = runCatching { GrocyClientFactory.create(url, token).getAdminMe() }
+        val me = answer.getOrNull()
+        val code = (answer.exceptionOrNull() as? com.basil.grocyscanner.data.remote.GrocyHttpException)?.code
+        if (me == null && code == null) return
+        if (ActAs.refused(code, me?.actingBy != null)) {
+            Log.w("BasilDebug", "Basil Server no longer lets this key act as user ${session.userId}")
+            (application as BasilApplication).changeActing(null, "")
+            return
+        }
+        if (me != null) ActAs.rename(prefs, me.user?.let(ActAs::nameOf) ?: session.name, me.actingBy?.let(ActAs::nameOf) ?: session.by)
+    }
+
     // The user's menu order follows them: Basil Server keeps it, and this device saves changes there
     private suspend fun loadNavOrder(url: String, token: String, prefs: android.content.SharedPreferences) {
         val api = GrocyClientFactory.create(url, token)
@@ -910,6 +934,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         StartScreen.serverSave = null
 
         lifecycleScope.launch {
+            checkActing(url, token)
             // The tab screens read Grocy on their own; point them at the same server
             (application as BasilApplication).syncGrocyConnection(url, token)
             // Whether Basil Server offers its Gemini key, and looks up unknown barcodes, can change:
@@ -926,7 +951,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
                     loadUserOptions(url, token, info.userOptions, prefs)
-                    if (info.keyNames) nameKey(url, token, prefs)
+                    // Acting as someone else names nothing of theirs
+                    if (info.keyNames && !ActAs.acting) nameKey(url, token, prefs)
                     if (info.navOrder) loadNavOrder(url, token, prefs)
                     if (info.startScreen) loadStartScreen(url, token, prefs)
                     attachViewPrefs(url, token, info.viewPrefs, prefs)

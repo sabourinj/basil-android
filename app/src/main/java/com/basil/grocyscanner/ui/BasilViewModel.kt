@@ -1327,6 +1327,18 @@ class BasilViewModel(
 
     suspend fun revokeApiKey(id: Int): Result<Unit> = repository.serverLists.revokeApiKey(id)
 
+    /** Everyone an admin may act as on Basil Server: its users but themself. */
+    suspend fun actAsChoices(): Result<List<com.basil.grocyscanner.data.remote.ActAs.Choice>> =
+        repository.serverLists.actAsChoices(_serverLists.value.account?.userId)
+
+    /** Acts as [choice], or stops (null); Basil then starts again as them, as Basil Web reloads. */
+    fun changeActing(choice: com.basil.grocyscanner.data.remote.ActAs.Choice?) {
+        val app = appContext.applicationContext as? com.basil.grocyscanner.BasilApplication ?: return
+        // Starting: the admin is who's signed in now; stopping needs no name
+        val by = _serverLists.value.account?.userName.orEmpty()
+        viewModelScope.launch { app.changeActing(choice, by) }
+    }
+
     /**
      * Adds ([id] null) or changes one of Grocy's locations, product groups or meal plan
      * sections; [name] is what the message calls it.

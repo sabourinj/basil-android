@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.data.repository
 
 import com.basil.grocyscanner.data.local.SettingsDataStore
+import com.basil.grocyscanner.data.remote.ActAs
 import com.basil.grocyscanner.data.remote.GrocyApi
 import com.basil.grocyscanner.data.remote.GrocyClientFactory
 import com.basil.grocyscanner.domain.model.ApiKeyInfo
@@ -45,7 +46,8 @@ class ServerListsSource(private val settingsStore: SettingsDataStore) {
                         isAdmin = m.isAdmin,
                         userId = m.user?.id,
                         publicUrl = m.publicUrl?.takeIf { it.isNotBlank() },
-                        actingBy = m.actingBy?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.username },
+                        actingBy = m.actingBy?.let { ActAs.nameOf(it) },
+                        userName = m.user?.let { ActAs.nameOf(it) },
                     )
                 },
                 loaded = true,
@@ -57,6 +59,9 @@ class ServerListsSource(private val settingsStore: SettingsDataStore) {
     suspend fun apiKeys(): Result<List<ApiKeyInfo>> = call { api ->
         api.getApiKeys().map { ApiKeyInfo(it.id, it.description, it.userId, it.keyType, it.lastUsed, it.preview) }
     }
+
+    /** Everyone an admin may act as: the server's users but [myId]. */
+    suspend fun actAsChoices(myId: Int?): Result<List<ActAs.Choice>> = call { api -> ActAs.choices(api.getUsers(), myId) }
 
     suspend fun revokeApiKey(id: Int): Result<Unit> = call { api ->
         api.revokeApiKey(id).orThrow()

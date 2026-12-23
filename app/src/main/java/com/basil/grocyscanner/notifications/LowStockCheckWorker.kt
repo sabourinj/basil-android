@@ -30,6 +30,8 @@ class LowStockCheckWorker(
         if (!settings.notificationsEnabled && !settings.expiringAlertsEnabled) {
             return Result.success()
         }
+        // Alerts are the admin's own: none while acting as someone else
+        if (com.basil.grocyscanner.data.remote.ActAs.acting) return Result.success()
 
         return checkGrocyAlerts(settings)
     }

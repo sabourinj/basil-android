@@ -45,6 +45,8 @@ data class GrocyFeatures(
     val priceTracking: Boolean = true,
     // The server is Basil Server, not grocy
     val basilServer: Boolean = false,
+    // Basil Server: an admin may act as another user (act_as)
+    val actAs: Boolean = false,
 ) {
     /** Whether this user has at least [level] ("view", "edit" or "manage") in [module]. */
     fun can(module: String, level: String): Boolean {
