@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.outlined.TakeoutDining
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EventAvailable
@@ -91,9 +92,19 @@ import java.time.LocalTime
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** The Plan tab's way in to meal ideas: Gemini, from what's in stock. */
+/**
+ * The Plan tab's way in to meal ideas: recipes stock covers ([cookable]), each opened by a tap
+ * ([onOpenRecipe]) or planned ([onPlanRecipe]), and Gemini's ideas from what's in stock.
+ */
 @Composable
-fun MealIdeasCard(aiAvailable: Boolean, isLoading: Boolean, onSuggest: () -> Unit) {
+fun MealIdeasCard(
+    aiAvailable: Boolean,
+    isLoading: Boolean,
+    onSuggest: () -> Unit,
+    cookable: List<com.basil.grocyscanner.domain.model.Recipe> = emptyList(),
+    onOpenRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)? = null,
+    onPlanRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)? = null,
+) {
     // Sunk into the page, not outlined: a helper beside the meals, quieter than they are
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -108,13 +119,14 @@ fun MealIdeasCard(aiAvailable: Boolean, isLoading: Boolean, onSuggest: () -> Uni
             Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("What can I make?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Text(
+                if (cookable.isEmpty()) Text(
                     if (aiAvailable) "Meal ideas from your stock, using what's expiring first" else "Turn on Gemini AI in Settings for meal ideas",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            FilledTonalButton(
+            // With recipes to show, Suggest is the row's first card instead
+            if (cookable.isEmpty()) FilledTonalButton(
                 onClick = onSuggest,
                 enabled = aiAvailable && !isLoading,
                 colors = HelperButtonColors(),
@@ -127,8 +139,101 @@ fun MealIdeasCard(aiAvailable: Boolean, isLoading: Boolean, onSuggest: () -> Uni
                 Text("Suggest")
             }
         }
+        if (cookable.isNotEmpty()) CookableShelf(cookable, aiAvailable, isLoading, onSuggest, onOpenRecipe, onPlanRecipe)
     }
 }
+
+/**
+ * Recipes stock covers, as picture cards in a row that scrolls sideways, after a Suggest card
+ * when Gemini is on: tapping one opens its recipe, as a meal on the plan does; Plan puts it in a meal.
+ */
+@Composable
+private fun CookableShelf(
+    cookable: List<com.basil.grocyscanner.domain.model.Recipe>,
+    aiAvailable: Boolean,
+    isLoading: Boolean,
+    onSuggest: () -> Unit,
+    onOpenRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)?,
+    onPlanRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)?,
+) {
+    val cardShape = RoundedCornerShape(18.dp)
+    val outline = MaterialTheme.colorScheme.outline
+    androidx.compose.foundation.lazy.LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().testTag("plan_cookable"),
+    ) {
+        if (aiAvailable) item(key = "ask") {
+            Card(
+                onClick = onSuggest,
+                enabled = !isLoading,
+                shape = cardShape,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, outline.copy(alpha = 0.35f)),
+                modifier = Modifier.width(CookableCardWidth).height(CookableCardHeight).testTag("plan_suggest_meals"),
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(10.dp),
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(24.dp))
+                    Text(if (isLoading) "Working…" else "Suggest", style = MaterialTheme.typography.titleSmall)
+                    Text("New ideas from Gemini", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        items(cookable, key = { "recipe_${it.id}" }) { recipe ->
+            val open = onOpenRecipe?.let { { it(recipe) } }
+            Card(
+                onClick = { open?.invoke() },
+                enabled = open != null,
+                shape = cardShape,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, disabledContainerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, outline.copy(alpha = 0.35f)),
+                modifier = Modifier.width(CookableCardWidth).height(CookableCardHeight).testTag("plan_cookable_${recipe.id}"),
+            ) {
+                val fallback: @Composable () -> Unit = {
+                    Box(modifier = Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Restaurant, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(96.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    if (recipe.pictureUrl != null) {
+                        coil.compose.SubcomposeAsyncImage(
+                            model = recipe.pictureUrl,
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            loading = { fallback() },
+                            error = { fallback() },
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    } else {
+                        fallback()
+                    }
+                }
+                Column(modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp).weight(1f)) {
+                    Text(recipe.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(com.basil.grocyscanner.domain.model.Cookable.note(recipe), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    Spacer(Modifier.weight(1f))
+                    if (onPlanRecipe != null) FilledTonalButton(
+                        onClick = { onPlanRecipe(recipe) },
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.height(36.dp).testTag("plan_cookable_plan_${recipe.id}"),
+                    ) {
+                        Icon(Icons.Default.EventAvailable, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Plan")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val CookableCardWidth = 150.dp
+private val CookableCardHeight = 212.dp
 
 // The buttons on the Plan tab's cards (Suggest, Plan, Done) share one width, so they line up
 internal val MealCardButtonWidth = 88.dp

@@ -104,6 +104,9 @@ class GrocyHouseholdSource(
             fieldScan = info?.fieldScan == true,
             fieldLookup = info?.fieldLookup == true,
             fieldLog = info?.fieldLog == true,
+            userFields = info?.userFields == true,
+            mealSuggest = info?.mealSuggest == true,
+            labelSwitch = info?.labelSwitch == true,
             itemLabels = info?.itemLabels == true,
             codesOnCards = info?.codesOnCards == true,
             recipeSteps = info?.recipeSteps == true,
@@ -117,7 +120,7 @@ class GrocyHouseholdSource(
         val settings = settingsStore.getCurrentSettings()
         if (!settings.isGrocyConfigured) return@withContext null to null
         val menu = cache.readMenu(settings.grocyServerUrl, accountOf(settings.grocyApiKey)) ?: return@withContext null to null
-        val entities = menu.entities?.let { runCatching { EntityMapper.toEntities(it, menu.fields) }.getOrNull() }
+        val entities = menu.entities?.let { runCatching { EntityMapper.withPeople(EntityMapper.toEntities(it, menu.fields), EntityMapper.toPeople(menu.users)) }.getOrNull() }
         menu.features to entities
     }
 
@@ -238,9 +241,17 @@ class GrocyHouseholdSource(
             val read = entities.await()
             val readFields = fields.await()
             saveMenu { it.copy(entities = read, fields = readFields.filter { f -> f.entity.startsWith("userentity-") }) }
-            EntityMapper.toEntities(read, readFields)
+            val mapped = EntityMapper.toEntities(read, readFields)
+            // A People field offers, and names, the household's people
+            if (mapped.none { e -> e.fields.any { it.type == com.basil.grocyscanner.domain.model.UserField.PEOPLE } }) return@coroutineScope mapped
+            val users = runCatchingIo { api.getUsers() } ?: emptyList()
+            saveMenu { it.copy(users = users) }
+            EntityMapper.withPeople(mapped, EntityMapper.toPeople(users))
         }
     }
+
+    /** What changing a field into a People field would keep: items that keep someone, and names that match no one. */
+    suspend fun peoplePreview(fieldId: Int): Result<com.basil.grocyscanner.data.remote.PeoplePreviewDto> = call { api -> api.getPeoplePreview(fieldId) }
 
     /**
      * [entity]'s items with their values. Basil Server sends the values with the list; from
@@ -311,7 +322,7 @@ class GrocyHouseholdSource(
         iconClass: String? = null,
     ): Result<Unit> = call { api ->
         val body = entityBody(caption, description, inMenu, iconClass = iconClass)
-        val labels = numbering?.let { ItemLabels.entityFields(it.prefix, it.next, it.codesOnCards) }.orEmpty()
+        val labels = numbering?.let { ItemLabels.entityFields(it.prefix, it.next, it.codesOnCards, it.printLabels) }.orEmpty()
         api.updateUserEntity(id, JsonObject(body + labels)).orThrow()
         Unit
     }

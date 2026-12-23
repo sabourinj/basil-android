@@ -311,6 +311,8 @@ class ServerSettings(
     val revokeApiKey: suspend (Int) -> Result<Unit>,
     // Basil Server lets admins act as another user (act_as)
     val actAs: Boolean = false,
+    // Basil Server: a meal period can stop being suggested on Plan (meal_suggest)
+    val mealSuggest: Boolean = false,
     val loadActAsChoices: suspend () -> Result<List<ActAs.Choice>> = { Result.success(emptyList()) },
     // Acts as the one picked, or stops (null); Basil starts again as them
     val onActAs: (ActAs.Choice?) -> Unit = {},
@@ -397,7 +399,8 @@ fun SettingsSheet(
         .mapNotNull { group ->
             group.id.toIntOrNull()?.let { ListEdit(GrocyEntity.PRODUCT_GROUPS, it, group.name, strategy = group.expirationStrategy) }
         }
-    val meals = mealSections.map { ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, it.id, it.name, timeInfo = it.timeInfo.orEmpty()) }
+    val canSuggest = server?.mealSuggest == true
+    val meals = mealSections.map { ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, it.id, it.name, timeInfo = it.timeInfo.orEmpty(), suggest = it.suggest, canSuggest = canSuggest) }
     val dueSoonDays = uiState.settings.expiringSoonDays
     val lists = server?.lists ?: ServerLists()
     val units = lists.sortedUnits.map {
@@ -705,10 +708,10 @@ fun SettingsSheet(
         ) + grocyListRows(
             entries = meals,
             icon = { Icons.Default.Restaurant },
-            subtitle = { it.timeInfo.ifBlank { null } },
+            subtitle = { listOfNotNull(it.timeInfo.ifBlank { null }, "Not suggested".takeIf { _ -> it.canSuggest && !it.suggest }).joinToString(" · ").ifBlank { null } },
             addLabel = "Add meal",
             onEdit = { editing = it },
-            onAdd = { editing = ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, null, "") },
+            onAdd = { editing = ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, null, "", canSuggest = canSuggest) },
             onMove = { entry, by ->
                 val ids = meals.mapNotNull { it.id }.toMutableList()
                 val from = ids.indexOf(entry.id)
@@ -1688,6 +1691,9 @@ private data class ListEdit(
     val name: String,
     val isFreezer: Boolean = false,
     val timeInfo: String = "",
+    // A meal Plan offers to fill when it's open, where the server has the setting ([canSuggest])
+    val suggest: Boolean = true,
+    val canSuggest: Boolean = false,
     val strategy: String? = null,
     // A unit's plural; a unit's or store's description, and what it was, so it's only sent when changed
     // (grocy keeps it as HTML, which plain text would replace)
@@ -1733,6 +1739,7 @@ private data class ListEdit(
         GrocyEntity.MEAL_PLAN_SECTIONS -> buildMap {
             put("name", name)
             put("time_info", timeInfo.ifBlank { null })
+            if (canSuggest) put("suggest", if (suggest) 1 else 0)
             if (id == null) put("sort_number", (mealCount + 1) * 10)
         }
         GrocyEntity.QUANTITY_UNITS -> buildMap {
@@ -1897,6 +1904,7 @@ private fun ListEditDialog(
     var name by remember(edit) { mutableStateOf(edit.name) }
     var freezer by remember(edit) { mutableStateOf(edit.isFreezer) }
     var time by remember(edit) { mutableStateOf(edit.timeInfo) }
+    var suggest by remember(edit) { mutableStateOf(edit.suggest) }
     var strategy by remember(edit) { mutableStateOf(edit.strategy ?: STRATEGIES.first().first) }
     var plural by remember(edit) { mutableStateOf(edit.plural) }
     var description by remember(edit) { mutableStateOf(edit.description) }
@@ -1999,6 +2007,17 @@ private fun ListEditDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (edit.canSuggest) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Suggest meals", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Off, Plan doesn't offer to fill it when it's open, as for snacks or desserts planned now and then. You can still add to it with +.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = suggest, onCheckedChange = { suggest = it }, modifier = Modifier.testTag("settings_meal_suggest"))
+                    }
                 }
             }
         },
@@ -2007,7 +2026,7 @@ private fun ListEditDialog(
                 onClick = {
                     onSave(
                         edit.copy(
-                            name = name.trim(), isFreezer = freezer, timeInfo = time.trim(), strategy = strategy,
+                            name = name.trim(), isFreezer = freezer, timeInfo = time.trim(), suggest = suggest, strategy = strategy,
                             plural = plural.trim(), description = description.trim(),
                         )
                     )

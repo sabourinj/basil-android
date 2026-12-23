@@ -912,7 +912,7 @@ private fun FieldInput(
                 modifier = Modifier.testTag("entity_field_${field.name}"),
             )
         }
-        UserField.PRESET, UserField.CHECKLIST -> PickInput(field, label, value, onChange)
+        UserField.PRESET, UserField.CHECKLIST, UserField.PEOPLE -> PickInput(field, label, value, onChange)
         UserField.DATE, UserField.DATETIME -> DateInput(field, label, value, onChange)
         UserField.IMAGE -> PictureInput(label, value, picture, onPicture, serverUrl)
         UserField.FILE -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -985,7 +985,7 @@ private fun PickInput(field: UserField, label: String, value: String, onChange: 
                 modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 Text(
-                    summary ?: "None",
+                    summary ?: if (field.type == UserField.PEOPLE) "No one" else "None",
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (summary == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
@@ -999,13 +999,13 @@ private fun PickInput(field: UserField, label: String, value: String, onChange: 
         }
         if (open) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (field.type == UserField.CHECKLIST) {
+                if (field.picksMany) {
                     val on = EntityValues.checklistOf(value)
-                    field.options.forEach { option ->
-                        FilterChip(selected = option in on, onClick = { onChange(EntityValues.toggleChecklist(value, option)) }, label = { Text(option) })
+                    field.choices.forEach { (option, shown) ->
+                        FilterChip(selected = option in on, onClick = { onChange(EntityValues.toggleChecklist(value, option)) }, label = { Text(shown) })
                     }
                 } else {
-                    field.options.forEach { option ->
+                    field.choices.forEach { (option, shown) ->
                         // A second tap clears it
                         FilterChip(
                             selected = option == value,
@@ -1013,7 +1013,7 @@ private fun PickInput(field: UserField, label: String, value: String, onChange: 
                                 onChange(if (option == value) "" else option)
                                 if (option != value) open = false
                             },
-                            label = { Text(option) },
+                            label = { Text(shown) },
                         )
                     }
                 }

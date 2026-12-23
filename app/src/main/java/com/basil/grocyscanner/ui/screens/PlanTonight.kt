@@ -91,7 +91,8 @@ internal fun planPage(week: MealPlanWeek, today: LocalDate, now: LocalTime): Pla
             if (i <= from) return@forEachIndexed
             val entries = day?.sections?.firstOrNull { it.id == section.id }?.entries.orEmpty()
             val past = mealIsOver(date, section.timeInfo, today, now, sections)
-            if (entries.isNotEmpty() || (!past && !date.isBefore(today))) meals += DayMeal(MealPeriod(date, section.id), section, entries, past)
+            // An open meal shows to add to, unless its period isn't suggested (Basil Server's meal_suggest)
+            if (entries.isNotEmpty() || (section.suggest && !past && !date.isBefore(today))) meals += DayMeal(MealPeriod(date, section.id), section, entries, past)
         }
         return meals
     }

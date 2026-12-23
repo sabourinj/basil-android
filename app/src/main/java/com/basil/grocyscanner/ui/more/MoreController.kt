@@ -866,10 +866,16 @@ class MoreController(
             return
         }
         _entities.update { it.copy(field = open.copy(error = null)) }
+        // A field changed into People, or out of it, holds new values: the server converted them
+        val was = open.fieldId?.let { id -> entity.fields.firstOrNull { it.id == id }?.type }
+        val converts = was != null && was != draft.savedType && com.basil.grocyscanner.domain.model.UserField.PEOPLE in setOf(was, draft.savedType)
         changeFields("Couldn't save the field", onFailure = { text ->
             _entities.update { s -> s.copy(field = s.field?.copy(error = FieldProblem(text))) }
-        }) { source.saveField(entity, open.fieldId, draft, _features.value) }
+        }) { source.saveField(entity, open.fieldId, draft, _features.value).onSuccess { if (converts) loadItems(entity.id) } }
     }
+
+    /** What changing field [fieldId] into a People field would keep (Basil Server's user_fields). */
+    suspend fun peoplePreview(fieldId: Int) = source.peoplePreview(fieldId)
 
     /** Clears what stopped the field's last save, once it's being changed. */
     fun clearFieldError() = _entities.update { s -> s.field?.takeIf { it.error != null }?.let { s.copy(field = it.copy(error = null)) } ?: s }

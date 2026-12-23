@@ -205,6 +205,8 @@ fun PlanScreen(
     // A meal tapped: opens its recipe's card or its product, and says whether it could (as on Basil Web).
     // Otherwise a note's instructions open under it, or its ⋯ menu opens.
     onOpenEntry: (MealPlanEntry) -> Boolean = { false },
+    // A recipe in What can I make? tapped: opens its card, as a meal's does; null when recipes can't be seen
+    onOpenRecipe: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val today = LocalDate.now()
@@ -227,6 +229,12 @@ fun PlanScreen(
     var moving by remember { mutableStateOf<MealPlanEntry?>(null) }
     // A leftover being planned, and the open meal it was offered in
     var placingLeftover by remember { mutableStateOf<Pair<com.basil.grocyscanner.domain.model.InventoryItem, MealSlot>?>(null) }
+    // A recipe from What can I make? being planned, and the open meal it was offered in
+    var placingRecipe by remember { mutableStateOf<Pair<com.basil.grocyscanner.domain.model.Recipe, MealSlot>?>(null) }
+    // What can I make? needs the recipes, and keeps its order while the app is open
+    if (onOpenRecipe != null) LaunchedEffect(Unit) { if (recipes.isEmpty()) onLoadRecipes() }
+    val shuffle = remember { mutableMapOf<Int, Double>() }
+    val cookable = remember(recipes) { com.basil.grocyscanner.domain.model.Cookable.of(recipes, { id -> shuffle.getOrPut(id) { Math.random() } }) }
     // Leftovers sent to Grocy: their buttons stay off until the plan reloads without them
     var plannedLeftovers by remember { mutableStateOf(setOf<String>()) }
     var deleting by remember { mutableStateOf<MealPlanEntry?>(null) }
@@ -511,6 +519,9 @@ fun PlanScreen(
                                     aiAvailable = aiAvailable,
                                     isLoading = mealIdeas.isLoading,
                                     onSuggest = { onSuggestMeals(cards.slot) },
+                                    cookable = if (onOpenRecipe != null) cookable else emptyList(),
+                                    onOpenRecipe = onOpenRecipe?.let { open -> { r -> open(r.id) } },
+                                    onPlanRecipe = if (canAdd) ({ r -> placingRecipe = r to cards.slot }) else null,
                                 )
                             }
                         }
@@ -581,6 +592,24 @@ fun PlanScreen(
                 onDismiss = onDismissMealIdeas,
             )
         }
+    }
+
+    placingRecipe?.let { (recipe, open) ->
+        val sections = state.week?.sections.orEmpty()
+        MealSlotSheet(
+            title = "Plan ${recipe.name}",
+            note = null,
+            startDay = open.date,
+            startSectionId = open.section?.id,
+            sections = sections,
+            today = today,
+            actionLabel = "Plan",
+            onPick = { day, sectionId ->
+                placingRecipe = null
+                onAddToPlan(MealPlanAddition.Recipe(recipe.id, recipe.servings.takeIf { it > 0 } ?: 1.0, recipe.name), day, sections.firstOrNull { it.id == sectionId })
+            },
+            onDismiss = { placingRecipe = null },
+        )
     }
 
     placingLeftover?.let { (item, open) ->
