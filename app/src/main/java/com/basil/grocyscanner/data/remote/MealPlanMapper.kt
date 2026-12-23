@@ -95,6 +95,7 @@ object MealPlanMapper {
                 MealPlanEntry(
                     id = row.id,
                     kind = MealPlanKind.RECIPE,
+                    recipeId = recipe.id,
                     title = recipe.name?.takeIf { it.isNotBlank() } ?: "Recipe #${recipe.id}",
                     detail = servings?.let { formatServings(it) },
                     imageUrl = GrocyMapper.buildRecipePictureUrl(serverUrl, recipe.pictureFileName),

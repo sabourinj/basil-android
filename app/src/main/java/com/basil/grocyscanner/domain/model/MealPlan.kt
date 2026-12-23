@@ -155,6 +155,8 @@ data class MealPlanEntry(
     val sectionId: Int? = null,
     // Products only: which one, for whether it's still in stock
     val productId: Int? = null,
+    // Recipes only: which one, to open its card when the meal is tapped
+    val recipeId: Int? = null,
     // How much of it the meal takes in its stock unit; null when it's planned in another unit
     val stockNeeded: Double? = null,
     // From the school's menu (Basil Server): it stays on the school's day, and is hidden, not deleted
