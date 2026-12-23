@@ -312,7 +312,7 @@ fun RecipeSheet(
                     modifier = Modifier.weight(1f).height(48.dp).testTag("recipe_cook"),
                 ) {
                     Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Cook it", modifier = Modifier.padding(start = 6.dp))
+                    Text("Use ingredients", modifier = Modifier.padding(start = 6.dp))
                 }
                 OutlinedButton(
                     onClick = onShopMissing,
@@ -382,7 +382,7 @@ fun RecipeSheet(
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_cooking_mode"),
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Text("Cooking mode", modifier = Modifier.padding(start = 6.dp))
+                        Text("Cook step by step", modifier = Modifier.padding(start = 6.dp))
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         state.steps.forEachIndexed { i, step -> StepRow(i + 1, step) }
@@ -417,8 +417,8 @@ fun RecipeSheet(
         AlertDialog(
             onDismissRequest = { confirmCook = false },
             icon = { Icon(Icons.Default.Restaurant, contentDescription = null) },
-            title = { Text("Cook ${recipe.name}?") },
-            text = { Text("This takes the ingredients for ${RecipeList.servingsText(recipe.servings)} out of stock.") },
+            title = { Text("Use the ingredients for ${recipe.name}?") },
+            text = { Text("This takes the ingredients for ${RecipeList.servingsText(recipe.servings)} out of stock, as when you've cooked it.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -426,7 +426,7 @@ fun RecipeSheet(
                         onCook()
                     },
                     modifier = Modifier.testTag("recipe_cook_confirm"),
-                ) { Text("Cook it") }
+                ) { Text("Use them") }
             },
             dismissButton = { TextButton(onClick = { confirmCook = false }) { Text("Cancel") } },
         )
