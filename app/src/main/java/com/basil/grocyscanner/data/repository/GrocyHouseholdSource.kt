@@ -57,6 +57,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
@@ -112,6 +113,7 @@ class GrocyHouseholdSource(
             codesOnCards = info?.codesOnCards == true,
             recipeSteps = info?.recipeSteps == true,
             dashboards = info?.dashboards == true,
+            chorePause = info?.chorePause == true,
             basilServer = info?.server != null,
             actAs = info?.actAs == true,
         ).also { features -> saveMenu { it.copy(features = features) } }
@@ -233,6 +235,19 @@ class GrocyHouseholdSource(
     }
 
     suspend fun undoChore(logId: Int): Result<Unit> = call { api -> api.undoChoreExecution(logId).orThrow(); Unit }
+
+    /**
+     * Pauses [choreId] from [from] (null: from now) through [until] (Basil Server's chore_pause); [until]
+     * null takes the pause off.
+     */
+    suspend fun setChorePause(choreId: Int, from: LocalDate?, until: LocalDate?): Result<Unit> = call { api ->
+        val body = buildJsonObject {
+            put("paused_from", if (until == null || from == null) JsonNull else JsonPrimitive(from.toString()))
+            put("paused_until", until?.let { JsonPrimitive(it.toString()) } ?: JsonNull)
+        }
+        api.updateObject("chores", choreId, body).orThrow()
+        Unit
+    }
 
     // ------------------------------------------------------------------ custom entities
 

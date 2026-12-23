@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import java.time.LocalDate
 import java.util.Locale
 
 /**
@@ -46,6 +47,8 @@ data class GrocyFeatures(
     val recipeSteps: Boolean = false,
     // Basil Server: Dashboards, and a custom entity's Show on Dashboards (dashboards)
     val dashboards: Boolean = false,
+    // Basil Server: a chore can be paused for a stretch of days (chore_pause)
+    val chorePause: Boolean = false,
     // Grocy's several shopping lists (FEATURE_FLAG_SHOPPINGLIST_MULTIPLE_LISTS) and stores with prices
     // (FEATURE_FLAG_STOCK_PRICE_TRACKING): Settings lists them, as Basil Web does
     val multipleLists: Boolean = true,
@@ -141,6 +144,9 @@ object ChoreMapper {
                 listed = ChoreSchedule.listedText(description),
                 consumesProduct = def?.consumeProductOnExecution == 1 && def.productId != null,
                 rotation = rotationOf(def),
+                pausedFrom = row.pausedFrom?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() },
+                pausedUntil = row.pausedUntil?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() },
+                paused = row.isPaused == 1,
             )
         }
     }
