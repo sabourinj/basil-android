@@ -2027,6 +2027,8 @@ class BasilViewModel(
 
     /** A school meal's kid [kidId] is having it, or isn't (e.g. brought lunch from home). */
     fun toggleSchoolKid(entry: MealPlanEntry, kidId: Int) {
+        // Once the meal is done (struck through), who had it is settled
+        if (entry.done) return
         if (needsServer("Changing the meal plan")) return
         val kids = entry.kids.map { if (it.id == kidId) it.copy(on = !it.on) else it }
         editMealPlanLocally { e -> if (e.id == entry.id) e.copy(kids = kids) else e }

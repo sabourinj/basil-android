@@ -1328,6 +1328,8 @@ class GrocyInventoryDataSource(
             daysAfterThawing = p.defaultBestBeforeDaysAfterThawing ?: 0,
             expires = p.dueType == ProductDueRules.DUE_TYPE_EXPIRES,
             doNotFreeze = p.shouldNotBeFrozen == 1,
+            consumeLocationId = p.defaultConsumeLocationId?.takeIf { it > 0 },
+            moveOnOpen = p.moveOnOpen == 1,
         )
     }
 
@@ -2627,6 +2629,7 @@ class GrocyInventoryDataSource(
     }
 
     private fun formatErrorMessage(error: Throwable): String {
+        if (GrocyClientFactory.unreachable(error)) return GrocyClientFactory.UNREACHABLE
         return when (error) {
             is GrocyHttpException -> {
                 val serverError = GrocyClientFactory.extractErrorMessage(error.body)

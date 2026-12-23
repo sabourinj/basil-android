@@ -127,6 +127,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -260,7 +261,7 @@ fun PlanScreen(
     // open meal after that (or the same one). Leftovers already on this week's plan aren't offered
     // again. They stay while a meal is dragged, so the page doesn't move under the finger.
     val placed = week0?.takeIf { page?.tonight != null }?.let { week ->
-        val plannedTitles = week.days.flatMap { day -> day.sections.flatMap { s -> s.entries.map { it.title } } }
+        val plannedTitles = com.basil.grocyscanner.domain.model.Leftovers.plannedIn(week.days, today)
         val openMeals = week.openMeals(today, now).take(2).toList()
         placeOpenMeals(openMeals) { open ->
             com.basil.grocyscanner.domain.model.Leftovers.stillGood(stock, open.date, plannedTitles)
@@ -415,13 +416,22 @@ fun PlanScreen(
                 val onAdd: (MealPlanSection?) -> Unit = { section -> adding = AddTarget(MealSlot(day.date, section)) }
                 // School meals hidden for the day, each with a chip to show it again
                 val shows = if (canAdd && !dayPast) day.meals.mapNotNull { m -> week?.hiddenSchoolMeal(day.date, m.section?.id)?.let { it to m.section } } else emptyList()
+                // Later today (the card with a title) comes next: a light tint and a step larger than the days
+                // after it, still well below the meal under way
+                val soon = day.title != null
                 if (day.planned.isEmpty()) {
                     BareDay(day, today, addTo, dropZones, target, onAdd, shows, onShowSchoolMeal)
                 } else {
                     Card(
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (soon) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f).compositeOver(MaterialTheme.colorScheme.surface)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        ),
+                        border = BorderStroke(1.dp, if (soon) MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .alpha(if (dayPast) 0.6f else 1f)
@@ -436,7 +446,7 @@ fun PlanScreen(
                                     zones = dropZones,
                                     highlighted = target == meal.period,
                                 ) {
-                                    Column { meal.entries.forEachIndexed { j, entry -> entryCard(entry, meal, EntryLook.LINE, j == 0) } }
+                                    Column { meal.entries.forEachIndexed { j, entry -> entryCard(entry, meal, if (soon) EntryLook.SOON else EntryLook.LINE, j == 0) } }
                                 }
                             }
                             if (addTo.isNotEmpty() || shows.isNotEmpty()) {
@@ -955,7 +965,8 @@ private fun DayTitle(day: PlanDay, today: LocalDate, modifier: Modifier = Modifi
             name,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = if (date == today && day.title == null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+            // Today's name, and Later today's title, in the accent
+            color = if (date == today) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.alignByBaseline(),
         )
         shown?.let {
@@ -1227,7 +1238,9 @@ private fun DragGhost(entry: MealPlanEntry, target: String?, modifier: Modifier 
 }
 
 /** How a meal shows: large, as the meal Plan leads with, or as a line of a day's card. */
-internal enum class EntryLook { HERO, LINE }
+/** HERO: the meal under way, large. LINE: a compact line in a day's card. SOON: a line in Later today's card,
+ * a step larger, as what comes next (nowhere near the hero). */
+internal enum class EntryLook { HERO, LINE, SOON }
 
 @Composable
 private fun EntryCard(
@@ -1359,16 +1372,18 @@ private fun EntryCard(
                         }
                     }
                 }
-                if (banner == null) EntryPicture(entry, size = if (hero) 56.dp else 40.dp)
+                val soon = look == EntryLook.SOON
+                if (banner == null) EntryPicture(entry, size = if (hero) 56.dp else if (soon) 48.dp else 40.dp)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         entry.title,
                         style = when {
                             hero -> MaterialTheme.typography.titleLarge
+                            soon -> MaterialTheme.typography.titleMedium
                             entry.kind == MealPlanKind.NOTE -> MaterialTheme.typography.bodyLarge
                             else -> MaterialTheme.typography.titleSmall
                         },
-                        fontWeight = if (hero) FontWeight.Bold else null,
+                        fontWeight = if (hero) FontWeight.Bold else if (soon) FontWeight.SemiBold else null,
                         maxLines = if (entry.kind == MealPlanKind.NOTE) 4 else 2,
                         overflow = TextOverflow.Ellipsis,
                         textDecoration = if (entry.done) TextDecoration.LineThrough else null,
@@ -1386,10 +1401,10 @@ private fun EntryCard(
                         }
                     }
                     // A school meal's kids: filled for those having it, an outline (struck through) for one
-                    // who isn't; a tap changes it
+                    // who isn't; a tap changes it, until the meal is done and who had it is settled
                     if (entry.kids.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            entry.kids.forEach { kid -> KidChip(kid, onClick = { onToggleKid(kid.id) }, testTag = "plan_kid_${entry.id}_${kid.id}") }
+                            entry.kids.forEach { kid -> KidChip(kid, enabled = !entry.done, onClick = { onToggleKid(kid.id) }, testTag = "plan_kid_${entry.id}_${kid.id}") }
                         }
                     }
                     if (entry.detail != null || chips.isNotEmpty()) {
@@ -1656,15 +1671,20 @@ private class Chip(val label: String, val container: Color, val content: Color)
 
 /** One of a school meal's kids, as a small pill: filled when they're having it, outlined and struck through when not. */
 @Composable
-private fun KidChip(kid: com.basil.grocyscanner.domain.model.SchoolKid, onClick: () -> Unit, testTag: String) {
+private fun KidChip(kid: com.basil.grocyscanner.domain.model.SchoolKid, enabled: Boolean, onClick: () -> Unit, testTag: String) {
     val on = kid.on
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(50),
         color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         border = if (on) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.testTag(testTag).semantics {
-            contentDescription = if (on) "${kid.name} is having it" else "${kid.name} isn't having it"
+            contentDescription = when {
+                !enabled -> if (on) "${kid.name} had it" else "${kid.name} didn't have it"
+                on -> "${kid.name} is having it"
+                else -> "${kid.name} isn't having it"
+            }
         },
     ) {
         Text(
