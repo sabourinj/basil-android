@@ -70,6 +70,12 @@ object FieldLogs {
         return if (unit.isBlank()) number else "$number $unit"
     }
 
+    /** The Log button's words, as on Basil Web: what a tap logs ("Log 20 minutes"), or just Log with no amount. */
+    fun buttonLabel(amount: String, unit: String, locale: Locale = Locale.getDefault()): String {
+        val n = amount.trim().replace(',', '.').toDoubleOrNull()
+        return if (n == null || n == 0.0) "Log" else "Log ${amount(n, unit, locale)}"
+    }
+
     /** The day a [period] starts on ("" for all time), as the server writes dates, so entries compare as text. */
     fun since(period: LogPeriod, today: LocalDate = LocalDate.now()): String = when (period) {
         LogPeriod.WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()

@@ -62,6 +62,15 @@ class FieldLogTest {
     }
 
     @Test
+    fun `the Log button says what a tap logs`() {
+        assertEquals("Log 20 minutes", FieldLogs.buttonLabel("20", "minutes", Locale.US))
+        assertEquals("Log 1.5 hours", FieldLogs.buttonLabel("1,5", "hours", Locale.US))
+        assertEquals("Log 3", FieldLogs.buttonLabel("3", "", Locale.US))
+        assertEquals("Log", FieldLogs.buttonLabel("", "minutes", Locale.US))
+        assertEquals("Log", FieldLogs.buttonLabel("0", "minutes", Locale.US))
+    }
+
+    @Test
     fun `who logs, and the report's totals`() {
         val data = FieldLogData(
             people = listOf(LogPerson(1, "admin"), LogPerson(2, "Sam"), LogPerson(3, "Alex")),
