@@ -692,7 +692,7 @@ fun EditItemSheet(
                                 // Unchanged when the field isn't shown; blank clears it
                                 brand = if (showBrand) brand.trim() else item.brand,
                             ),
-                            rules,
+                            rules?.forSave(locationId?.toIntOrNull()),
                         )
                     },
                 )
@@ -835,7 +835,13 @@ fun EditItemSheet(
                         foldTestTag = "edit_location_fold",
                     )
                     rules?.takeIf { availableLocations.size >= 2 }?.let { current ->
-                        UseFirstEditor(current, availableLocations, onChange = { rules = it })
+                        UseFirstEditor(
+                            rules = current,
+                            locations = availableLocations,
+                            productLocationId = locationId?.toIntOrNull(),
+                            wasSet = dueRules?.consumeLocationId,
+                            onChange = { rules = it },
+                        )
                     }
                 }
 
@@ -963,13 +969,7 @@ fun EditItemSheet(
 
                 rules?.let { current -> DueRulesEditor(rules = current, onChange = { rules = it }) }
 
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Notes") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                NotesSection(productId = item.id, notes = notes, onChange = { notes = it })
 
                 val barcodeProductId = item.productKey.toIntOrNull()
                 if (barcodeActions != null && barcodeProductId != null) {
@@ -1789,22 +1789,65 @@ private fun DueRulesFields(rules: ProductDueRules, onChange: (ProductDueRules) -
 }
 
 /**
- * Use first (Grocy's consume location), beside its own location, as on Basil Web: using it up without
- * picking a location takes from here first, and Move when opened moves an opened one here. It folds and
- * picks like Default Location.
+ * Notes, folded like Due dates, as on Basil Web: closed for a product without notes, and open
+ * with them showing for one that has some.
  */
 @Composable
-private fun UseFirstEditor(rules: ProductDueRules, locations: List<InventoryLocationOption>, onChange: (ProductDueRules) -> Unit) {
-    val options = listOf(PickerOptionItem(id = null, label = "Its default location", testTag = "edit_use_first_default")) +
-        locations.map { loc ->
-            PickerOptionItem(
-                id = loc.id,
-                label = loc.name,
-                testTag = "edit_use_first_${loc.id}",
-                icon = if (loc.isFreezer) Icons.Default.AcUnit else Icons.Default.LocationOn,
+private fun NotesSection(productId: String, notes: String, onChange: (String) -> Unit) {
+    var open by remember(productId) { mutableStateOf(notes.isNotBlank()) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(vertical = 8.dp)
+                .testTag("edit_notes_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.rotate(if (open) 0f else -90f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Notes", style = MaterialTheme.typography.titleSmall)
+        }
+        AnimatedVisibility(visible = open) {
+            OutlinedTextField(
+                value = notes,
+                onValueChange = onChange,
+                placeholder = { Text("Notes") },
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth().testTag("edit_notes"),
             )
         }
-    val chosen = rules.consumeLocationId?.toString()
+    }
+}
+
+/**
+ * Use first (Grocy's consume location), beside its own location, as on Basil Web: using it up without
+ * picking a location takes from here first, and Move when opened moves an opened one here. It folds and
+ * picks like Default Location. It always shows a location: with none set ([wasSet] null) the product's
+ * own, following Default Location if that changes, and picking that one keeps none set.
+ */
+@Composable
+private fun UseFirstEditor(
+    rules: ProductDueRules,
+    locations: List<InventoryLocationOption>,
+    productLocationId: Int?,
+    wasSet: Int?,
+    onChange: (ProductDueRules) -> Unit,
+) {
+    val options = locations.map { loc ->
+        PickerOptionItem(
+            id = loc.id,
+            label = loc.name,
+            testTag = "edit_use_first_${loc.id}",
+            icon = if (loc.isFreezer) Icons.Default.AcUnit else Icons.Default.LocationOn,
+        )
+    }
+    val chosen = rules.useFirstShown(productLocationId)?.toString()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CompactSmartPickerSection(
             title = "Use First",
@@ -1813,9 +1856,11 @@ private fun UseFirstEditor(rules: ProductDueRules, locations: List<InventoryLoca
             visibleOptions = options,
             selectedId = chosen,
             allButtonTestTag = "edit_use_first_all_button",
-            onSelect = { selected -> onChange(rules.copy(consumeLocationId = selected.id?.toIntOrNull())) },
+            onSelect = { selected ->
+                selected.id?.toIntOrNull()?.let { onChange(rules.pickUseFirst(it, productLocationId, wasSet)) }
+            },
             onOpenAll = {},
-            foldedSummary = locations.firstOrNull { it.id == chosen }?.name ?: "Its default location",
+            foldedSummary = locations.firstOrNull { it.id == chosen }?.name ?: "None",
             foldTestTag = "edit_use_first_fold",
         )
         Row(verticalAlignment = Alignment.CenterVertically) {

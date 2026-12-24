@@ -15,11 +15,30 @@ data class ProductDueRules(
     val expires: Boolean = false,
     val doNotFreeze: Boolean = false,
     // Grocy's default consume location: using it up without picking a location takes from here
-    // first; null is the product's own location. [moveOnOpen] moves an opened one here.
+    // first. Null is none set: Grocy then uses the opened one, then the soonest due, from any
+    // location, and [moveOnOpen] moves nothing. [moveOnOpen] moves an opened one here.
     val consumeLocationId: Int? = null,
     val moveOnOpen: Boolean = false,
 ) {
     val neverDue: Boolean get() = days == NEVER
+
+    /** Use First as shown: the location set, or with none set the product's own, as on Basil Web. */
+    fun useFirstShown(productLocationId: Int?): Int? = consumeLocationId ?: productLocationId
+
+    /**
+     * Use First picked. With none set before ([wasSet] null), picking the product's own location keeps
+     * none set; any other location sets it, the product's own included once one was set, so that one
+     * stays first even if the product's location moves.
+     */
+    fun pickUseFirst(locationId: Int, productLocationId: Int?, wasSet: Int?): ProductDueRules =
+        copy(consumeLocationId = if (wasSet == null && locationId == productLocationId) null else locationId)
+
+    /**
+     * As saved: Move when opened needs a location set to move to, so with none set it gets the
+     * one Use First shows, the product's own.
+     */
+    fun forSave(productLocationId: Int?): ProductDueRules =
+        if (moveOnOpen && consumeLocationId == null && productLocationId != null) copy(consumeLocationId = productLocationId) else this
 
     /** The fields Grocy's product object takes for these rules. */
     fun toGrocyFields(): Map<String, Any?> = linkedMapOf(
