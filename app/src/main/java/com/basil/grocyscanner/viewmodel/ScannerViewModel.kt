@@ -39,6 +39,16 @@ import java.time.format.DateTimeFormatter
 
 enum class AppMode { PURCHASE, CONSUME, INVENTORY, BATCH_MOVE }
 
+/** Consume's one-off choices, for the next scan only: open one instead, or discard it (consumed as spoiled). */
+enum class NextScan {
+    OPEN, DISCARD;
+
+    companion object {
+        /** Tapping the chosen one again turns it off. */
+        fun toggle(current: NextScan?, tapped: NextScan): NextScan? = if (current == tapped) null else tapped
+    }
+}
+
 // Audible outcomes. Plain success is deliberately absent: the screen and the
 // haptic already confirm it, and an extra chirp on every good scan trains you
 // to tune the sounds out (the same call basil-capture makes).
@@ -212,13 +222,13 @@ class ScannerViewModel(
     private val _currentMode = MutableStateFlow(AppMode.PURCHASE)
     val currentMode: StateFlow<AppMode> = _currentMode
 
-    // Consume's own choice, in chips above the modes: Open books an open instead of a
-    // consume. It lasts one scan, then it's back to Consume, as on Basil Web
-    private val _openNext = MutableStateFlow(false)
-    val openNext: StateFlow<Boolean> = _openNext
+    // Consume's one-off choices, in chips above the modes: Open books an open instead of a consume,
+    // Discard a consume as spoiled. Either lasts one scan, then it's plain Consume, as on Basil Web
+    private val _nextScan = MutableStateFlow<NextScan?>(null)
+    val nextScan: StateFlow<NextScan?> = _nextScan
 
-    fun setOpenNext(open: Boolean) {
-        _openNext.value = open
+    fun tapNextScan(tapped: NextScan) {
+        _nextScan.value = NextScan.toggle(_nextScan.value, tapped)
     }
 
     private var lastScanTime = 0L
@@ -299,7 +309,7 @@ class ScannerViewModel(
 
     fun setMode(mode: AppMode) {
         _currentMode.value = mode
-        _openNext.value = false
+        _nextScan.value = null
         if (mode != AppMode.BATCH_MOVE) {
             batchMoveLocationId = null
             batchMoveLocationName = null
@@ -366,8 +376,8 @@ class ScannerViewModel(
             if (_currentMode.value == AppMode.BATCH_MOVE) {
                 processBatchMove(barcode)
             } else {
-                // Open was for this one scan
-                try { identifyAndProcessBarcode(barcode) } finally { _openNext.value = false }
+                // Open or Discard was for this one scan
+                try { identifyAndProcessBarcode(barcode) } finally { _nextScan.value = null }
             }
         }
     }
@@ -397,8 +407,8 @@ class ScannerViewModel(
         if (offline("Scanning")) return
         if (_state.value is AppState.Loading) return
         viewModelScope.launch {
-            // Open was for this one scan
-            try { scanProduceNow(plu, productName, emoji, amount) } finally { _openNext.value = false }
+            // Open or Discard was for this one scan
+            try { scanProduceNow(plu, productName, emoji, amount) } finally { _nextScan.value = null }
         }
     }
 
@@ -987,12 +997,15 @@ class ScannerViewModel(
         isProcessingAction = true
 
         // Read now: the scan that brought this here resets it when it ends
-        val opening = _currentMode.value == AppMode.CONSUME && _openNext.value
+        val once = if (_currentMode.value == AppMode.CONSUME) _nextScan.value else null
+        val opening = once == NextScan.OPEN
+        val discarding = once == NextScan.DISCARD
         viewModelScope.launch {
             _state.value = AppState.Loading(
                 when {
                     _currentMode.value == AppMode.PURCHASE -> "Adding stock..."
                     opening -> "Opening..."
+                    discarding -> "Discarding..."
                     else -> "Consuming stock..."
                 },
                 showBasil = true,
@@ -1022,7 +1035,7 @@ class ScannerViewModel(
                             null
                         }
                     }
-                    val result = api.consumeStock(productId, GrocyStockConsumeRequest(amount, locationId = fromId))
+                    val result = api.consumeStock(productId, GrocyStockConsumeRequest(amount, spoiled = discarding, locationId = fromId))
                     // No id means no Undo button, rather than a button that can't work.
                     consumeTransactionId = result.firstNotNullOfOrNull { it.transactionId }
                     if (deviceId != null) {
@@ -1050,7 +1063,11 @@ class ScannerViewModel(
 
                 _state.value = AppState.Success(
                     // The card shows the product's name instead; an open says so under it
-                    message = if (opening) "Opened" else "",
+                    message = when {
+                        opening -> "Opened"
+                        discarding -> "Discarded"
+                        else -> ""
+                    },
                     stockMessage = "${if (_currentMode.value == AppMode.PURCHASE) "New stock level" else "Remaining stock"}: $stockStr",
                     product = updatedData.product,
                     currentStock = remaining,

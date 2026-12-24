@@ -46,6 +46,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -151,6 +153,7 @@ import com.basil.grocyscanner.ui.rememberCameraPermission
 import com.basil.grocyscanner.ui.theme.BasilDanger
 import com.basil.grocyscanner.ui.theme.BasilAccent
 import com.basil.grocyscanner.viewmodel.AppMode
+import com.basil.grocyscanner.viewmodel.NextScan
 import com.basil.grocyscanner.viewmodel.ScannerViewModel
 import com.basil.grocyscanner.viewmodel.ScannerViewModel.AppState
 import kotlinx.coroutines.delay
@@ -211,7 +214,7 @@ fun ScanScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val currentMode by viewModel.currentMode.collectAsState()
-    val openNext by viewModel.openNext.collectAsState()
+    val nextScan by viewModel.nextScan.collectAsState()
     val deviceLocationId by viewModel.deviceLocationId.collectAsState()
     val locations by viewModel.locations.collectAsState()
     val deviceLocationName = deviceLocationId?.let { id -> locations.find { it.id == id }?.name }
@@ -465,9 +468,9 @@ fun ScanScreen(
                     )
                 }
                 if (currentMode == AppMode.CONSUME) {
-                    ConsumeChoice(openNext) { open ->
-                        if (open != openNext) tick()
-                        viewModel.setOpenNext(open)
+                    ConsumeChoice(nextScan) { choice ->
+                        tick()
+                        viewModel.tapNextScan(choice)
                     }
                 }
                 ModeSelector(currentMode, withStock = scanOnly) { mode ->
@@ -530,30 +533,39 @@ fun ScanScreen(
 }
 
 /**
- * Consume's own choice, in chips above the modes as on Basil Web: use it up, or open one.
- * Open lasts one scan (the view model puts it back), the chosen chip in Consume's colour.
+ * Consume's one-off choices, in chips above the modes as on Basil Web: "Next scan only:", then Open and
+ * Discard. Neither is on until tapped; a second tap turns it off, and the view model clears it after a scan.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ConsumeChoice(open: Boolean, onSelect: (Boolean) -> Unit) {
+internal fun ConsumeChoice(next: NextScan?, onTap: (NextScan) -> Unit) {
     val consume = AppMode.CONSUME.accent()
     val colors = FilterChipDefaults.filterChipColors(
         selectedContainerColor = consume.copy(alpha = 0.16f),
         selectedLabelColor = consume,
         selectedLeadingIconColor = consume,
     )
-    Row(
-        modifier = Modifier.fillMaxWidth().selectableGroup(),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        listOf(false to ("Consume" to Icons.Filled.LocalDining), true to ("Open" to Icons.Filled.Unarchive)).forEach { (isOpen, labelIcon) ->
-            val (label, icon) = labelIcon
+        Text(
+            "Next scan only:",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        listOf(
+            Triple(NextScan.OPEN, "Open", Icons.Filled.Unarchive),
+            Triple(NextScan.DISCARD, "Discard", Icons.Filled.Delete),
+        ).forEach { (choice, label, icon) ->
             FilterChip(
-                selected = open == isOpen,
-                onClick = { onSelect(isOpen) },
+                selected = next == choice,
+                onClick = { onTap(choice) },
                 label = { Text(label, fontWeight = FontWeight.SemiBold) },
                 leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 colors = colors,
-                modifier = Modifier.testTag(if (isOpen) "consume_open" else "consume_use"),
+                modifier = Modifier.testTag("next_scan_${choice.name.lowercase()}"),
             )
         }
     }
