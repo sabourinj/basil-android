@@ -45,6 +45,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -821,6 +824,8 @@ fun EditItemSheet(
                             }
                         },
                         onOpenAll = { showLocationPicker = true },
+                        foldedSummary = locationName ?: availableLocations.firstOrNull { it.id == locationId }?.name ?: "None",
+                        foldTestTag = "edit_location_fold",
                     )
                     rules?.takeIf { availableLocations.size >= 2 }?.let { current ->
                         UseUpFromEditor(current, availableLocations, onChange = { rules = it })
@@ -879,6 +884,8 @@ fun EditItemSheet(
                         visibleOptions = groupChips,
                         selectedId = if (isUngrouped) null else productGroupId,
                         allButtonTestTag = "edit_group_all_button",
+                        foldedSummary = if (isUngrouped) "Ungrouped" else productGroupName ?: realGrocyGroups.firstOrNull { it.id == productGroupId }?.name ?: "Ungrouped",
+                        foldTestTag = "edit_group_fold",
                         onSelect = { selected ->
                             if (selected.id == null) {
                                 productGroupId = null
@@ -1065,8 +1072,14 @@ private fun CompactSmartPickerSection(
     allButtonTestTag: String,
     onSelect: (PickerOptionItem) -> Unit,
     onOpenAll: () -> Unit,
+    // Given, the section folds to one row saying what's chosen, like a custom entity's pick field and
+    // Basil Web's Edit product: tapping it shows the chips, and picking one folds it again.
+    foldedSummary: String? = null,
+    foldTestTag: String? = null,
 ) {
     val hiddenCount = (totalCount - visibleOptions.size).coerceAtLeast(0)
+    val folds = foldedSummary != null
+    var open by remember(title) { mutableStateOf(!folds) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1078,7 +1091,7 @@ private fun CompactSmartPickerSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
-                if (isTrimmed) {
+                if (isTrimmed && open) {
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
                         shape = RoundedCornerShape(6.dp),
@@ -1092,7 +1105,7 @@ private fun CompactSmartPickerSection(
                     }
                 }
             }
-            if (isTrimmed) {
+            if (isTrimmed && open) {
                 TextButton(
                     onClick = onOpenAll,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -1109,7 +1122,29 @@ private fun CompactSmartPickerSection(
             }
         }
 
-        FlowRow(
+        if (foldedSummary != null) {
+            Surface(
+                onClick = { open = !open },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                border = BorderStroke(1.dp, if (open) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().then(if (foldTestTag != null) Modifier.testTag(foldTestTag) else Modifier),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(foldedSummary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Icon(
+                        if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (open) "Hide options" else "Show options",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (open) FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1117,7 +1152,10 @@ private fun CompactSmartPickerSection(
                 val isSelected = option.id == selectedId
                 FilterChip(
                     selected = isSelected,
-                    onClick = { onSelect(option) },
+                    onClick = {
+                        onSelect(option)
+                        if (folds) open = false
+                    },
                     label = {
                         Text(
                             text = option.label,

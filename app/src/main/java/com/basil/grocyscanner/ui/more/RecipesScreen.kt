@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -275,7 +274,8 @@ fun RecipeSheet(
     // Grocy's meal plan sections, for Plan it; null when the meal plan is off
     mealSections: List<MealPlanSection>?,
     onServings: (Int) -> Unit,
-    // Null hides Use ingredients (no Edit on Recipes, on Basil Server)
+    // Takes the ingredients out of stock, from cooking mode's last page: the recipe's card has no
+    // button for it, since a tap there too easily took out what wasn't cooked. Null: no Edit on Recipes
     onCook: (() -> Unit)?,
     // Null hides Missing to list (no Edit on the shopping list)
     onShopMissing: (() -> Unit)?,
@@ -290,7 +290,6 @@ fun RecipeSheet(
     canEditSteps: Boolean = true,
 ) {
     val recipe = state.open ?: return
-    var confirmCook by remember { mutableStateOf(false) }
     var planning by remember { mutableStateOf(false) }
     val ingredients = state.ingredients
     ModalBottomSheet(
@@ -315,15 +314,27 @@ fun RecipeSheet(
                     ReadinessTag(recipe)
                 }
             }
-            if (onCook != null || onShopMissing != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (onCook != null) Button(
-                    onClick = { confirmCook = true },
-                    enabled = !state.isBusy && ingredients != null && ingredients.all.isNotEmpty(),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("recipe_cook"),
+            // Cooking mode leads, where Use ingredients was; a recipe without steps offers to add them
+            val hasSteps = !state.steps.isNullOrEmpty()
+            if (hasSteps) {
+                Button(
+                    onClick = { onCookingMode(true) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_cooking_mode"),
                 ) {
-                    Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Use ingredients", modifier = Modifier.padding(start = 6.dp))
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text("Cook step by step", modifier = Modifier.padding(start = 6.dp))
                 }
+            } else if (state.steps != null && canEditSteps) {
+                Button(
+                    onClick = { onEditSteps(true) },
+                    enabled = !state.isBusy,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_add_steps"),
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Add steps", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+            if (onShopMissing != null || mealSections != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onShopMissing != null) OutlinedButton(
                     onClick = onShopMissing,
                     enabled = !state.isBusy && (ingredients?.shortCount ?: 0) > 0,
@@ -332,15 +343,13 @@ fun RecipeSheet(
                     Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Missing to list", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
                 }
-            }
-            if (mealSections != null) {
-                OutlinedButton(
+                if (mealSections != null) OutlinedButton(
                     onClick = { planning = true },
                     enabled = !state.isBusy,
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_plan"),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("recipe_plan"),
                 ) {
                     Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Plan it", modifier = Modifier.padding(start = 6.dp))
+                    Text("Plan it", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
                 }
             }
             ServingsStepper(recipe, enabled = !state.isBusy, onServings = onServings)
@@ -372,10 +381,11 @@ fun RecipeSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                if (state.steps != null && canEditSteps) {
+                // Add steps is the card's first button when there are none
+                if (!state.steps.isNullOrEmpty() && canEditSteps) {
                     TextButton(onClick = { onEditSteps(true) }, enabled = !state.isBusy, modifier = Modifier.testTag("recipe_edit_steps")) {
                         Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(if (state.steps.isEmpty()) "Add steps" else "Edit steps", modifier = Modifier.padding(start = 6.dp))
+                        Text("Edit steps", modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }
@@ -387,13 +397,6 @@ fun RecipeSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 else -> {
-                    Button(
-                        onClick = { onCookingMode(true) },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_cooking_mode"),
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Text("Cook step by step", modifier = Modifier.padding(start = 6.dp))
-                    }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         state.steps.forEachIndexed { i, step -> StepRow(i + 1, step) }
                     }
@@ -420,25 +423,6 @@ fun RecipeSheet(
             busy = state.isBusy,
             onSave = onSaveSteps,
             onDismiss = { onEditSteps(false) },
-        )
-    }
-
-    if (confirmCook) {
-        AlertDialog(
-            onDismissRequest = { confirmCook = false },
-            icon = { Icon(Icons.Default.Restaurant, contentDescription = null) },
-            title = { Text("Use the ingredients for ${recipe.name}?") },
-            text = { Text("This takes the ingredients for ${RecipeList.servingsText(recipe.servings)} out of stock, as when you've cooked it.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmCook = false
-                        onCook?.invoke()
-                    },
-                    modifier = Modifier.testTag("recipe_cook_confirm"),
-                ) { Text("Use them") }
-            },
-            dismissButton = { TextButton(onClick = { confirmCook = false }) { Text("Cancel") } },
         )
     }
 
