@@ -36,6 +36,9 @@ data class Chore(
     val pausedFrom: LocalDate? = null,
     val pausedUntil: LocalDate? = null,
     val paused: Boolean = false,
+    // Grocy's reschedule, for the next time only: due on another day, or someone else's turn
+    val rescheduled: Boolean = false,
+    val reassigned: Boolean = false,
 )
 
 /** Someone chores can be assigned to. */
@@ -100,6 +103,16 @@ object ChoreSchedule {
         val day = DateTimeFormatter.ofPattern("MMM d", locale)
         val from = chore.pausedFrom
         return if (chore.paused || from == null) "Paused until ${until.format(day)}" else "Pausing ${from.format(day)} to ${until.format(day)}"
+    }
+
+    /**
+     * A reschedule while it lasts: "Moved to Thu, Dec 31", "Sam's turn" or both; null for none. [mine]:
+     * the turn is this user's. Doing or skipping it ends the reschedule.
+     */
+    fun onceText(chore: Chore, mine: Boolean, locale: Locale = Locale.getDefault()): String? {
+        val moved = chore.nextDue?.takeIf { chore.rescheduled }?.let { "Moved to " + it.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale)) }
+        val who = chore.assigneeName?.takeIf { chore.reassigned }?.let { if (mine) "Your turn" else "$it\u2019s turn" }
+        return listOfNotNull(moved, who).joinToString(" \u00b7 ").takeIf { it.isNotEmpty() }
     }
 
     /** Grocy's format for a tracked time. */

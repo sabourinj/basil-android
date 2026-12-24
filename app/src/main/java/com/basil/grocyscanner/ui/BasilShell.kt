@@ -1154,6 +1154,9 @@ fun BasilShell(
             // Pausing changes the chore itself, so it needs Manage on Chores, as on Basil Web
             canPause = features.chorePause && features.can("chores", "manage"),
             onPause = { from, until -> chores.openId?.let { viewModel.more.pauseChore(it, from, until) } },
+            // Reschedule changes the chore too, so it needs Manage on Chores, as on Basil Web
+            canReschedule = features.can("chores", "manage"),
+            onReschedule = { day, userId, backToUsual -> chores.openId?.let { viewModel.more.rescheduleChore(it, day, userId, backToUsual) } },
             onDismiss = viewModel.more::closeChore,
         )
     }

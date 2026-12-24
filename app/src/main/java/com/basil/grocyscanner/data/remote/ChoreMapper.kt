@@ -159,6 +159,8 @@ object ChoreMapper {
                 pausedFrom = row.pausedFrom?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() },
                 pausedUntil = row.pausedUntil?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() },
                 paused = row.isPaused == 1,
+                rescheduled = row.isRescheduled == 1,
+                reassigned = row.isReassigned == 1,
             )
         }
     }
