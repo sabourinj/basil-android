@@ -3,6 +3,11 @@ package com.basil.grocyscanner.data.remote
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreLogEntry
 import com.basil.grocyscanner.domain.model.ChorePerson
+import com.basil.grocyscanner.domain.model.ChoreRights
+import com.basil.grocyscanner.domain.model.EntityItem
+import com.basil.grocyscanner.domain.model.EntityValues
+import com.basil.grocyscanner.domain.model.UserEntity
+import com.basil.grocyscanner.domain.model.UserField
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.domain.model.ShoppingListNote
 import kotlinx.serialization.Serializable
@@ -15,8 +20,8 @@ import java.util.Locale
 
 /**
  * What Grocy has turned on (its feature flags, as /system/config gives them), and on Basil Server
- * what this user may do in each module: None, View, Edit or Manage ([modules], from
- * /basil/me/modules). Null [modules] means everything is allowed, as on grocy. Saved on the
+ * what this user may do in each module: None, View, Mine, Edit or Manage ([modules], from
+ * /basil/me/modules; Mine only where the server has access_mine). Null [modules] means everything is allowed, as on grocy. Saved on the
  * device as last read (GrocyCache), so the menu starts as it was.
  */
 @Serializable
@@ -67,8 +72,11 @@ data class GrocyFeatures(
     val basilServer: Boolean = false,
     // Basil Server: an admin may act as another user (act_as)
     val actAs: Boolean = false,
+    // The signed-in user's id, read where the server has the Mine level (access_mine): what Mine
+    // lets them change is what's theirs. Null where it isn't read.
+    val myUserId: Int? = null,
 ) {
-    /** Whether this user has at least [level] ("view", "edit" or "manage") in [module]. */
+    /** Whether this user has at least [level] ("view", "mine", "edit" or "manage") in [module]. */
     fun can(module: String, level: String): Boolean {
         val have = modules ?: return true
         return rank(have[module] ?: "edit") >= rank(level)
@@ -100,6 +108,36 @@ data class GrocyFeatures(
     /** A custom entity's level key. */
     fun canEntity(id: Int, level: String): Boolean = can("entity:$id", level)
 
+    /**
+     * Mine on [module] (Basil Server's access_mine; Chores and custom entities): everything shows as
+     * with View, and only what's this user's can be changed. Never on grocy.
+     */
+    fun isMine(module: String): Boolean = modules?.get(module) == "mine"
+
+    /** What this user may do with chores: everything from Edit up; with Mine, their own turn only. */
+    val choreRights: ChoreRights
+        get() = when {
+            can("chores", "edit") -> ChoreRights(track = true, myUserId = myUserId)
+            isMine("chores") -> ChoreRights(track = true, onlyMine = true, myUserId = myUserId)
+            else -> ChoreRights(track = false, myUserId = myUserId)
+        }
+
+    /**
+     * Whether this user may change [item] of [entity] (null: a new one): Edit on the list, or Mine
+     * and one of its people fields names them. Mine never adds an item.
+     */
+    fun canEditItem(entity: UserEntity, item: EntityItem?): Boolean =
+        canEntity(entity.id, "edit") ||
+            (item != null && isMine("entity:${entity.id}") && EntityValues.namesUser(entity, item, myUserId))
+
+    /** The fields of [entity] this user may not change on an item they may: with Mine, its people fields. */
+    fun lockedFields(entity: UserEntity): Set<String> =
+        if (canEntity(entity.id, "edit") || !isMine("entity:${entity.id}")) emptySet()
+        else entity.fields.filter { it.type == UserField.PEOPLE }.map { it.name }.toSet()
+
+    /** Deleting an item needs Edit: Mine never deletes, its own included. */
+    fun canDeleteItem(entity: UserEntity): Boolean = canEntity(entity.id, "edit")
+
     /** A new custom entity is an admin's to add on Basil Server; changing one needs its Manage. */
     val canAddEntity: Boolean get() = admin
 
@@ -114,8 +152,10 @@ data class GrocyFeatures(
     }
 
     companion object {
-        private val LEVELS = listOf("none", "view", "edit", "manage")
-        private fun rank(level: String): Int = LEVELS.indexOf(level).let { if (it < 0) 2 else it }
+        // Mine sits between View and Edit: it sees what View sees, and changes less than Edit
+        internal val LEVELS = listOf("none", "view", "mine", "edit", "manage")
+        // A level this app doesn't know reads as Edit, as before levels were sent
+        internal fun rank(level: String): Int = LEVELS.indexOf(level).let { if (it < 0) LEVELS.indexOf("edit") else it }
 
         /** Grocy's flags; one it doesn't send is on, as on a Grocy too old to have it. */
         fun from(config: JsonObject): GrocyFeatures {
@@ -219,6 +259,7 @@ object ChoreMapper {
                     at = at,
                     skipped = row.skipped == 1,
                     doneBy = row.doneByUserId?.let(usersById::get)?.let { choreName(it, users) }?.takeIf { it.isNotEmpty() },
+                    doneById = row.doneByUserId,
                 )
             }
             .sortedWith(compareByDescending<ChoreLogEntry> { it.at }.thenByDescending { it.id })

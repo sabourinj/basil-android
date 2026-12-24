@@ -82,6 +82,12 @@ data class GrocySystemInfoDto(
     /** Each user has a level per module (Basil Server's /basil/me/modules). */
     val moduleAccess: Boolean get() = server?.features.orEmpty().contains("module_access")
 
+    /**
+     * The Mine level, between View and Edit, on Chores and custom entities (Basil Server 0.8.39):
+     * /basil/me/modules?mine=1 says "mine" where a user has it. Without it Mine reads as View.
+     */
+    val accessMine: Boolean get() = moduleAccess && server?.features.orEmpty().contains("access_mine")
+
     /** A custom field can have a scan button (Basil Server's userfields.scan_barcode). */
     val fieldScan: Boolean get() = server?.features.orEmpty().contains("field_scan")
 
@@ -1171,8 +1177,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun setMyViews(patch: JsonObject): com.basil.grocyscanner.data.BasilViewsDto =
         send(HttpMethod.Put, "basil/me/views", json(patch)).orThrow().decode()
 
-    /** This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil Server). */
-    suspend fun getMyModules(): Map<String, String> = get("basil/me/modules")
+    /**
+     * This user's level for each module and custom entity: "none", "view", "edit" or "manage" (Basil
+     * Server); with [mine], "mine" too where they have it (access_mine), which otherwise reads as "view".
+     */
+    suspend fun getMyModules(mine: Boolean = false): Map<String, String> =
+        if (mine) send(HttpMethod.Get, "basil/me/modules", query = listOf("mine" to "1")).orThrow().decode()
+        else get("basil/me/modules")
 
     /** Whether the signed-in user is an admin (Basil Server): only an admin adds a custom entity. */
     suspend fun getAdminMe(): BasilAdminMeDto = get("admin/me")

@@ -101,7 +101,11 @@ class GrocyHouseholdSource(
         // Basil Server: this user's level for each module (grocy has none, and allows everything)
         val info = runCatchingIo { api.getSystemInfo() }
         val access = info?.moduleAccess == true
-        val modules = if (access) runCatchingIo { api.getMyModules() } else null
+        // With access_mine the levels say Mine where a user has it (else it reads as View), and
+        // what Mine may change is the signed-in user's, so their id is read too
+        val mine = info?.accessMine == true
+        val modules = if (access) runCatchingIo { api.getMyModules(mine = mine) } else null
+        val me = if (mine) runCatchingIo { currentUserId(api.getCurrentUser().orThrow()) } else null
         // Who may add a custom entity: an admin there (not known means not)
         val admin = !access || runCatchingIo { api.getAdminMe() }?.isAdmin == true
         flags.withModules(modules).copy(
@@ -124,6 +128,7 @@ class GrocyHouseholdSource(
             activity = info?.activity == true,
             basilServer = info?.server != null,
             actAs = info?.actAs == true,
+            myUserId = me,
         ).also { features -> saveMenu { it.copy(features = features) } }
     }
 
