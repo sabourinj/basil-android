@@ -106,6 +106,9 @@ data class GrocySystemInfoDto(
     /** A shopping list note can have a product group and a store (shopping_list.product_group_id and shopping_location_id). */
     val shoppingNoteDetails: Boolean get() = server?.features.orEmpty().contains("shopping_note_details")
 
+    /** Recently added: new products waiting to be looked over (Basil Server's /basil/products/recent). */
+    val productReview: Boolean get() = server?.features.orEmpty().contains("product_review")
+
     /** A chore can be paused for a stretch of days (Basil Server's chores.paused_from and paused_until). */
     val chorePause: Boolean get() = server?.features.orEmpty().contains("chore_pause")
 
@@ -812,6 +815,36 @@ data class BasilRecipeRequestDto(
     val by: List<String> = emptyList(),
 )
 
+/** Basil Server's /api/basil/products/recent: Recently added, the products waiting to be looked over. */
+@Serializable
+data class RecentProductsDto(val count: Int = 0, val items: List<RecentProductDto> = emptyList())
+
+@Serializable
+data class RecentProductDto(
+    val id: Int,
+    val name: String = "",
+    val brand: String? = null,
+    @SerialName("product_group_id") val productGroupId: Int? = null,
+    @SerialName("location_id") val locationId: Int? = null,
+    @SerialName("picture_file_name") val pictureFileName: String? = null,
+    val active: Boolean = true,
+    // When it was made, "YYYY-MM-DD HH:MM:SS" in the server's time
+    val created: String = "",
+    @SerialName("created_by") val createdBy: Int? = null,
+    @SerialName("created_by_name") val createdByName: String? = null,
+    // How they were connected: "Basil Capture · Kitchen", a phone's key name, "Basil Web"
+    @SerialName("created_via") val createdVia: String? = null,
+)
+
+@Serializable
+data class RecentCountDto(val count: Int = 0)
+
+@Serializable
+data class ProductsReviewedRequest(@SerialName("product_ids") val productIds: List<Int>)
+
+@Serializable
+data class ProductsReviewedDto(val reviewed: Int = 0, val count: Int = 0)
+
 @Serializable
 data class BasilRecipeRequestsDto(val requests: List<BasilRecipeRequestDto> = emptyList())
 
@@ -1381,6 +1414,16 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     /** Recipes people asked for, most wanted first. */
     suspend fun getRecipeRequests(): BasilRecipeRequestsDto = get("basil/recipes/requests")
+
+    /** Recently added: the products waiting to be looked over, newest first (Basil Server's product_review). */
+    suspend fun getRecentProducts(): RecentProductsDto = get("basil/products/recent")
+
+    /** How many products are waiting to be looked over, for the menu. */
+    suspend fun getRecentProductsCount(): RecentCountDto = get("basil/products/recent/count")
+
+    /** Takes [productIds] off Recently added, for everyone. */
+    suspend fun markProductsReviewed(productIds: List<Int>): ProductsReviewedDto =
+        send(HttpMethod.Post, "basil/products/recent/reviewed", json(ProductsReviewedRequest(productIds))).orThrow().decode()
 
     /** Asks for [recipeId] to be made ([on]), once, or takes the caller's request back. -> its requests now */
     suspend fun setRecipeRequest(recipeId: Int, on: Boolean): BasilRecipeRequestDto =

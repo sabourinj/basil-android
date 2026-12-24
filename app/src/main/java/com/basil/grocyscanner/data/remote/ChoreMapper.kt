@@ -55,6 +55,8 @@ data class GrocyFeatures(
     val chorePause: Boolean = false,
     // Basil Server: a shopping list note's product group and store (shopping_note_details)
     val shoppingNoteDetails: Boolean = false,
+    // Basil Server: Recently added, new products waiting to be looked over (product_review)
+    val productReview: Boolean = false,
     // Grocy's several shopping lists (FEATURE_FLAG_SHOPPINGLIST_MULTIPLE_LISTS) and stores with prices
     // (FEATURE_FLAG_STOCK_PRICE_TRACKING): Settings lists them, as Basil Web does
     val multipleLists: Boolean = true,
@@ -80,6 +82,9 @@ data class GrocyFeatures(
      * 0.8.17). [dashboards] alone is the server's feature, which a custom entity's Show on Dashboards needs.
      */
     val dashboardsPage: Boolean get() = dashboards && can("dashboards", "view")
+
+    /** Recently added shows where the server has it (Basil Server 0.8.30), for admins and anyone with Manage on Stock. */
+    val recentPage: Boolean get() = productReview && can("stock", "manage")
 
     /** A custom entity's level key. */
     fun canEntity(id: Int, level: String): Boolean = can("entity:$id", level)

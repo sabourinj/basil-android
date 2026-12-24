@@ -120,6 +120,7 @@ class GrocyHouseholdSource(
             dashboards = info?.dashboards == true,
             chorePause = info?.chorePause == true,
             shoppingNoteDetails = info?.shoppingNoteDetails == true,
+            productReview = info?.productReview == true,
             basilServer = info?.server != null,
             actAs = info?.actAs == true,
         ).also { features -> saveMenu { it.copy(features = features) } }
@@ -386,6 +387,40 @@ class GrocyHouseholdSource(
     /** Figures over the last [days] days (Basil Server's Dashboards). */
     suspend fun dashboard(days: Int): Result<com.basil.grocyscanner.domain.model.Dashboard> = call { api ->
         DashboardMapper.map(api.getDashboard(days))
+    }
+
+    // ------------------------------------------------------------------ Recently added
+
+    /** The products waiting to be looked over, newest first, and how many (Basil Server's product_review). */
+    suspend fun recentProducts(): Result<Pair<List<com.basil.grocyscanner.domain.model.RecentProduct>, Int>> = call { api ->
+        val dto = api.getRecentProducts()
+        dto.items.map(com.basil.grocyscanner.domain.model.RecentlyAdded::from) to dto.count
+    }
+
+    /** How many products are waiting to be looked over. */
+    suspend fun recentCount(): Result<Int> = call { api -> api.getRecentProductsCount().count }
+
+    /** Takes [ids] off Recently added for everyone; gives how many are still waiting. */
+    suspend fun markReviewed(ids: List<Int>): Result<Int> = call { api -> api.markProductsReviewed(ids).count }
+
+    /**
+     * Saves a fix from Recently added: the product fields that changed ([changes], for PUT /objects/products)
+     * and a new [picture] (a JPEG), then takes it off the list. Gives how many are still waiting.
+     */
+    suspend fun fixRecentProduct(productId: Int, changes: Map<String, Any?>, picture: ByteArray?): Result<Int> = call { api ->
+        if (changes.isNotEmpty()) api.updateProductRaw(productId, com.basil.grocyscanner.data.remote.jsonFields(changes, keepNulls = true)).orThrow()
+        if (picture != null) {
+            val encoder = java.util.Base64.getEncoder()
+            fun b64(text: String) = encoder.encodeToString(text.toByteArray(Charsets.UTF_8))
+            // Grocy names files by their base64; one with "/" or "+" in it would break the URL
+            var fileName: String
+            do {
+                fileName = "basil-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12) + ".jpg"
+            } while (b64(fileName).any { it == '/' || it == '+' })
+            api.uploadFile("productpictures", b64(fileName), picture).orThrow()
+            api.updateProductRaw(productId, com.basil.grocyscanner.data.remote.jsonFields(mapOf("picture_file_name" to fileName), keepNulls = false)).orThrow()
+        }
+        api.markProductsReviewed(listOf(productId)).count
     }
 
     /** A new custom entity, under its short [name], with icon_css_class [iconClass] if any; gives its id. */

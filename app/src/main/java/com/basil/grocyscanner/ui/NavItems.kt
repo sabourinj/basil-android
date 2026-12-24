@@ -7,8 +7,10 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -19,7 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One place in the menu: a tab (Scan, Stock, Plan, Shop) or one of More's pages (Recipes, Chores, a
- * custom entity, Dashboards). [id] is Basil Web's, so one order serves both (NavOrder).
+ * custom entity, Dashboards, Recently added). [id] is Basil Web's, so one order serves both (NavOrder).
  */
 data class NavItem(
     val id: String,
@@ -43,6 +45,7 @@ fun BasilTab.navId(): String? = when (this) {
 fun recipesItem() = NavItem("recipes", "Recipes", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, BasilTab.MORE, MorePage.RECIPES)
 fun choresItem() = NavItem("chores", "Chores", Icons.Filled.Home, Icons.Outlined.Home, BasilTab.MORE, MorePage.CHORES)
 fun dashboardsItem() = NavItem("dashboards", "Dashboards", Icons.Filled.BarChart, Icons.Outlined.BarChart, BasilTab.MORE, MorePage.DASHBOARDS)
+fun recentItem() = NavItem("recent", "Recently added", Icons.Filled.NewReleases, Icons.Outlined.NewReleases, BasilTab.MORE, MorePage.RECENT)
 fun entityItem(id: Int, label: String, iconClass: String? = null) =
     ListIconVectors.forClass(iconClass).let { NavItem("entity/$id", label, it.filled, it.outlined, BasilTab.MORE, MorePage.ENTITY, id) }
 
