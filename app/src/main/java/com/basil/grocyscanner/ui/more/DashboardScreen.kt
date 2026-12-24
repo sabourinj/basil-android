@@ -89,24 +89,6 @@ fun DashboardScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (picked != null) item(key = "board") {
-            var choosing by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { choosing = true }, modifier = Modifier.testTag("dashboards_board")) {
-                    Text(picked.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                }
-                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                    sections.forEach { s ->
-                        DropdownMenuItem(
-                            text = { Text(s.title) },
-                            onClick = { choosing = false; onSection(s.key) },
-                            modifier = Modifier.testTag("dashboards_board_${s.key}"),
-                        )
-                    }
-                }
-            }
-        }
         item(key = "period") {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().testTag("dashboards_period")) {
                 Dashboards.PERIODS.forEachIndexed { i, (days, label) ->
@@ -117,6 +99,27 @@ fun DashboardScreen(
                         icon = {},
                         modifier = Modifier.testTag("dashboards_days_$days"),
                     ) { Text(label, maxLines = 1) }
+                }
+            }
+        }
+        // The dashboard picked, under the period on the right, as Shop's list picker and Basil Web
+        if (picked != null) item(key = "board") {
+            var choosing by remember { mutableStateOf(false) }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+                Box {  // the menu opens from the button, not the row's left edge
+                    OutlinedButton(onClick = { choosing = true }, modifier = Modifier.testTag("dashboards_board")) {
+                        Text(picked.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                        sections.forEach { s ->
+                            DropdownMenuItem(
+                                text = { Text(s.title) },
+                                onClick = { choosing = false; onSection(s.key) },
+                                modifier = Modifier.testTag("dashboards_board_${s.key}"),
+                            )
+                        }
+                    }
                 }
             }
         }
