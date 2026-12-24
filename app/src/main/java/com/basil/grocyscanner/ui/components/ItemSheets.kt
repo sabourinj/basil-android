@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.foundation.BorderStroke
@@ -117,6 +118,8 @@ private data class PickerOptionItem(
     val subtitle: String? = null,
     val count: Int = 0,
     val testTag: String? = null,
+    // Beats the section's leadingIcon: a freezer shows a snowflake, as on Basil Web
+    val icon: ImageVector? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -347,6 +350,7 @@ fun NewItemDraftSheet(
                                 subtitle = loc.description.takeIf { it.isNotBlank() },
                                 count = loc.itemCount,
                                 testTag = "draft_grocy_location_${loc.id}",
+                                icon = if (loc.isFreezer) Icons.Default.AcUnit else Icons.Default.LocationOn,
                             )
                         },
                         selectedId = effectiveLocationId,
@@ -812,6 +816,7 @@ fun EditItemSheet(
                                 subtitle = loc.description.takeIf { it.isNotBlank() },
                                 count = loc.itemCount,
                                 testTag = "edit_grocy_location_${loc.id}",
+                                icon = if (loc.isFreezer) Icons.Default.AcUnit else Icons.Default.LocationOn,
                             )
                         },
                         selectedId = locationId,
@@ -1163,16 +1168,14 @@ private fun CompactSmartPickerSection(
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    leadingIcon = if (leadingIcon != null) {
+                    leadingIcon = (option.icon ?: leadingIcon)?.let { chipIcon ->
                         {
                             Icon(
-                                imageVector = leadingIcon,
+                                imageVector = chipIcon,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                    } else {
-                        null
                     },
                     modifier = if (option.testTag != null) {
                         Modifier.testTag(option.testTag)
