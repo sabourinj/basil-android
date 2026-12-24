@@ -6,10 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -22,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -39,7 +37,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -84,11 +81,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * Recently added, as Basil Web's page has it: the products made since someone last looked them over,
- * newest first, each with its brand, group and location and when, who and how it was made. Fix opens its
- * name, brand, group, location and picture in place; saving takes it off the list. Tick some for Looks fine,
- * or All look fine: either way they come off the list for everyone, in every app.
+ * newest first, each with its brand, group and location and when, who and how it was made (never a parent:
+ * the server leaves them out). Tapping one opens its name, brand, group, location and picture in place;
+ * saving takes it off the list. Tick some and Dismiss them, or Dismiss with none ticked for all of them:
+ * either way they come off the list for everyone, in every app.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecentScreen(
     state: RecentUiState,
@@ -125,7 +122,7 @@ fun RecentScreen(
             }
         }
         if (items.isNotEmpty()) item(key = "bar") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(
                     selected = false,
                     onClick = onPickAll,
@@ -133,19 +130,15 @@ fun RecentScreen(
                     leadingIcon = { Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.testTag("recent_pick_all"),
                 )
-                if (state.picked.isNotEmpty()) FilterChip(
-                    selected = true,
-                    onClick = { onFine(state.picked.toList()) },
-                    label = { Text("Looks fine (${state.picked.size})") },
-                    leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("recent_fine_picked"),
-                )
+                Spacer(Modifier.weight(1f))
+                // Dismiss sits at the end of its row: the ones ticked, or with none ticked all of them, after asking
+                val some = state.picked.size
                 FilterChip(
-                    selected = false,
-                    onClick = { confirmAll = true },
-                    label = { Text("All look fine") },
+                    selected = some > 0,
+                    onClick = { if (some > 0) onFine(state.picked.toList()) else confirmAll = true },
+                    label = { Text(if (some > 0) "Dismiss ($some)" else "Dismiss") },
                     leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("recent_fine_all"),
+                    modifier = Modifier.testTag("recent_dismiss"),
                 )
             }
         }
@@ -169,7 +162,6 @@ fun RecentScreen(
                         origin = RecentlyAdded.origin(product),
                         onPick = { onPick(product.id) },
                         onFix = { onFix(product.id) },
-                        onFine = { onFine(listOf(product.id)) },
                     )
                 }
             }
@@ -181,11 +173,11 @@ fun RecentScreen(
         AlertDialog(
             onDismissRequest = { confirmAll = false },
             icon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
-            title = { Text(if (one != null) "${one.name} looks fine?" else "All ${ids.size} look fine?") },
+            title = { Text(if (one != null) "Dismiss ${one.name}?" else "Dismiss all ${ids.size}?") },
             text = { Text(if (one != null) "It comes off Recently added for everyone." else "They come off Recently added for everyone.") },
             confirmButton = {
-                Button(onClick = { confirmAll = false; onFine(ids) }, modifier = Modifier.testTag("recent_fine_all_ok")) {
-                    Text(if (one != null) "Looks fine" else "All look fine")
+                Button(onClick = { confirmAll = false; onFine(ids) }, modifier = Modifier.testTag("recent_dismiss_ok")) {
+                    Text("Dismiss")
                 }
             },
             dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
@@ -211,7 +203,6 @@ private fun RecentRow(
     origin: String,
     onPick: () -> Unit,
     onFix: () -> Unit,
-    onFine: () -> Unit,
 ) {
     RecentCard(highlight = picked) {
         Row(
@@ -219,19 +210,22 @@ private fun RecentRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(checked = picked, onCheckedChange = { onPick() }, modifier = Modifier.testTag("recent_pick_${product.id}"))
-            RecentThumb(product.name, product.pictureFileName, null, 52.dp)
-            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(product.name, style = MaterialTheme.typography.titleMedium)
-                Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (origin.isNotEmpty()) {
-                    Text(origin, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+            // Tapping the product opens its fix
+            Row(
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    .clickable(onClickLabel = "Fix") { onFix() }
+                    .padding(end = 12.dp, top = 2.dp, bottom = 2.dp)
+                    .testTag("recent_fix_${product.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RecentThumb(product.name, product.pictureFileName, null, 52.dp)
+                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(product.name, style = MaterialTheme.typography.titleMedium)
+                    Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (origin.isNotEmpty()) {
+                        Text(origin, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                    }
                 }
-            }
-            IconButton(onClick = onFix, modifier = Modifier.testTag("recent_fix_${product.id}")) {
-                Icon(Icons.Default.Edit, contentDescription = "Fix ${product.name}")
-            }
-            IconButton(onClick = onFine, modifier = Modifier.testTag("recent_fine_${product.id}")) {
-                Icon(Icons.Default.CheckCircle, contentDescription = "${product.name} looks fine")
             }
         }
     }
@@ -326,7 +320,7 @@ private fun RecentFixCard(
                     }
                 }
                 Column {
-                    Text("Fix", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(product.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(RecentlyAdded.origin(product), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

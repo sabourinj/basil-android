@@ -90,7 +90,7 @@ data class DashboardUiState(
 }
 
 /**
- * Recently added (Basil Server): the products waiting to be looked over, the ones ticked for Looks fine,
+ * Recently added (Basil Server): the products waiting to be looked over, the ones ticked to dismiss,
  * and the fix open on one of them. [count] is how many are waiting, for the menu, read even when the list isn't.
  */
 data class RecentUiState(
