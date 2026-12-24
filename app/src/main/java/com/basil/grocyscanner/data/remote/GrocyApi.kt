@@ -903,6 +903,9 @@ data class GrocyChoreCurrentDto(
     @SerialName("paused_from") val pausedFrom: String? = null,
     @SerialName("paused_until") val pausedUntil: String? = null,
     @SerialName("is_paused") val isPaused: GrocyIntOrNull = null,
+    // Grocy's reschedule: the next time only is on another day (rescheduled) or someone else's turn (reassigned)
+    @SerialName("is_rescheduled") val isRescheduled: GrocyIntOrNull = null,
+    @SerialName("is_reassigned") val isReassigned: GrocyIntOrNull = null,
 )
 
 /** A chore's own definition: its schedule and description. */
@@ -1414,6 +1417,10 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         send(HttpMethod.Post, "chores/$choreId/execute", json(body))
 
     suspend fun undoChoreExecution(logId: Int): GrocyReply = send(HttpMethod.Post, "chores/executions/$logId/undo")
+
+    /** Grocy works out whose turn [choreId] is next, as it does after a chore changes. */
+    suspend fun calculateChoreAssignments(choreId: Int): GrocyReply =
+        send(HttpMethod.Post, "chores/executions/calculate-next-assignments", json(buildJsonObject { put("chore_id", choreId) }))
 
     // Custom entities and their items ("userobjects"); an item's values are the userfields of
     // "userentity-<name>". Basil Server sends them with the list, Grocy needs one request each.

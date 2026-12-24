@@ -61,6 +61,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -289,6 +290,26 @@ class GrocyHouseholdSource(
             put("paused_until", until?.let { JsonPrimitive(it.toString()) } ?: JsonNull)
         }
         api.updateObject("chores", choreId, body).orThrow()
+        Unit
+    }
+
+    /**
+     * Grocy's reschedule of [choreId], for the next time only: due at [at] and [userId]'s turn, each
+     * left as it is when null. [backToUsual] takes a reschedule off instead.
+     */
+    suspend fun rescheduleChore(choreId: Int, at: LocalDateTime?, userId: Int?, backToUsual: Boolean = false): Result<Unit> = call { api ->
+        val body = buildJsonObject {
+            if (backToUsual) {
+                put("rescheduled_date", JsonNull)
+                put("rescheduled_next_execution_assigned_to_user_id", JsonNull)
+            } else {
+                at?.let { put("rescheduled_date", ChoreSchedule.formatTime(it)) }
+                userId?.let { put("rescheduled_next_execution_assigned_to_user_id", it) }
+            }
+        }
+        api.updateObject("chores", choreId, body).orThrow()
+        // Whose turn it is next is worked out by Grocy after a change
+        runCatchingIo { api.calculateChoreAssignments(choreId) }
         Unit
     }
 

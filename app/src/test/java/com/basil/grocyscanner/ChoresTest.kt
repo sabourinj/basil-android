@@ -362,4 +362,34 @@ class ChoresTest {
         assertNull(ChoreSchedule.pauseText(bins, locale))
         assertFalse(GrocyFeatures().chorePause)
     }
+
+    @Test
+    fun `a reschedule is for the next time only and reads as words`() {
+        val users = listOf(GrocyUserDto(id = 1, firstName = "Sam"), GrocyUserDto(id = 2, firstName = "Alex"))
+        val chores = ChoreMapper.toChores(
+            current = listOf(
+                GrocyChoreCurrentDto(
+                    choreId = 1, choreName = "Bins", nextEstimatedExecutionTime = "2026-12-31 00:00:00",
+                    nextExecutionAssignedToUserId = 1, isRescheduled = 1, isReassigned = 1,
+                ),
+                GrocyChoreCurrentDto(
+                    choreId = 2, choreName = "Dishes", nextEstimatedExecutionTime = "2026-12-17 00:00:00",
+                    nextExecutionAssignedToUserId = 2, isRescheduled = 0, isReassigned = 1,
+                ),
+                GrocyChoreCurrentDto(choreId = 3, choreName = "Plants", nextEstimatedExecutionTime = "2026-12-20 00:00:00", isRescheduled = 1),
+                GrocyChoreCurrentDto(choreId = 4, choreName = "Fish", nextEstimatedExecutionTime = "2026-12-17 08:00:00"),
+            ),
+            definitions = emptyList(),
+            users = users,
+            locale = locale,
+        )
+        val (bins, dishes, plants, fish) = chores
+        assertTrue(bins.rescheduled && bins.reassigned)
+        assertEquals("Moved to Thu, Dec 31 \u00b7 Sam\u2019s turn", ChoreSchedule.onceText(bins, mine = false, locale = locale))
+        assertEquals("Your turn", ChoreSchedule.onceText(dishes, mine = true, locale = locale))
+        assertEquals("Moved to Sun, Dec 20", ChoreSchedule.onceText(plants, mine = false, locale = locale))
+        // grocy before 4.0, or nothing rescheduled
+        assertFalse(fish.rescheduled || fish.reassigned)
+        assertNull(ChoreSchedule.onceText(fish, mine = false, locale = locale))
+    }
 }

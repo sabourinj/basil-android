@@ -627,6 +627,44 @@ class MoreController(
         }
     }
 
+    /**
+     * Grocy's reschedule, for the next time only: due on [day] (at the time of day it's usually due) and
+     * [userId]'s turn, each left as it is when null or unchanged. [backToUsual] takes a reschedule off.
+     * Once it's done or skipped, the chore is back to its usual schedule and turns.
+     */
+    fun rescheduleChore(id: Int, day: LocalDate?, userId: Int?, backToUsual: Boolean = false) {
+        if (needsServer("Chores")) return
+        val chore = _chores.value.chores.firstOrNull { it.id == id } ?: return
+        if (_chores.value.isBusy) return
+        val newDay = day?.takeIf { it != chore.nextDue?.toLocalDate() }
+        if (newDay != null && newDay.isBefore(LocalDate.now())) {
+            message("That day has already gone by.")
+            return
+        }
+        val at = newDay?.atTime(if (chore.dateOnly) java.time.LocalTime.MIDNIGHT else chore.nextDue?.toLocalTime() ?: java.time.LocalTime.MIDNIGHT)
+        val who = userId?.takeIf { it != chore.assigneeId }
+        if (!backToUsual && at == null && who == null) return
+        _chores.update { it.copy(isBusy = true) }
+        scope.launch {
+            source.rescheduleChore(id, at, who, backToUsual)
+                .onSuccess {
+                    reloadChores(id)
+                    val state = _chores.value
+                    val now = state.chores.firstOrNull { it.id == id }
+                    message(
+                        if (backToUsual || now == null) {
+                            "${chore.name} is back to usual"
+                        } else {
+                            val turn = now.assigneeName?.let { if (state.myUserId != null && now.assigneeId == state.myUserId) "your turn" else "$it\u2019s turn" }
+                            "${chore.name}: " + listOfNotNull(ChoreSchedule.dueOf(now, LocalDateTime.now(), state.soonDays).label, turn).joinToString(" \u00b7 ")
+                        },
+                    )
+                }
+                .onFailure { e -> message("Couldn't reschedule ${chore.name}: ${e.message}") }
+            _chores.update { it.copy(isBusy = false) }
+        }
+    }
+
     fun consumeChoreUndo() {
         _choreUndo.value = null
     }

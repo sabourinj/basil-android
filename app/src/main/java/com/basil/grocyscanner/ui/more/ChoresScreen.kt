@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Update
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,6 +49,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -81,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreDue
 import com.basil.grocyscanner.domain.model.ChoreGroup
+import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.ChorePersonGroup
 import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.ui.components.FitText
@@ -572,10 +576,14 @@ fun ChoreSheet(
     // Basil Server's chore_pause, for someone with Manage on Chores: from (null: now) and until; until null takes it off
     canPause: Boolean = false,
     onPause: (from: LocalDate?, until: LocalDate?) -> Unit = { _, _ -> },
+    // Grocy's reschedule, for someone with Manage on Chores: the next time only, on [day] and [userId]'s turn
+    canReschedule: Boolean = false,
+    onReschedule: (day: LocalDate?, userId: Int?, backToUsual: Boolean) -> Unit = { _, _, _ -> },
 ) {
     val chore = state.open ?: return
     var pickDay by remember { mutableStateOf(false) }
     var pickPause by remember { mutableStateOf(false) }
+    var reschedule by remember { mutableStateOf(false) }
     val now = LocalDateTime.now()
     val due = ChoreSchedule.dueOf(chore, now, state.soonDays)
     val mine = state.myUserId != null && chore.assigneeId == state.myUserId
@@ -626,14 +634,29 @@ fun ChoreSheet(
                     }
                 }
             }
-            if (canPause && (chore.nextDue != null || chore.pausedUntil != null)) {
-                OutlinedButton(
-                    onClick = { pickPause = true },
-                    enabled = !state.isBusy,
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("chore_sheet_pause"),
-                ) {
-                    Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(if (chore.pausedUntil != null) "Change pause" else "Pause", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+            val showPause = canPause && (chore.nextDue != null || chore.pausedUntil != null)
+            if (canReschedule || showPause) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (canReschedule) {
+                        OutlinedButton(
+                            onClick = { reschedule = true },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("chore_sheet_reschedule"),
+                        ) {
+                            Icon(Icons.Default.Update, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Reschedule", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                        }
+                    }
+                    if (showPause) {
+                        OutlinedButton(
+                            onClick = { pickPause = true },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("chore_sheet_pause"),
+                        ) {
+                            Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(if (chore.pausedUntil != null) "Change pause" else "Pause", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                        }
+                    }
                 }
             }
             if (chore.description.isNotBlank()) {
@@ -651,6 +674,14 @@ fun ChoreSheet(
                     title = pause,
                     detail = "It isn't due while it's paused, and picks up on its usual schedule afterwards",
                     modifier = Modifier.testTag("chore_sheet_paused"),
+                )
+            }
+            ChoreSchedule.onceText(chore, mine)?.let { once ->
+                InfoRow(
+                    icon = { Icon(Icons.Default.Update, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp)) },
+                    title = once,
+                    detail = "Just for the next time, then it's back to usual",
+                    modifier = Modifier.testTag("chore_sheet_once"),
                 )
             }
             InfoRow(
@@ -709,6 +740,111 @@ fun ChoreSheet(
             },
             onDismiss = { pickPause = false },
         )
+    }
+    if (reschedule) {
+        ChoreRescheduleDialog(
+            chore = chore,
+            people = state.people,
+            onPick = { day, userId, backToUsual ->
+                reschedule = false
+                onReschedule(day, userId, backToUsual)
+            },
+            onDismiss = { reschedule = false },
+        )
+    }
+}
+
+/**
+ * Reschedule, as Grocy's: the next time only is due on another day, or is someone else's turn. Once it's
+ * done or skipped, the chore is back to its usual schedule and turns. Back to usual shows while one lasts.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ChoreRescheduleDialog(
+    chore: Chore,
+    people: List<ChorePerson>,
+    onPick: (day: LocalDate?, userId: Int?, backToUsual: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var day by remember { mutableStateOf(chore.nextDue?.toLocalDate()) }
+    var who by remember { mutableStateOf(chore.assigneeId) }
+    var picking by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reschedule ${chore.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Just for the next time. Once it's done, it's back to its usual schedule and turns.")
+                Text("Next due", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth().testTag("chore_reschedule_day")) {
+                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(
+                        day?.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())) ?: "Pick a day",
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+                if (people.size > 1) {
+                    Text("Whose turn", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        people.forEach { person ->
+                            FilterChip(
+                                selected = who == person.id,
+                                onClick = { who = person.id },
+                                label = { Text(person.name) },
+                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.testTag("chore_reschedule_who_${person.id}"),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onPick(day, who, false) }, modifier = Modifier.testTag("chore_reschedule_save")) { Text("Reschedule") }
+        },
+        dismissButton = {
+            if (chore.rescheduled || chore.reassigned) {
+                TextButton(onClick = { onPick(null, null, true) }, modifier = Modifier.testTag("chore_reschedule_off")) { Text("Back to usual") }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+    if (picking) {
+        // The picker counts in UTC midnights; days gone by can't be picked
+        val today = LocalDate.now()
+        val todayMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = day?.takeIf { !it.isBefore(today) }?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli() ?: todayMillis,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis >= todayMillis
+                override fun isSelectableYear(year: Int): Boolean = year >= today.year
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { day = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                        picking = false
+                    },
+                    enabled = pickerState.selectedDateMillis != null,
+                ) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+        ) {
+            DatePicker(
+                state = pickerState,
+                title = {
+                    Text(
+                        "Next due",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp),
+                    )
+                },
+            )
+        }
     }
 }
 
