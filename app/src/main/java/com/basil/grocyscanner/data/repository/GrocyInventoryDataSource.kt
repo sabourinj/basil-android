@@ -1084,6 +1084,8 @@ class GrocyInventoryDataSource(
         note: String,
         amount: Double = 1.0,
         listId: Int = 1,
+        groupId: Int? = null,
+        storeId: Int? = null,
     ): Result<Unit> {
         return try {
             val cleanNote = note.trim().take(200)
@@ -1099,6 +1101,8 @@ class GrocyInventoryDataSource(
                             note = cleanNote,
                             amount = cleanAmount,
                             shoppingListId = listId,
+                            productGroupId = groupId,
+                            shoppingLocationId = storeId,
                         ),
                     )
                 }

@@ -1085,6 +1085,11 @@ class BasilViewModel(
         }
     }
 
+    // With more than one shopping list, the one Shop shows: what's added from anywhere goes on it
+    private val _shopListId = MutableStateFlow(1)
+    val shopListId: StateFlow<Int> = _shopListId.asStateFlow()
+    fun setShopList(id: Int) { _shopListId.value = id }
+
     fun addLowStockItemToShoppingList(item: InventoryItem) =
         addItemToShoppingList(item, item.restockAmount.toDouble())
 
@@ -1095,7 +1100,7 @@ class BasilViewModel(
         if (needsServer("Adding to the shopping list")) return
         val productId = item.id.substringBefore('@').toIntOrNull() ?: return
         viewModelScope.launch {
-            repository.addProductToShoppingList(productId = productId, amount = needed)
+            repository.addProductToShoppingList(productId = productId, amount = needed, listId = shopListId.value)
                 .onSuccess {
                     sheetState.update {
                         it.copy(snackbarMessage = "Added ${item.name} to the shopping list")
@@ -1112,7 +1117,7 @@ class BasilViewModel(
     fun addProductToShoppingList(productId: Int, amount: Double, note: String?) {
         if (needsServer("Adding to the shopping list")) return
         viewModelScope.launch {
-            repository.addProductToShoppingList(productId = productId, amount = amount, note = note)
+            repository.addProductToShoppingList(productId = productId, amount = amount, note = note, listId = shopListId.value)
                 .onSuccess {
                     sheetState.update { it.copy(snackbarMessage = "Added to the shopping list") }
                 }
@@ -1140,7 +1145,7 @@ class BasilViewModel(
             }.also { id ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pictureQueue.enqueueEmojiPicture(id, emoji) }
             }
-            repository.addProductToShoppingList(productId = productId, amount = amount)
+            repository.addProductToShoppingList(productId = productId, amount = amount, listId = shopListId.value)
                 .onSuccess {
                     sheetState.update { it.copy(snackbarMessage = "Added $name to the shopping list") }
                 }
@@ -1152,10 +1157,10 @@ class BasilViewModel(
         }
     }
 
-    fun addNoteToShoppingList(note: String, amount: Double) {
+    fun addNoteToShoppingList(note: String, amount: Double, groupId: Int? = null, storeId: Int? = null) {
         if (needsServer("Adding to the shopping list")) return
         viewModelScope.launch {
-            repository.addNoteToShoppingList(note = note, amount = amount)
+            repository.addNoteToShoppingList(note = note, amount = amount, listId = shopListId.value, groupId = groupId, storeId = storeId)
                 .onSuccess {
                     sheetState.update { it.copy(snackbarMessage = "Added \"$note\" to the shopping list") }
                 }
@@ -1218,7 +1223,7 @@ class BasilViewModel(
             return
         }
         viewModelScope.launch {
-            repository.addProductsToShoppingList(missing)
+            repository.addProductsToShoppingList(missing, shopListId.value)
                 .onSuccess { count ->
                     sheetState.update {
                         it.copy(snackbarMessage = if (count == 1) "Added 1 product to the shopping list" else "Added $count products to the shopping list")

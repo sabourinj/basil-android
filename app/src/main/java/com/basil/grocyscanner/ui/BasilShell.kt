@@ -331,6 +331,7 @@ fun BasilShell(
     }
     val mealIdeas by viewModel.mealIdeas.collectAsStateWithLifecycle()
     val shoppingNotes by viewModel.shoppingListNotes.collectAsStateWithLifecycle()
+    val shopListId by viewModel.shopListId.collectAsStateWithLifecycle()
     val shopStores by viewModel.shopStores.collectAsStateWithLifecycle()
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -765,6 +766,8 @@ fun BasilShell(
                             BasilTab.RESTOCK -> PullToRefresh(uiState.isRefreshingBackend, { viewModel.refreshBackend(what = "Shopping list") }) { RestockScreen(
                                 uiState = uiState,
                                 shoppingNotes = shoppingNotes,
+                                shopListId = shopListId,
+                                onShopListChange = viewModel::setShopList,
                                 stores = shopStores,
                                 storeFilter = uiState.settings.shopStores,
                                 onStoreFilterChange = viewModel::setShopStores,
@@ -772,7 +775,8 @@ fun BasilShell(
                                 onEditItem = viewModel::openEditItem,
                                 onToggleShoppingItemDone = { if (listEdit) viewModel.toggleShoppingListItemDone(it) else viewOnly("the shopping list") },
                                 onRemoveShoppingItem = { edit(listEdit, "the shopping list") { viewModel.removeShoppingListItem(it) } },
-                                onAddNoteToShoppingList = { note, amount -> edit(listEdit, "the shopping list") { viewModel.addNoteToShoppingList(note, amount) } },
+                                onAddNoteToShoppingList = { note, amount, group, store -> edit(listEdit, "the shopping list") { viewModel.addNoteToShoppingList(note, amount, group, store) } },
+                                noteDetails = features.shoppingNoteDetails,
                                 onAddProductToShoppingList = { productId, amount ->
                                     edit(listEdit, "the shopping list") { viewModel.addProductToShoppingList(productId, amount, null) }
                                 },
@@ -812,6 +816,7 @@ fun BasilShell(
                                     DashboardScreen(
                                         state = dashboard,
                                         onDays = viewModel.more::setDashboardDays,
+                                        onSection = viewModel.more::setDashboardSection,
                                         onRetry = { viewModel.more.loadDashboard() },
                                     )
                                 }

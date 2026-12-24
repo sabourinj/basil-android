@@ -103,6 +103,9 @@ data class GrocySystemInfoDto(
     /** Figures over a period (Basil Server's /basil/dashboard), and a custom entity's Show on Dashboards. */
     val dashboards: Boolean get() = server?.features.orEmpty().contains("dashboards")
 
+    /** A shopping list note can have a product group and a store (shopping_list.product_group_id and shopping_location_id). */
+    val shoppingNoteDetails: Boolean get() = server?.features.orEmpty().contains("shopping_note_details")
+
     /** A chore can be paused for a stretch of days (Basil Server's chores.paused_from and paused_until). */
     val chorePause: Boolean get() = server?.features.orEmpty().contains("chore_pause")
 
@@ -988,6 +991,9 @@ data class GrocyShoppingListItemDto(
     val done: GrocyIntOrNull = null,
     @SerialName("qu_id") val quId: GrocyIntOrNull = null,
     @SerialName("row_created_timestamp") val rowCreatedTimestamp: String? = null,
+    // Basil Server: a note's product group and store (a product's row goes by its product's)
+    @SerialName("product_group_id") val productGroupId: GrocyIntOrNull = null,
+    @SerialName("shopping_location_id") val shoppingLocationId: GrocyIntOrNull = null,
 )
 
 @Serializable
@@ -997,6 +1003,9 @@ data class GrocyShoppingListCreateRequest(
     val amount: GrocyDouble = 1.0,
     @SerialName("shopping_list_id") val shoppingListId: GrocyInt = 1,
     val done: GrocyInt = 0,
+    // Basil Server only (shopping_note_details); null isn't sent, so Grocy never sees them
+    @SerialName("product_group_id") val productGroupId: GrocyIntOrNull = null,
+    @SerialName("shopping_location_id") val shoppingLocationId: GrocyIntOrNull = null,
 )
 
 @Serializable

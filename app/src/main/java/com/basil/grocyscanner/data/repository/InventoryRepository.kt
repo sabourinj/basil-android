@@ -249,8 +249,10 @@ class InventoryRepository(
         note: String,
         amount: Double = 1.0,
         listId: Int = 1,
+        groupId: Int? = null,
+        storeId: Int? = null,
     ): Result<Unit> {
-        return grocyDataSource.addNoteToShoppingList(note, amount, listId)
+        return grocyDataSource.addNoteToShoppingList(note, amount, listId, groupId, storeId)
     }
 
     suspend fun removeShoppingListItem(shoppingListItemId: Int): Result<Unit> {
@@ -322,8 +324,8 @@ class InventoryRepository(
     suspend fun createRecipeFromIdea(idea: com.basil.grocyscanner.domain.model.MealSuggestion, servings: Int, picture: ByteArray?) =
         grocyDataSource.createRecipeFromIdea(idea, servings, picture)
 
-    suspend fun addProductsToShoppingList(products: List<Pair<Int, Double>>): Result<Int> =
-        grocyDataSource.addProductsToShoppingList(products)
+    suspend fun addProductsToShoppingList(products: List<Pair<Int, Double>>, listId: Int = 1): Result<Int> =
+        grocyDataSource.addProductsToShoppingList(products, listId)
 
     suspend fun removeStockForAudit(items: List<InventoryItem>) = grocyDataSource.removeStockForAudit(items)
 

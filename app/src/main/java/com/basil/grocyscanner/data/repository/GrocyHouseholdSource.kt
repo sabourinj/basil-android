@@ -118,6 +118,7 @@ class GrocyHouseholdSource(
             recipeRequests = info?.recipeRequests == true,
             dashboards = info?.dashboards == true,
             chorePause = info?.chorePause == true,
+            shoppingNoteDetails = info?.shoppingNoteDetails == true,
             basilServer = info?.server != null,
             actAs = info?.actAs == true,
         ).also { features -> saveMenu { it.copy(features = features) } }

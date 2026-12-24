@@ -2,6 +2,7 @@ package com.basil.grocyscanner.ui.screens
 
 import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import com.basil.grocyscanner.ui.components.EditTitleRow
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.basil.grocyscanner.ui.PromptDialog
@@ -129,6 +130,10 @@ fun RestockScreen(
     // Each Grocy shopping list's Notes, empty or not, and saving them
     shoppingNotes: List<ShoppingListNote> = emptyList(),
     onSaveShoppingNotes: (listId: Int, text: String) -> Unit = { _, _ -> },
+    // With more than one Grocy shopping list, the one shown (and added to), picked on the header's right,
+    // as on Basil Web
+    shopListId: Int = 1,
+    onShopListChange: (Int) -> Unit = {},
     // The store filter: the stores there are, the ones picked (ids and "none"), and picking them
     stores: List<ShopStore> = emptyList(),
     storeFilter: Set<String> = emptySet(),
@@ -136,7 +141,9 @@ fun RestockScreen(
     onEditItem: (InventoryItem) -> Unit,
     onToggleShoppingItemDone: (ShoppingListItem) -> Unit,
     onRemoveShoppingItem: (ShoppingListItem) -> Unit,
-    onAddNoteToShoppingList: (note: String, amount: Double) -> Unit,
+    onAddNoteToShoppingList: (note: String, amount: Double, groupId: Int?, storeId: Int?) -> Unit,
+    // Basil Server: a note can say its product group and store, as a product does
+    noteDetails: Boolean = false,
     // A Grocy product picked in the add box: on the list as itself, so buying it clears it
     onAddProductToShoppingList: (productId: Int, amount: Double) -> Unit = { _, _ -> },
     // The produce picker beside the add box (the Produce setting), and what it adds
@@ -181,7 +188,15 @@ fun RestockScreen(
         hasNotificationPermission = granted
     }
 
-    val shoppingListItems = uiState.shoppingListItems
+    // More than one list: one at a time, so its items needn't each say which list they're on
+    val pickedList = if (shoppingNotes.size > 1) shoppingNotes.firstOrNull { it.listId == shopListId } ?: shoppingNotes.first() else null
+    val shoppingListItems = remember(uiState.shoppingListItems, pickedList) {
+        pickedList?.let { list -> uiState.shoppingListItems.filter { it.shoppingListId == list.listId }.map { it.copy(shoppingListName = null) } }
+            ?: uiState.shoppingListItems
+    }
+    val notesShown = pickedList?.let { listOf(it) } ?: shoppingNotes
+    // The list kept is gone (or never was): the one shown is where things get added
+    LaunchedEffect(pickedList?.listId) { pickedList?.let { if (it.listId != shopListId) onShopListChange(it.listId) } }
     val remainingShoppingCount = remember(shoppingListItems) { shoppingListItems.count { !it.isDone } }
     val doneShoppingCount = remember(shoppingListItems) { shoppingListItems.count { it.isDone } }
     // What the store filter lets through; a store deleted since drops out of it
@@ -228,23 +243,12 @@ fun RestockScreen(
                             countText = if (pickedStores.isNotEmpty()) "$shownRemainingCount of $remainingShoppingCount" else "$remainingShoppingCount",
                             countContainer = MaterialTheme.colorScheme.primaryContainer,
                             countContent = MaterialTheme.colorScheme.onPrimaryContainer,
-                            // The list always shows; the store filter sits where Collapse would
+                            // The list always shows; which list it is, with more than one, sits where Collapse would
                             expanded = true,
                             onToggle = {},
                             testTag = "shopping_list_toggle",
                             canToggle = false,
-                            trailing = if (ShopStoreFilter.offered(shoppingListItems, pickedStores)) {
-                                {
-                                    StoreFilterChip(
-                                        items = shoppingListItems,
-                                        stores = stores,
-                                        picked = pickedStores,
-                                        onChange = onStoreFilterChange,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
+                            trailing = pickedList?.let { list -> { ShopListPicker(list, shoppingNotes, onShopListChange) } },
                         )
 
                         // One row that scrolls sideways; it runs into the list's side padding so
@@ -257,7 +261,7 @@ fun RestockScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                                shoppingNotes.forEach { note ->
+                                notesShown.forEach { note ->
                                     OutlinedButton(
                                         onClick = { editingNotes = note },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -271,7 +275,7 @@ fun RestockScreen(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(if (shoppingNotes.size > 1) "Notes · ${note.listName}" else "Notes")
+                                        Text(if (notesShown.size > 1) "Notes · ${note.listName}" else "Notes")
                                         // A dot says there's something written without showing it
                                         if (!note.isEmpty) {
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -283,6 +287,14 @@ fun RestockScreen(
                                             )
                                         }
                                     }
+                                }
+                                if (ShopStoreFilter.offered(shoppingListItems, pickedStores)) {
+                                    StoreFilterChip(
+                                        items = shoppingListItems,
+                                        stores = stores,
+                                        picked = pickedStores,
+                                        onChange = onStoreFilterChange,
+                                    )
                                 }
                                 // Always shown so it's easy to find; greyed out until something is ticked
                                 OutlinedButton(
@@ -544,10 +556,12 @@ fun RestockScreen(
         AddShoppingListItemSheet(
             products = uiState.allItems,
             produceEnabled = produceEnabled,
+            groups = if (noteDetails) uiState.categories.mapNotNull { c -> c.id.toIntOrNull()?.let { it to c.name } } else emptyList(),
+            stores = if (noteDetails) stores.map { it.id to it.name } else emptyList(),
             onDismiss = { onAddItemOpenChange(false) },
-            onAddNote = { note, qty ->
+            onAddNote = { note, qty, group, store ->
                 onAddItemOpenChange(false)
-                onAddNoteToShoppingList(note, qty.toDouble())
+                onAddNoteToShoppingList(note, qty.toDouble(), group, store)
             },
             onAddProduct = { productId, qty ->
                 onAddItemOpenChange(false)
@@ -725,13 +739,18 @@ private fun ShoppingListItemCard(
 private fun AddShoppingListItemSheet(
     products: List<InventoryItem>,
     produceEnabled: Boolean,
+    // A note's choices (Basil Server): product groups and stores, by id and name; empty for none
+    groups: List<Pair<Int, String>> = emptyList(),
+    stores: List<Pair<Int, String>> = emptyList(),
     onDismiss: () -> Unit,
-    onAddNote: (note: String, quantity: Int) -> Unit,
+    onAddNote: (note: String, quantity: Int, groupId: Int?, storeId: Int?) -> Unit,
     onAddProduct: (productId: Int, quantity: Int) -> Unit,
     onPickProduce: () -> Unit,
 ) {
     var note by rememberSaveable { mutableStateOf("") }
     var quantity by rememberSaveable { mutableIntStateOf(1) }
+    var groupId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var storeId by rememberSaveable { mutableStateOf<Int?>(null) }
     // The text a product was picked at: no list again until the text changes
     var pickedAt by rememberSaveable { mutableStateOf<String?>(null) }
     val suggestions = remember(note, products) { StockGroup.suggest(products, note, limit = 50) }
@@ -746,7 +765,7 @@ private fun AddShoppingListItemSheet(
         val text = note.trim()
         if (text.isEmpty()) return
         val amount = quantity.coerceAtLeast(1)
-        if (matchId != null) onAddProduct(matchId, amount) else onAddNote(text, amount)
+        if (matchId != null) onAddProduct(matchId, amount) else onAddNote(text, amount, groupId, storeId)
     }
 
     ModalBottomSheet(
@@ -857,6 +876,14 @@ private fun AddShoppingListItemSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, top = 4.dp),
                 )
+            }
+            // A note can say where it files and where it's bought, as a product does (Basil Web the same)
+            if (note.isNotBlank() && match == null && (groups.isNotEmpty() || stores.isNotEmpty())) {
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NoteDetailPicker("Product group", groups, groupId, { groupId = it }, Modifier.weight(1f).testTag("add_shopping_item_group"))
+                    NoteDetailPicker("Store", stores, storeId, { storeId = it }, Modifier.weight(1f).testTag("add_shopping_item_store"))
+                }
             }
             Spacer(Modifier.height(12.dp))
             QuantityStepperBox(
@@ -1379,6 +1406,50 @@ private fun CollapsibleSectionHeader(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
+            }
+        }
+    }
+}
+
+/** Which shopping list Shop shows, on the header's right: a chip that opens the lists. */
+@Composable
+private fun ShopListPicker(picked: ShoppingListNote, lists: List<ShoppingListNote>, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        androidx.compose.material3.AssistChip(
+            onClick = { open = true },
+            label = { Text(picked.listName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            modifier = Modifier.widthIn(max = 180.dp).testTag("shop_list_picker"),
+        )
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            lists.forEach { list ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(list.listName) },
+                    onClick = { open = false; onPick(list.listId) },
+                    modifier = Modifier.testTag("shop_list_${list.listId}"),
+                )
+            }
+        }
+    }
+}
+
+/** One of a note's choices: [label] over a button naming the one picked (None to begin with), opening the rest. */
+@Composable
+private fun NoteDetailPicker(label: String, choices: List<Pair<Int, String>>, picked: Int?, onPick: (Int?) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        Box {
+            OutlinedButton(onClick = { open = true }, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(start = 14.dp, end = 8.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Text(choices.firstOrNull { it.first == picked }?.second ?: "None", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+            }
+            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("None") }, onClick = { open = false; onPick(null) })
+                choices.forEach { (id, name) ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onPick(id) })
+                }
             }
         }
     }
