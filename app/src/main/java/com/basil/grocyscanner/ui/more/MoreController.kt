@@ -89,6 +89,21 @@ data class DashboardUiState(
     val shown: com.basil.grocyscanner.domain.model.Dashboard? get() = board?.takeIf { it.days == days }
 }
 
+/**
+ * Recently added (Basil Server): the products waiting to be looked over, the ones ticked for Looks fine,
+ * and the fix open on one of them. [count] is how many are waiting, for the menu, read even when the list isn't.
+ */
+data class RecentUiState(
+    val items: List<com.basil.grocyscanner.domain.model.RecentProduct> = emptyList(),
+    val loaded: Boolean = false,
+    val count: Int = 0,
+    val picked: Set<Int> = emptySet(),
+    val fix: com.basil.grocyscanner.domain.model.RecentFix? = null,
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val serverUrl: String = "",
+)
+
 data class ChoresUiState(
     val chores: List<Chore> = emptyList(),
     val loaded: Boolean = false,
@@ -205,6 +220,9 @@ class MoreController(
     private val _dashboard = MutableStateFlow(DashboardUiState())
     val dashboard: StateFlow<DashboardUiState> = _dashboard.asStateFlow()
 
+    private val _recent = MutableStateFlow(RecentUiState())
+    val recent: StateFlow<RecentUiState> = _recent.asStateFlow()
+
     private val _entities = MutableStateFlow(EntitiesUiState())
     val entities: StateFlow<EntitiesUiState> = _entities.asStateFlow()
 
@@ -253,9 +271,108 @@ class MoreController(
                 _features.value = it
             }
             if (_features.value.chores) loadChores() else _chores.value = ChoresUiState()
+            if (_features.value.recentPage) loadRecentCount() else _recent.value = RecentUiState()
             loadEntities()
             _loaded.value = true
             _menuReady.value = true
+        }
+    }
+
+    // ------------------------------------------------------------------ Recently added
+
+    private var recentJob: Job? = null
+
+    /** How many products are waiting, for the menu's badge. */
+    private suspend fun loadRecentCount() {
+        source.recentCount().onSuccess { n -> _recent.update { it.copy(count = n) } }
+    }
+
+    /** The products waiting to be looked over; [announce] says so once they're in (a pull to refresh). */
+    fun loadRecent(announce: Boolean = false) {
+        recentJob?.cancel()
+        _recent.update { it.copy(isLoading = true, error = null) }
+        recentJob = scope.launch {
+            val url = source.serverUrl()
+            source.recentProducts()
+                .onSuccess { (items, count) ->
+                    val ids = items.map { it.id }.toSet()
+                    _recent.update { s ->
+                        s.copy(items = items, count = count, loaded = true, isLoading = false, serverUrl = url,
+                            picked = s.picked intersect ids, fix = s.fix?.takeIf { it.productId in ids })
+                    }
+                    if (announce) message("Recently added synced")
+                }
+                .onFailure { e -> _recent.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the new products.") } }
+        }
+    }
+
+    fun toggleRecentPick(id: Int) = _recent.update { s -> s.copy(picked = if (id in s.picked) s.picked - id else s.picked + id) }
+
+    fun toggleRecentPickAll() = _recent.update { s ->
+        s.copy(picked = if (s.picked.size == s.items.size) emptySet() else s.items.map { it.id }.toSet())
+    }
+
+    fun openRecentFix(id: Int) = _recent.update { s ->
+        s.copy(fix = s.items.firstOrNull { it.id == id }?.let(com.basil.grocyscanner.domain.model.RecentlyAdded::startFix))
+    }
+
+    fun editRecentFix(change: (com.basil.grocyscanner.domain.model.RecentFix) -> com.basil.grocyscanner.domain.model.RecentFix) =
+        _recent.update { s -> s.copy(fix = s.fix?.let(change)) }
+
+    fun closeRecentFix() = _recent.update { it.copy(fix = null) }
+
+    /**
+     * Takes [ids] off the list at once and tells the server, for everyone; puts them back if it refuses.
+     * The ones on screen only: one made since the list was read still waits to be seen.
+     */
+    fun markRecentFine(ids: List<Int>) {
+        if (ids.isEmpty() || needsServer("Marking products fine")) return
+        val before = _recent.value
+        val said = com.basil.grocyscanner.domain.model.RecentlyAdded.fineText(ids, before.items)
+        _recent.update { s ->
+            val left = s.items.filter { it.id !in ids }
+            s.copy(items = left, count = (s.count - (s.items.size - left.size)).coerceAtLeast(0), picked = s.picked - ids.toSet(),
+                fix = s.fix?.takeIf { it.productId !in ids })
+        }
+        scope.launch {
+            source.markReviewed(ids)
+                .onSuccess { n ->
+                    _recent.update { it.copy(count = maxOf(n, it.items.size)) }
+                    message(said)
+                }
+                .onFailure { e ->
+                    _recent.value = before
+                    message("Couldn't save: ${e.message}")
+                }
+        }
+    }
+
+    /** Saves the open fix (what changed, and a new picture), which also takes the product off the list. */
+    fun saveRecentFix() {
+        val before = _recent.value
+        val fix = before.fix ?: return
+        val product = before.items.firstOrNull { it.id == fix.productId } ?: return
+        val changes = com.basil.grocyscanner.domain.model.RecentlyAdded.changes(product, fix)
+        if (changes == null) {
+            message("Give it a name")
+            return
+        }
+        if (needsServer("Saving a fix")) return
+        _recent.update { s ->
+            s.copy(items = s.items.filter { it.id != product.id }, count = (s.count - 1).coerceAtLeast(0), picked = s.picked - product.id, fix = null)
+        }
+        scope.launch {
+            source.fixRecentProduct(product.id, changes, fix.picture)
+                .onSuccess { n ->
+                    _recent.update { it.copy(count = maxOf(n, it.items.size)) }
+                    message("Saved ${fix.name.trim()}")
+                    // Stock shows the fix too
+                    if (changes.isNotEmpty() || fix.picture != null) onStockChanged()
+                }
+                .onFailure { e ->
+                    _recent.value = before
+                    message("Couldn't save: ${e.message}")
+                }
         }
     }
 
@@ -692,6 +809,7 @@ class MoreController(
     suspend fun refreshAccess() {
         source.forgetPeople()
         refreshFeatures()
+        if (_features.value.recentPage) loadRecentCount()
     }
 
     /** The custom entities and their fields; a Grocy without them (or refusing) shows none. */
