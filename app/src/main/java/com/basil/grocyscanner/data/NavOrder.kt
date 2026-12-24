@@ -23,6 +23,9 @@ object NavOrder {
     /** Saves to Basil Server, when it keeps the order; true when it took it. */
     @Volatile var serverSave: (suspend (List<String>) -> Boolean)? = null
 
+    /** Reads the order again from Basil Server, when it keeps it (Sync now). */
+    @Volatile var resync: (suspend () -> Unit)? = null
+
     fun load(prefs: SharedPreferences) {
         _ids.value = decode(prefs.getString(PREF, null))
     }
