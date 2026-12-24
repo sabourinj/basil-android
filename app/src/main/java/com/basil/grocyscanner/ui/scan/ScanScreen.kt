@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Link
@@ -308,6 +309,7 @@ fun ScanScreen(
     // Busy or asking something: the camera watches but doesn't scan
     val paused = showProduce ||
         state is AppState.Loading ||
+        state is AppState.CreatingProduct ||
         state is AppState.NeedsDate ||
         state is AppState.DoNotBuyWarning ||
         state is AppState.ChildQuantityPrompt ||
@@ -315,7 +317,8 @@ fun ScanScreen(
     val accent = currentMode.accent()
 
     // ---- Back: a result or mode closes before the tab bar's back ----
-    val hasResult = state is AppState.Success || state is AppState.LinkingChild || state is AppState.Error
+    val hasResult = state is AppState.Success || state is AppState.LinkingChild || state is AppState.Error ||
+        state is AppState.ProductNotFound
     BackHandler(enabled = hasResult) { viewModel.resetState() }
     BackHandler(enabled = currentMode == AppMode.BATCH_MOVE && !hasResult) {
         tick()
@@ -484,6 +487,13 @@ fun ScanScreen(
 
     // ---- Prompts slide up as sheets over everything ----
     when (val s = state) {
+        is AppState.CreatingProduct -> CreateProductSheet(
+            state = s,
+            aiFillsIn = viewModel.aiFillsNewProducts,
+            onCreate = viewModel::createManualProduct,
+            onRetry = viewModel::retryNewProductOptions,
+            onDismiss = { viewModel.resetState() },
+        )
         is AppState.NeedsDate -> ExpirationDatePrompt(
             product = s.product,
             estimatedPrice = s.estimatedPrice,
@@ -947,6 +957,7 @@ private fun ResultSheet(
         // Offline is a state to wait out, not a failure: it gets the quiet look
         state is AppState.Error && isOfflineMessage(state.error) -> MaterialTheme.colorScheme.onSurfaceVariant
         state is AppState.Error -> BasilDanger
+        state is AppState.ProductNotFound -> BasilDanger
         else -> currentMode.accent()
     }
     Surface(
@@ -961,7 +972,8 @@ private fun ResultSheet(
         Column {
             // Counts down to the scanner being ready again, as a ring around the close button.
             // Linking waits for its second scan, so it doesn't, and nor does Forever.
-            val autoReset = (state is AppState.Success || state is AppState.Error) && resetDurationSeconds != RESULT_FOREVER
+            val autoReset = (state is AppState.Success || state is AppState.Error || state is AppState.ProductNotFound) &&
+                resetDurationSeconds != RESULT_FOREVER
             val countdown = if (autoReset) {
                 rememberCountdown(
                     durationMillis = resetDurationSeconds * 1000L,
@@ -1008,6 +1020,13 @@ private fun ResultSheet(
                             CountdownCloseButton(countdown, accent) { viewModel.resetState() }
                         }
                     }
+                    is AppState.ProductNotFound -> ProductNotFoundContent(
+                        state = state,
+                        accent = accent,
+                        countdown = countdown,
+                        onCreate = viewModel::startCreateProduct,
+                        onClose = { viewModel.resetState() },
+                    )
                     else -> {}
                 }
             }
@@ -1153,6 +1172,45 @@ private fun ColumnScope.SuccessSheetContent(
                 )
             }
         }
+    }
+}
+
+/**
+ * A purchase scan's barcode no product has, which the lookup didn't find: says so, as an error
+ * does, with Create product under it to make the product by hand.
+ */
+@Composable
+private fun ProductNotFoundContent(
+    state: AppState.ProductNotFound,
+    accent: Color,
+    countdown: (() -> Float)?,
+    onCreate: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Barcode not recognized", style = MaterialTheme.typography.titleMedium, color = BasilInk)
+            Text(
+                listOfNotNull(state.barcode, state.detail).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        CountdownCloseButton(countdown, accent, onClose)
+    }
+    Spacer(modifier = Modifier.height(12.dp))
+    Button(
+        onClick = onCreate,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 8.dp)
+            .height(48.dp)
+            .testTag("create_product"),
+    ) {
+        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Create product")
     }
 }
 

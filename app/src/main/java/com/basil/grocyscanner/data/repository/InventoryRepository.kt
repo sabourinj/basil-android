@@ -377,4 +377,7 @@ class InventoryRepository(
 
     override suspend fun createProduceProduct(plu: String, name: String): Result<Int> =
         grocyDataSource.createProduceProduct(plu, name)
+
+    override suspend fun createManualProduct(draft: com.basil.grocyscanner.domain.model.ManualProductDraft): Result<Int> =
+        grocyDataSource.createManualProduct(draft)
 }

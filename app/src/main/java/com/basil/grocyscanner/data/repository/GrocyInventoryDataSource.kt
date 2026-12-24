@@ -1,6 +1,8 @@
 package com.basil.grocyscanner.data.repository
 
 import com.basil.grocyscanner.domain.model.ProductDueRules
+import com.basil.grocyscanner.domain.model.ManualProduct
+import com.basil.grocyscanner.domain.model.ManualProductDraft
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
@@ -472,6 +474,75 @@ class GrocyInventoryDataSource(
             ).mapCatching { item -> requireNotNull(grocyProductIdFromItemId(item.id)) { "The server didn't say which product $name is" } }
         } catch (ce: CancellationException) {
             throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    /**
+     * A product made by hand on the Scan screen for a barcode no lookup knew: [draft]'s name,
+     * group, default location and stock unit, with its barcode and no stock. A location or unit
+     * the server no longer has falls back as a looked-up product's does; a group it no longer
+     * has is left off. Refused, in words, when another product has the barcode or the name
+     * (grocy wants names unique). Gives the product's id.
+     */
+    suspend fun createManualProduct(draft: ManualProductDraft): Result<Int> {
+        return try {
+            val clean = ManualProduct.clean(draft)
+            ManualProduct.nameError(clean.name)?.let { throw IllegalArgumentException(it) }
+            require(clean.barcode.isNotEmpty()) { "There's no barcode to add." }
+            val settings = settingsStore.getCurrentSettings()
+            val api = createConfiguredClient(settings)
+            val productId = syncMutex.withLock {
+                // Fresh: the scan just found nothing, but someone may have added it since
+                val snapshot = fetchAndStoreSnapshotLocked(api, settings)
+                val barcodeOwner = snapshot.barcodesByProductId.entries.firstOrNull { (_, codes) ->
+                    codes.any { it.barcode.trim().equals(clean.barcode, ignoreCase = true) }
+                }?.key
+                if (barcodeOwner != null) {
+                    val owner = snapshot.productsById[barcodeOwner]?.name ?: "another product"
+                    throw IllegalStateException("$owner already has this barcode.")
+                }
+                ManualProduct.sameName(clean.name, snapshot.productsById.values.map { it.name })?.let { taken ->
+                    throw IllegalStateException("There's already a product called $taken. Give this one another name.")
+                }
+                val locationId = resolveGrocyLocationId(snapshot, clean.locationId, null)
+                val unitId = clean.unitId?.takeIf { id -> snapshot.quantityUnits.any { it.id == id } }
+                    ?: resolveQuantityUnitId("", null, snapshot.quantityUnits)
+                val groupId = clean.groupId?.takeIf { id -> snapshot.productGroups.any { it.id == id } }
+                val preferGrocy4 = snapshot.productsById.isEmpty() ||
+                    snapshot.productsById.values.any { it.quIdConsume != null || it.quIdPrice != null }
+                val id = withContext(Dispatchers.IO) {
+                    createProductWithFallback(
+                        api = api,
+                        name = clean.name,
+                        description = null,
+                        locationId = locationId,
+                        productGroupId = groupId,
+                        quantityUnitId = unitId,
+                        // No minimum: a scanned product only warns about low stock once someone sets one
+                        minStockAmount = 0,
+                        preferGrocy4Units = preferGrocy4,
+                    )
+                }
+                try {
+                    withContext(Dispatchers.IO) {
+                        api.createProductBarcode(GrocyCreateBarcodeRequest(productId = id, barcode = clean.barcode, amount = 1.0))
+                    }
+                } catch (e: Exception) {
+                    // A product the scan can't find again is no use: take it back out
+                    if (e is CancellationException) throw e
+                    withContext(Dispatchers.IO) { runCatching { api.deleteProduct(id) } }
+                    throw e
+                }
+                fetchAndStoreSnapshotLocked(api, settings)
+                id
+            }
+            Result.success(productId)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
         }

@@ -18,6 +18,13 @@ interface UnknownProductLookup {
      * as its barcode, in Grocy's Fresh Produce group.
      */
     suspend fun createProduceProduct(plu: String, name: String): Result<Int>
+
+    /**
+     * A product made by hand for a barcode no lookup knew ([draft]: its name, group, default
+     * location and stock unit), with the barcode on it and no stock. Gives the product's id, or
+     * what went wrong in words for the Create product sheet.
+     */
+    suspend fun createManualProduct(draft: com.basil.grocyscanner.domain.model.ManualProductDraft): Result<Int>
 }
 
 /** A product Basil's lookup just created; [imageUrl] is the source's picture, if it had one. */
