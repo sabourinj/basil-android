@@ -140,6 +140,8 @@ fun RecipesScreen(
                 selected = state.filter,
                 onSelect = onFilterChange,
                 testTagPrefix = "recipes_filter",
+                // One row, off the screen's edges when it needs to, like Stock's filters
+                oneRow = true,
             )
         }
         state.error?.let { error -> item { MoreErrorCard(error, onRetry) } }

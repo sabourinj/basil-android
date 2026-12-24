@@ -1716,7 +1716,7 @@ class GrocyInventoryDataSource(
                         servings = servings.toDouble(),
                         steps = idea.steps,
                         ingredients = idea.ingredients.map {
-                            BasilIdeaIngredientDto(name = it.name, amount = it.amount, unit = it.unit, stockItem = it.stockItem, from = it.from)
+                            BasilIdeaIngredientDto(name = it.name, amount = it.amount, unit = it.unit, stockItem = it.stockItem, from = it.from, note = it.note)
                         },
                     ),
                 )
@@ -1738,6 +1738,7 @@ class GrocyInventoryDataSource(
                     recipeId = recipeId,
                     newProducts = made.ingredients.filter { it.created }.mapNotNull { it.productName ?: it.name.takeIf { n -> n.isNotBlank() } },
                     pictureSaved = pictureSaved,
+                    leftOut = made.ingredients.filter { it.skipped }.map { it.name }.filter { it.isNotBlank() },
                 )
             }
             Result.success(outcome)

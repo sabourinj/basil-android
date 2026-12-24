@@ -30,6 +30,12 @@ import kotlinx.serialization.json.putJsonObject
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
+/** Something for Gemini to read along with a prompt: a picture or a PDF as bytes, or a text file's text. */
+sealed interface GeminiAttachment {
+    class Inline(val mimeType: String, val bytes: ByteArray) : GeminiAttachment
+    class Text(val text: String) : GeminiAttachment
+}
+
 // Gemini refused or gave nothing usable. code is the HTTP status, when there was one.
 class GeminiException(message: String, val code: Int? = null) : Exception(message)
 
@@ -45,7 +51,8 @@ class GeminiClient(private val client: HttpClient) {
 
     /**
      * The reply to [prompt] as text: JSON text when [jsonReply], which Gemini then guarantees, in
-     * the shape of [schema] when one is given (Gemini's structured output).
+     * the shape of [schema] when one is given (Gemini's structured output). [attachments] go before
+     * the prompt, for it to read.
      */
     suspend fun generateText(
         access: GeminiAccess,
@@ -54,8 +61,9 @@ class GeminiClient(private val client: HttpClient) {
         temperature: Float = 0.0f,
         jsonReply: Boolean = true,
         schema: JsonObject? = null,
+        attachments: List<GeminiAttachment> = emptyList(),
     ): String {
-        val body = request(prompt) {
+        val body = request(prompt, attachments) {
             if (jsonReply) put("responseMimeType", "application/json")
             if (jsonReply && schema != null) put("responseSchema", schema)
             put("temperature", temperature)
@@ -89,11 +97,25 @@ class GeminiClient(private val client: HttpClient) {
 
     // --- plumbing ---
 
-    private fun request(prompt: String, config: JsonObjectBuilder.() -> Unit) = buildJsonObject {
+    @OptIn(ExperimentalEncodingApi::class)
+    private fun request(prompt: String, attachments: List<GeminiAttachment> = emptyList(), config: JsonObjectBuilder.() -> Unit) = buildJsonObject {
         putJsonArray("contents") {
             add(buildJsonObject {
                 put("role", "user")
-                putJsonArray("parts") { add(buildJsonObject { put("text", prompt) }) }
+                putJsonArray("parts") {
+                    attachments.forEach { a ->
+                        add(when (a) {
+                            is GeminiAttachment.Text -> buildJsonObject { put("text", a.text) }
+                            is GeminiAttachment.Inline -> buildJsonObject {
+                                putJsonObject("inlineData") {
+                                    put("mimeType", a.mimeType)
+                                    put("data", Base64.Default.encode(a.bytes))
+                                }
+                            }
+                        })
+                    }
+                    add(buildJsonObject { put("text", prompt) })
+                }
             })
         }
         putJsonObject("generationConfig", config)
@@ -169,8 +191,9 @@ class GeminiClient(private val client: HttpClient) {
                 expectSuccess = false
                 install(HttpTimeout) {
                     connectTimeoutMillis = 15_000
-                    requestTimeoutMillis = 120_000
-                    socketTimeoutMillis = 120_000
+                    // A recipe read from several photos can take a while too
+                    requestTimeoutMillis = 180_000
+                    socketTimeoutMillis = 180_000
                 }
             })
         }

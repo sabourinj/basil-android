@@ -77,6 +77,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -92,6 +93,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
+import kotlin.math.roundToInt
 import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeIngredients
 import com.basil.grocyscanner.ui.theme.BasilAccent
@@ -229,7 +231,22 @@ private fun CookingPages(
                     ),
                 )
             }
-            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+            Column(
+                Modifier
+                    // In portrait the slice stands half again as tall as the header it sits behind, so the
+                    // picture shows, with the steps below it (Basil Web's cooking mode does the same)
+                    .then(
+                        if (picture != null && !wide) {
+                            Modifier.layout { measurable, constraints ->
+                                val header = measurable.measure(constraints)
+                                layout(header.width, (header.height * 1.5f).roundToInt()) { header.place(0, 0) }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = if (picture != null && !wide) 12.dp else 4.dp),

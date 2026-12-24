@@ -815,6 +815,8 @@ data class BasilIdeaIngredientDto(
     @SerialName("stock_item") val stockItem: String = "",
     // stock, staple or buy
     val from: String = "stock",
+    // The rest of the recipe's line: "finely chopped"
+    val note: String = "",
 )
 
 /** A meal idea to make into a recipe (Basil Server's POST /api/basil/recipes). */

@@ -22,6 +22,8 @@ import androidx.compose.ui.text.style.TextAlign
 import com.basil.grocyscanner.ui.PromptDialog
 import com.basil.grocyscanner.ui.sheetBelowHeader
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -833,7 +835,7 @@ fun EditItemSheet(
                         foldTestTag = "edit_location_fold",
                     )
                     rules?.takeIf { availableLocations.size >= 2 }?.let { current ->
-                        UseUpFromEditor(current, availableLocations, onChange = { rules = it })
+                        UseFirstEditor(current, availableLocations, onChange = { rules = it })
                     }
                 }
 
@@ -1681,8 +1683,43 @@ private fun ProductPhotoTile(
  */
 @Composable
 private fun DueRulesEditor(rules: ProductDueRules, onChange: (ProductDueRules) -> Unit) {
+    // Folded like Barcodes, as on Basil Web, with what's set beside the title: "Best before, 7 days"
+    var open by remember { mutableStateOf(false) }
+    val summary = buildString {
+        append(if (rules.expires) "Expires" else "Best before")
+        when {
+            rules.neverDue -> append(", never due")
+            rules.days > 0 -> append(", ${rules.days} ${if (rules.days == 1) "day" else "days"}")
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(vertical = 8.dp)
+                .testTag("edit_due_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.rotate(if (open) 0f else -90f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Due dates", style = MaterialTheme.typography.titleSmall)
+            Text(" · $summary", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        AnimatedVisibility(visible = open) {
+            DueRulesFields(rules, onChange)
+        }
+    }
+}
+
+@Composable
+private fun DueRulesFields(rules: ProductDueRules, onChange: (ProductDueRules) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Due dates", style = MaterialTheme.typography.titleMedium)
         ChoiceChips(
             options = listOf(ChoiceChip(false, "Best before"), ChoiceChip(true, "Expires")),
             selected = rules.expires,
@@ -1752,24 +1789,39 @@ private fun DueRulesEditor(rules: ProductDueRules, onChange: (ProductDueRules) -
 }
 
 /**
- * Where it's used up from (Grocy's consume location), beside its own location, as on Basil Web: using it up
- * without picking a location takes from here first, and Move when opened moves an opened one here.
+ * Use first (Grocy's consume location), beside its own location, as on Basil Web: using it up without
+ * picking a location takes from here first, and Move when opened moves an opened one here. It folds and
+ * picks like Default Location.
  */
 @Composable
-private fun UseUpFromEditor(rules: ProductDueRules, locations: List<InventoryLocationOption>, onChange: (ProductDueRules) -> Unit) {
+private fun UseFirstEditor(rules: ProductDueRules, locations: List<InventoryLocationOption>, onChange: (ProductDueRules) -> Unit) {
+    val options = listOf(PickerOptionItem(id = null, label = "Its default location", testTag = "edit_use_first_default")) +
+        locations.map { loc ->
+            PickerOptionItem(
+                id = loc.id,
+                label = loc.name,
+                testTag = "edit_use_first_${loc.id}",
+                icon = if (loc.isFreezer) Icons.Default.AcUnit else Icons.Default.LocationOn,
+            )
+        }
+    val chosen = rules.consumeLocationId?.toString()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Use up from", style = MaterialTheme.typography.titleMedium)
-        ChoiceChips(
-            options = listOf(ChoiceChip<Int?>(null, "Its default location")) +
-                locations.mapNotNull { loc -> loc.id.toIntOrNull()?.let { ChoiceChip<Int?>(it, loc.name) } },
-            selected = rules.consumeLocationId,
-            onSelect = { onChange(rules.copy(consumeLocationId = it)) },
-            testTagPrefix = "edit_use_up_from",
+        CompactSmartPickerSection(
+            title = "Use First",
+            totalCount = options.size,
+            isTrimmed = false,
+            visibleOptions = options,
+            selectedId = chosen,
+            allButtonTestTag = "edit_use_first_all_button",
+            onSelect = { selected -> onChange(rules.copy(consumeLocationId = selected.id?.toIntOrNull())) },
+            onOpenAll = {},
+            foldedSummary = locations.firstOrNull { it.id == chosen }?.name ?: "Its default location",
+            foldTestTag = "edit_use_first_fold",
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Move when opened", style = MaterialTheme.typography.bodyLarge)
-                Text("Opening one moves it to where it's used up from", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Opening one moves it to its Use First location", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(
                 checked = rules.moveOnOpen,

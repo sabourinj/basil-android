@@ -43,6 +43,9 @@ import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TakeoutDining
 import com.basil.grocyscanner.ui.components.LeftoverSheet
 import androidx.compose.material3.AlertDialog
+import com.basil.grocyscanner.ui.more.AddRecipeDialog
+import com.basil.grocyscanner.ui.more.RecipeImportProgress
+import com.basil.grocyscanner.ui.more.rememberRecipeImportPickers
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import com.basil.grocyscanner.ui.screens.AuditScreen
@@ -456,6 +459,10 @@ fun BasilShell(
     val planEdit = features.can("meal_plan", "edit")
     val choresEdit = features.can("chores", "edit")
     val recipesEdit = features.can("recipes", "edit")
+    // Recipes' +: a recipe imported from a photo or a file
+    var addRecipeOpen by rememberSaveable { mutableStateOf(false) }
+    val recipeImport by viewModel.recipeImport.collectAsStateWithLifecycle()
+    val recipePickers = rememberRecipeImportPickers(viewModel::importRecipe)
     fun viewOnly(name: String) = showMessage("You can only view $name", true)
     // Offline, controls that need the server say so instead of failing
     val connection by viewModel.connection.collectAsStateWithLifecycle()
@@ -519,6 +526,10 @@ fun BasilShell(
                         }
                         selectedTab == BasilTab.RESTOCK && listEdit && uiState.settings.backendMode == DatabaseBackendMode.GROCY ->
                             AddFab("Add to the shopping list", "shopping_list_add_fab") { shopAddOpen = true }
+                        selectedTab == BasilTab.MORE && morePage == MorePage.RECIPES && recipesEdit && viewModel.canImportRecipes() ->
+                            AddFab("Add recipe", "recipe_add_fab", dimmed = !online) {
+                                if (online) addRecipeOpen = true else offline("Importing a recipe")
+                            }
                         shownEntity != null && shownEntity.fields.isNotEmpty() && features.canEntity(shownEntity.id, "edit") ->
                             AddFab("Add to ${shownEntity.label}", "entity_add_fab") { viewModel.more.openItem(shownEntity.id, null) }
                     }
@@ -1210,6 +1221,15 @@ fun BasilShell(
             onDismiss = { showLeftover = false },
         )
     }
+
+    if (addRecipeOpen) {
+        AddRecipeDialog(
+            onTakePicture = { addRecipeOpen = false; recipePickers.takePicture() },
+            onChooseFile = { addRecipeOpen = false; recipePickers.chooseFiles() },
+            onDismiss = { addRecipeOpen = false },
+        )
+    }
+    recipeImport?.let { RecipeImportProgress(it) }
 
     if (confirmDiscardAudit) {
         AlertDialog(
