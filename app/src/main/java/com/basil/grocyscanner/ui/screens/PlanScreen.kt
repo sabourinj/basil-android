@@ -104,6 +104,14 @@ import java.time.format.FormatStyle
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.StickyNote2
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -181,6 +189,8 @@ fun PlanScreen(
     onPlanOnScreen: (Boolean) -> Unit = {},
     onSetMealDone: (MealPlanEntry, Boolean) -> Unit = { _, _ -> },
     onDeleteMeal: (MealPlanEntry) -> Unit = {},
+    // A note's new text
+    onEditNote: (MealPlanEntry, String) -> Unit = { _, _ -> },
     // The entry, its new day, and its new section (null: leave it be)
     onMoveMeal: (MealPlanEntry, LocalDate, Int?) -> Unit = { _, _, _ -> },
     // A school meal (Basil Server's school menu) stays on its day: it's hidden for the day, and shown again
@@ -241,6 +251,7 @@ fun PlanScreen(
     // Leftovers sent to Grocy: their buttons stay off until the plan reloads without them
     var plannedLeftovers by remember { mutableStateOf(setOf<String>()) }
     var deleting by remember { mutableStateOf<MealPlanEntry?>(null) }
+    var editingNote by remember { mutableStateOf<MealPlanEntry?>(null) }
     // The Add sheet, open on an empty meal (its slot) or from the + button (no slot)
     var adding by remember { mutableStateOf<AddTarget?>(null) }
     // Picked from the + button: the meal it goes in comes next
@@ -385,6 +396,7 @@ fun PlanScreen(
                     onToggleDone = { onSetMealDone(entry, !entry.done) },
                     onMove = { moving = entry },
                     onDelete = { deleting = entry },
+                    onEditNote = if (entry.kind == MealPlanKind.NOTE && !entry.school) ({ editingNote = entry }) else null,
                     onOpen = { onOpenEntry(entry) },
                     onHide = { onHideSchoolMeal(entry) },
                     hideLabel = entry.day?.let { dayWord(it, today) },
@@ -706,6 +718,16 @@ fun PlanScreen(
                 onMoveMeal(entry, day, sectionId)
             },
             onDismiss = { moving = null },
+        )
+    }
+    editingNote?.let { entry ->
+        EditNoteDialog(
+            entry = entry,
+            onSave = { text ->
+                editingNote = null
+                onEditNote(entry, text)
+            },
+            onDismiss = { editingNote = null },
         )
     }
     deleting?.let { entry ->
@@ -1273,6 +1295,8 @@ private fun EntryCard(
     onToggleDone: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    // A note's: edit its text; null for anything else
+    onEditNote: (() -> Unit)? = null,
     // Tapped: opens its recipe or product, true when it did
     onOpen: () -> Boolean = { false },
     // A school meal's: hide it for its day ("Hide for tomorrow")
@@ -1470,6 +1494,7 @@ private fun EntryCard(
                     onToggleDone = onToggleDone,
                     onMove = onMove,
                     onDelete = onDelete,
+                    onEditNote = onEditNote,
                     hideFor = if (entry.school) hideLabel ?: "the day" else null,
                     onHide = onHide,
                 )
@@ -1634,6 +1659,7 @@ private fun EntryMenu(
     onToggleDone: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    onEditNote: (() -> Unit)? = null,
     // A school meal: hidden for [hideFor] ("tomorrow") instead of moved or deleted
     hideFor: String? = null,
     onHide: () -> Unit = {},
@@ -1665,6 +1691,17 @@ private fun EntryMenu(
                 },
                 modifier = Modifier.testTag("plan_entry_done"),
             )
+            if (onEditNote != null) {
+                DropdownMenuItem(
+                    text = { Text("Edit note") },
+                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                    onClick = {
+                        onOpenChange(false)
+                        onEditNote()
+                    },
+                    modifier = Modifier.testTag("plan_entry_edit_note"),
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Change day or meal") },
                 leadingIcon = { Icon(Icons.Default.EditCalendar, contentDescription = null) },
@@ -1688,6 +1725,41 @@ private fun EntryMenu(
 }
 
 private class Chip(val label: String, val container: Color, val content: Color)
+
+// A note's text, as it was added (a meal idea's instructions are in it on a Grocy without the userfield)
+@Composable
+private fun EditNoteDialog(entry: MealPlanEntry, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val original = entry.title.trim()
+    var text by remember(entry.id) { mutableStateOf(TextFieldValue(original, TextRange(original.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val trimmed = text.text.trim()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit note") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { if (it.text.length <= 500) text = it },
+                minLines = 2,
+                maxLines = 8,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+                    .testTag("plan_note_editor"),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(trimmed) },
+                enabled = trimmed.isNotEmpty() && trimmed != original,
+                modifier = Modifier.testTag("plan_note_save"),
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
 
 
 /** One of a school meal's kids, as a small pill: filled when they're having it, outlined and struck through when not. */

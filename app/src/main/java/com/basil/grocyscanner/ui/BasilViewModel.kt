@@ -2122,6 +2122,15 @@ class BasilViewModel(
         }, null)
     }
 
+    /** A note's new [text], in place of the note it was. */
+    fun editMealNote(entry: MealPlanEntry, text: String) {
+        val note = text.trim()
+        if (note.isEmpty() || note == entry.title) return
+        if (needsServer("Changing the meal plan")) return
+        editMealPlanLocally { e -> if (e.id == entry.id) e.copy(title = note) else e }
+        writeMeal(entry, suspend { repository.updateMealPlanEntry(entry.id, mapOf("note" to note)) }, "Note saved")
+    }
+
     fun deleteMeal(entry: MealPlanEntry) {
         if (needsServer("Changing the meal plan")) return
         editMealPlanLocally { e -> e.takeIf { it.id != entry.id } }
