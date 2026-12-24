@@ -738,6 +738,7 @@ fun BasilShell(
                                 canAdd = planEdit,
                                 recipes = recipes.recipes,
                                 recipesLoading = recipes.isLoading,
+                                recipeRequests = if (recipes.requestsOn) recipes.requests else emptyList(),
                                 onLoadRecipes = { viewModel.more.loadRecipes() },
                                 showStock = features.can("stock", "view"),
                                 onAddToPlan = { addition, day, section -> edit(planEdit, "the meal plan") { viewModel.addToMealPlan(addition, day, section) } },

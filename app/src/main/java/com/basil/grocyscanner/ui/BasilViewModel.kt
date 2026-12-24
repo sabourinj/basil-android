@@ -2104,7 +2104,11 @@ class BasilViewModel(
     fun setMealDone(entry: MealPlanEntry, done: Boolean) {
         if (needsServer("Changing the meal plan")) return
         editMealPlanLocally { e -> if (e.id == entry.id) e.copy(done = done) else e }
-        writeMeal(entry, suspend { repository.updateMealPlanEntry(entry.id, mapOf("done" to if (done) 1 else 0)) }, null)
+        writeMeal(entry, suspend {
+            repository.updateMealPlanEntry(entry.id, mapOf("done" to if (done) 1 else 0))
+                // Marked done, a recipe's requests are over (Basil Server clears them): Plan and Recipes stop offering it first
+                .onSuccess { if (done && entry.recipeId != null) more.refreshRequests() }
+        }, null)
     }
 
     fun deleteMeal(entry: MealPlanEntry) {

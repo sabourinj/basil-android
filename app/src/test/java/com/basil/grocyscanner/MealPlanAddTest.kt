@@ -207,6 +207,17 @@ class MealPlanAddTest {
     }
 
     @Test
+    fun `requested recipes come first in the Add sheet, most wanted first, as on Basil Web`() {
+        val list = listOf(recipe(1, "Tacos"), recipe(2, "chicken soup"), recipe(3, "Roast Chicken"), recipe(4, "Apple pie"))
+        val requests = listOf(
+            com.basil.grocyscanner.domain.model.RecipeRequest(3, 3, mine = false, by = listOf("Sam")),
+            com.basil.grocyscanner.domain.model.RecipeRequest(1, 1, mine = true, by = emptyList()),
+        )
+        assertEquals(listOf("Roast Chicken", "Tacos", "Apple pie", "chicken soup"), PlanAddChoices.recipes(list, "", requests).map { it.name })
+        assertEquals(listOf("Roast Chicken", "chicken soup"), PlanAddChoices.recipes(list, "chick", requests).map { it.name })
+    }
+
+    @Test
     fun `the amount steps by one, and by quarters below one`() {
         assertEquals(2.0, PlanAddChoices.step(1.0, up = true, min = 0.25), 0.0)
         assertEquals(0.75, PlanAddChoices.step(1.0, up = false, min = 0.25), 0.0)

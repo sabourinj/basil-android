@@ -157,17 +157,27 @@ object RecipeList {
     }
 }
 
-/** What can I make? on Plan: recipes stock covers, as on Basil Web. */
+/** What can I make? on Plan: recipes people asked for, then recipes stock covers, as on Basil Web. */
 object Cookable {
     /**
-     * Up to [limit] recipes with everything in stock: ones using things due soon first, the rest in
-     * [shuffle]'s order (a number per recipe id, kept while the app is open, so the row doesn't jump).
+     * The recipes people requested first, most wanted first ([requests]' order), whether or not they're all
+     * in stock; then, up to [limit] in all, recipes with everything in stock: ones using things due soon
+     * first, the rest in [shuffle]'s order (a number per recipe id, kept while the app is open, so the row
+     * doesn't jump).
      */
-    fun of(recipes: List<Recipe>, shuffle: (Int) -> Double, limit: Int = 6): List<Recipe> =
-        recipes.filter { it.readiness == RecipeReadiness.READY }
+    fun of(recipes: List<Recipe>, shuffle: (Int) -> Double, requests: List<RecipeRequest> = emptyList(), limit: Int = 6): List<Recipe> {
+        val byId = recipes.associateBy { it.id }
+        val requested = requests.mapNotNull { byId[it.recipeId] }
+        val asked = requested.map { it.id }.toSet()
+        val ready = recipes.filter { it.readiness == RecipeReadiness.READY && it.id !in asked }
             .sortedWith(compareByDescending<Recipe> { it.dueScore > 0 }.thenBy { shuffle(it.id) })
-            .take(limit)
+        return (requested + ready).take(maxOf(limit, requested.size))
+    }
 
-    /** What a tile says under the recipe's name. */
-    fun note(recipe: Recipe): String = if (recipe.dueScore > 0) "Uses things due soon" else "All in stock"
+    /** What a tile says under the recipe's name: who asked for it, or why it's there. */
+    fun note(recipe: Recipe, request: RecipeRequest? = null): String = when {
+        request != null -> "Requested by ${request.who}"
+        recipe.dueScore > 0 -> "Uses things due soon"
+        else -> "All in stock"
+    }
 }

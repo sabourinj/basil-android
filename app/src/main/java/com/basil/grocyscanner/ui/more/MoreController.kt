@@ -301,6 +301,12 @@ class MoreController(
 
     fun setRecipeFilter(filter: RecipeFilter) = _recipes.update { it.copy(filter = filter) }
 
+    /** The recipe requests again, as they stand on the server (marking a meal done clears its recipe's). */
+    fun refreshRequests() {
+        if (!_recipes.value.requestsOn) return
+        scope.launch { source.recipeRequests().getOrNull()?.let { all -> _recipes.update { it.copy(requests = all) } } }
+    }
+
     /** Asks for recipe [id] to be made, once, or takes this user's request back: it stays until marked done on the plan. */
     fun toggleRequest(id: Int) {
         if (_recipes.value.requesting != null) return

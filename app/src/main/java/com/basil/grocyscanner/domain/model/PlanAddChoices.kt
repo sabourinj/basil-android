@@ -18,12 +18,13 @@ object PlanAddChoices {
         return groups.sortedBy { it.isOutOfStock }.take(limit)
     }
 
-    /** Recipes whose name holds [query], A-Z. */
-    fun recipes(recipes: List<Recipe>, query: String): List<Recipe> {
+    /** Recipes whose name holds [query]: the requested ones first, most wanted first ([requests]' order), then A-Z. */
+    fun recipes(recipes: List<Recipe>, query: String, requests: List<RecipeRequest> = emptyList()): List<Recipe> {
         val q = query.trim()
+        val rank = requests.withIndex().associate { (i, r) -> r.recipeId to i }
         return recipes
             .filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
-            .sortedBy { it.name.lowercase() }
+            .sortedWith(compareBy<Recipe> { rank[it.id] ?: Int.MAX_VALUE }.thenBy { it.name.lowercase() })
     }
 
     /** One step of the amount stepper: by 1 from 1 up, by a quarter below that, never under [min]. */
