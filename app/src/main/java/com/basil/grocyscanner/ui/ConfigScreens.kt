@@ -347,11 +347,11 @@ fun BatchMoveModal(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.MoveDown, contentDescription = null) },
-        title = { Text("Transfer to") },
+        title = { Text("Move to") },
         text = {
             Column {
                 Text(
-                    "Every item you scan moves here, until you end transfer mode.",
+                    "Every item you scan moves here, until you tap End.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp)
@@ -369,7 +369,7 @@ fun BatchMoveModal(
             TextButton(
                 onClick = { selectedLocation?.let { onConfirm(it.id, it.name) } },
                 enabled = selectedLocation != null
-            ) { Text("Start transfer") }
+            ) { Text("Start moving") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
