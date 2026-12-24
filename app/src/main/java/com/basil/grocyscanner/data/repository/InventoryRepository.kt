@@ -288,8 +288,8 @@ class InventoryRepository(
     suspend fun addMealPlanProduct(day: java.time.LocalDate, sectionId: Int?, productId: Int, amount: Double) =
         grocyDataSource.addMealPlanProduct(day, sectionId, productId, amount)
 
-    suspend fun addMealPlanNote(day: java.time.LocalDate, sectionId: Int?, note: String) =
-        grocyDataSource.addMealPlanNote(day, sectionId, note)
+    suspend fun addMealPlanNote(day: java.time.LocalDate, sectionId: Int?, note: String, productId: Int? = null) =
+        grocyDataSource.addMealPlanNote(day, sectionId, note, productId)
 
     suspend fun writeGrocyObject(entity: GrocyEntity, id: Int?, fields: Map<String, Any?>?) =
         grocyDataSource.writeGrocyObject(entity, id, fields)

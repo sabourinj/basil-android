@@ -616,6 +616,8 @@ data class GrocyMealPlanNoteRequest(
     val note: String,
     val type: String = "note",
     @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
+    // A planned leftover's product: its picture, and Basil Server marks the meal done when it's eaten
+    @SerialName("product_id") val productId: GrocyIntOrNull = null,
 )
 
 // A userfield's definition: which entity it's on and its name there

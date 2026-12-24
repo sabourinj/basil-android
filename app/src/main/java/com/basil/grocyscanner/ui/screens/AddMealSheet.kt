@@ -122,7 +122,7 @@ internal fun AddMealSheet(
         AddKind.PRODUCT -> picked?.let { group ->
             group.productKey.toIntOrNull()?.let { MealPlanAddition.Product(it, amount, group.primary.name) }
         }
-        AddKind.LEFTOVER -> pickedLeftover?.let { MealPlanAddition.Note(it.name) }
+        AddKind.LEFTOVER -> pickedLeftover?.let { MealPlanAddition.Note(it.name, it.productKey.toIntOrNull()) }
         AddKind.NOTE -> note.trim().takeIf { it.isNotEmpty() }?.let { MealPlanAddition.Note(it) }
     }
 

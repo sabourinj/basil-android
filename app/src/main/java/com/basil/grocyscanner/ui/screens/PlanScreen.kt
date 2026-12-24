@@ -1720,9 +1720,11 @@ private fun KidChip(kid: com.basil.grocyscanner.domain.model.SchoolKid, enabled:
 private fun EntryPicture(entry: MealPlanEntry, size: androidx.compose.ui.unit.Dp = 56.dp) {
     val icon: ImageVector = when {
         entry.school -> Icons.Default.School
+        // A planned leftover with no picture: the takeout box, as a leftover has in Stock
+        entry.leftover -> Icons.Outlined.TakeoutDining
         else -> when (entry.kind) {
             MealPlanKind.RECIPE -> Icons.Default.Restaurant
-        MealPlanKind.PRODUCT -> StockIcons.Filled
+            MealPlanKind.PRODUCT -> StockIcons.Filled
             MealPlanKind.NOTE -> Icons.AutoMirrored.Filled.StickyNote2
         }
     }

@@ -2060,11 +2060,11 @@ class BasilViewModel(
         }
     }
 
-    /** Puts a leftover on the plan at [slot], as a plain note with its name. */
+    /** Puts a leftover on the plan at [slot], as a note with its name, linked to its product. */
     fun planLeftover(item: InventoryItem, slot: com.basil.grocyscanner.domain.model.MealSlot) {
         if (needsServer("Changing the meal plan")) return
         viewModelScope.launch {
-            repository.addMealPlanIdea(slot.date, slot.section?.id, item.name, "", null)
+            repository.addMealPlanNote(slot.date, slot.section?.id, item.name, item.productKey.toIntOrNull())
                 .onSuccess {
                     val today = LocalDate.now()
                     val day = when (slot.date) {
@@ -2092,7 +2092,7 @@ class BasilViewModel(
                 is com.basil.grocyscanner.domain.model.MealPlanAddition.Product ->
                     repository.addMealPlanProduct(day, sectionId, addition.productId, addition.amount)
                 is com.basil.grocyscanner.domain.model.MealPlanAddition.Note ->
-                    repository.addMealPlanNote(day, sectionId, addition.text)
+                    repository.addMealPlanNote(day, sectionId, addition.text, addition.productId)
             }
             result
                 .onSuccess {
