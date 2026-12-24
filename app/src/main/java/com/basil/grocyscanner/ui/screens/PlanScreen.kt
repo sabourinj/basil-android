@@ -391,6 +391,7 @@ fun PlanScreen(
                     onToggleKid = { onToggleSchoolKid(entry, it) },
                     // Eaten at school, or a leftover already: no leftovers to save
                     onSaveLeftovers = if (look == EntryLook.HERO && !entry.school && !entry.isLeftover(stock)) onSaveLeftovers else null,
+                    leftover = entry.isLeftover(stock),
                     lifted = drag?.entry?.id == entry.id,
                     // A school meal stays on the school's day
                     dragEnabled = !entry.school && (drag == null || drag?.entry?.id == entry.id),
@@ -1281,6 +1282,8 @@ private fun EntryCard(
     onToggleKid: (Int) -> Unit = {},
     // The meal under way's button to save what's left of it
     onSaveLeftovers: (() -> Unit)? = null,
+    // A leftover: its picture stays small, never across the card's top
+    leftover: Boolean = false,
     // Being dragged: it stays in its place, faded, while a copy follows the finger
     lifted: Boolean = false,
     dragEnabled: Boolean = true,
@@ -1343,7 +1346,8 @@ private fun EntryCard(
         .testTag("plan_entry_${entry.id}")
     val content: @Composable () -> Unit = {
         Column {
-            val banner = if (hero) entry.imageUrl else null
+            // A leftover's picture (most often the takeout box) stays small
+            val banner = if (hero && !leftover) entry.imageUrl else null
             if (banner != null) {
                 // The meal under way's picture, large across the card's top
                 ZoomablePhoto(
