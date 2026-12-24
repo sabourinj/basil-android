@@ -83,8 +83,8 @@ class RecentlyAddedTest {
 
     @Test
     fun `toasts and More's subtitle`() {
-        assertEquals("Ritz Crackers looks fine", RecentlyAdded.fineText(listOf(27), products))
-        assertEquals("2 marked fine", RecentlyAdded.fineText(listOf(27, 21), products))
+        assertEquals("Dismissed Ritz Crackers", RecentlyAdded.fineText(listOf(27), products))
+        assertEquals("Dismissed 2", RecentlyAdded.fineText(listOf(27, 21), products))
         assertEquals("3 to look over", RecentlyAdded.subtitle(3))
         assertEquals("New products to look over", RecentlyAdded.subtitle(0))
     }

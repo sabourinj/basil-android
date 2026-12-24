@@ -104,10 +104,10 @@ object RecentlyAdded {
         }
     }
 
-    /** What the toast says once [ids] are marked fine. */
+    /** What the toast says once [ids] are dismissed. */
     fun fineText(ids: List<Int>, products: List<RecentProduct>): String {
         val one = ids.singleOrNull()?.let { id -> products.firstOrNull { it.id == id } }
-        return if (one != null) "${one.name} looks fine" else "${ids.size} marked fine"
+        return if (one != null) "Dismissed ${one.name}" else "Dismissed ${ids.size}"
     }
 
     /** More's subtitle for the page. */
