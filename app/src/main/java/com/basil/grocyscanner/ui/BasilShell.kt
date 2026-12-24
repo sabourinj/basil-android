@@ -1010,6 +1010,7 @@ fun BasilShell(
             onCook = if (recipesEdit) ({ recipes.openId?.let(viewModel.more::cook) }) else null,
             onShopMissing = if (listEdit) ({ recipes.openId?.let(viewModel.more::addMissingToShoppingList) }) else null,
             canEditSteps = recipesEdit,
+            onRequest = if (recipes.requestsOn) ({ recipes.openId?.let(viewModel.more::toggleRequest) }) else null,
             onPlan = { day, sectionId, whenText ->
                 recipes.openId?.let { id ->
                     viewModel.more.planRecipe(id, day, sectionId, whenText) {

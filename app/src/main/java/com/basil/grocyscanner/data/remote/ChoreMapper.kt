@@ -47,6 +47,8 @@ data class GrocyFeatures(
     val recipeSteps: Boolean = false,
     // Basil Server: ingredient amounts that look like the wrong unit are asked about (recipe_amount_checks)
     val recipeAmountChecks: Boolean = false,
+    // Basil Server: people ask for recipes to be made, and Recipes has a Requested filter (recipe_requests)
+    val recipeRequests: Boolean = false,
     // Basil Server: Dashboards, and a custom entity's Show on Dashboards (dashboards)
     val dashboards: Boolean = false,
     // Basil Server: a chore can be paused for a stretch of days (chore_pause)

@@ -85,8 +85,25 @@ data class RecipeIngredients(val groups: List<Pair<String?, List<RecipeIngredien
     }
 }
 
+/**
+ * People who asked for a recipe to be made (Basil Server's requests): [count] of them, [by] everyone but
+ * this user, by name, and [mine] whether this user did. They stay until it's marked done on the meal plan.
+ */
+data class RecipeRequest(val recipeId: Int, val count: Int, val mine: Boolean, val by: List<String>) {
+    /** "Ava", "Ava and Sam", "Ava, Sam and you". */
+    val who: String
+        get() {
+            val names = by + if (mine) listOf("you") else emptyList()
+            return if (names.size > 1) names.dropLast(1).joinToString() + " and " + names.last() else names.firstOrNull().orEmpty()
+        }
+
+    val label: String get() = if (count == 1) "1 request" else "$count requests"
+}
+
 enum class RecipeFilter(val label: String) {
     ALL("All"),
+    // With Basil Server's requests: the recipes people asked for, most wanted first
+    REQUESTED("Requested"),
     READY("Ready to cook"),
     MISSING("Missing some"),
 }
@@ -95,20 +112,24 @@ object RecipeList {
     /**
      * The recipes to show: those passing [filter] with every word of [query] in the name,
      * instructions or (for recipes opened so far) [ingredientNames]. Ready ones first, then
-     * those using what's due soonest, then by name.
+     * those using what's due soonest, then by name; Requested lists the most wanted first, as
+     * [requests] (the server's order) has them.
      */
     fun filter(
         recipes: List<Recipe>,
         filter: RecipeFilter,
         query: String,
         ingredientNames: Map<Int, List<String>> = emptyMap(),
+        requests: List<RecipeRequest> = emptyList(),
     ): List<Recipe> {
         val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val rank = requests.withIndex().associate { (i, q) -> q.recipeId to i }
         return recipes
             .filter { recipe ->
                 val ready = recipe.readiness == RecipeReadiness.READY
                 when (filter) {
                     RecipeFilter.ALL -> true
+                    RecipeFilter.REQUESTED -> recipe.id in rank
                     RecipeFilter.READY -> ready
                     // A recipe with no ingredients is neither
                     RecipeFilter.MISSING -> recipe.readiness == RecipeReadiness.ON_LIST || recipe.readiness == RecipeReadiness.MISSING
@@ -122,11 +143,13 @@ object RecipeList {
                 words.all { it in hay }
             }
             .sortedWith(
-                compareBy<Recipe>({ it.readiness != RecipeReadiness.READY }, { -it.dueScore }, { it.name.lowercase() }),
+                if (filter == RecipeFilter.REQUESTED) compareBy { rank[it.id] ?: Int.MAX_VALUE }
+                else compareBy<Recipe>({ it.readiness != RecipeReadiness.READY }, { -it.dueScore }, { it.name.lowercase() }),
             )
     }
 
-    fun count(recipes: List<Recipe>, filter: RecipeFilter): Int = filter(recipes, filter, "").size
+    fun count(recipes: List<Recipe>, filter: RecipeFilter, requests: List<RecipeRequest> = emptyList()): Int =
+        filter(recipes, filter, "", requests = requests).size
 
     fun servingsText(servings: Double): String {
         val n = if (servings % 1.0 == 0.0) servings.toLong().toString() else servings.toString()

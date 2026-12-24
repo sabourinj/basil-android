@@ -69,16 +69,21 @@ class PlanTonightTest {
     }
 
     @Test
-    fun `of two meals at the same time, the later in Grocy's order is under way`() {
+    fun `meals at the same time lead together, as on Basil Web`() {
         val withKids = listOf(breakfast, lunch, kidsLunch, dinner)
         assertEquals(FocusMeal(kidsLunch, underWay = true), focusMeal(withKids, at(12, 20)))
         val tonight = page(week(meal(1, today, lunch) to lunch, meal(2, today, kidsLunch) to kidsLunch, sections = withKids), now = at(12, 20)).tonight!!
-        assertEquals(MealPeriod(today, 4), tonight.meal.period)
-        assertEquals(listOf(2), tonight.meal.entries.map { it.id })
-        // The other lunch is earlier today, at full strength: it's one of the two meals begun last
-        assertEquals(listOf(2), tonight.earlier.map { it.period.sectionId })
-        assertFalse(tonight.earlier.single().past)
+        // Both lunches, in Grocy's order, each with its own
+        assertEquals(listOf(MealPeriod(today, 2), MealPeriod(today, 4)), tonight.meals.map { it.period })
+        assertEquals(listOf(listOf(1), listOf(2)), tonight.meals.map { m -> m.entries.map { it.id } })
+        assertEquals("${lunch.name} & ${kidsLunch.name}", tonight.title)
+        assertTrue(tonight.meals.none { it.past })
+        // Neither is earlier today, nor later
+        assertTrue(tonight.earlier.isEmpty())
         assertEquals(listOf(3), tonight.later.meals.map { it.period.sectionId })
+        // An empty one of them still shows, open
+        val oneEmpty = page(week(meal(1, today, lunch) to lunch, sections = withKids), now = at(12, 20)).tonight!!
+        assertEquals(listOf(false, true), oneEmpty.meals.map { it.open })
         // Two meals at the same time are two meals: once both have begun, breakfast is over
         assertTrue(mealIsOver(today, "7:30", today, at(12, 20), withKids))
         assertFalse(mealIsOver(today, "12:00", today, at(12, 20), withKids))

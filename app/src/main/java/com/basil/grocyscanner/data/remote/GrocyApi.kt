@@ -68,6 +68,8 @@ data class GrocySystemInfoDto(
     val recipeSteps: Boolean get() = server?.features.orEmpty().contains("recipe_steps")
     // Ingredient amounts that look like the wrong unit, asked about (Basil Server's /basil/recipes/amount-checks)
     val recipeAmountChecks: Boolean get() = server?.features.orEmpty().contains("recipe_amount_checks")
+    // Recipes people asked to have made, once each, until marked done on the plan (/basil/recipes/requests)
+    val recipeRequests: Boolean get() = server?.features.orEmpty().contains("recipe_requests")
     // An admin may act as another user with the BASIL-ACT-AS header (ActAs)
     val actAs: Boolean get() = server?.features.orEmpty().contains(ActAs.FEATURE)
 
@@ -798,6 +800,18 @@ data class BasilAmountCheckDto(
 @Serializable
 data class BasilAmountChecksDto(val checks: List<BasilAmountCheckDto> = emptyList())
 
+/** Basil Server's recipe requests: how many asked for a recipe, who else did, and whether the caller did. */
+@Serializable
+data class BasilRecipeRequestDto(
+    @SerialName("recipe_id") val recipeId: Int,
+    val count: Int = 0,
+    val mine: Boolean = false,
+    val by: List<String> = emptyList(),
+)
+
+@Serializable
+data class BasilRecipeRequestsDto(val requests: List<BasilRecipeRequestDto> = emptyList())
+
 /** Basil Server's /api/basil/recipes/{id}/steps: a recipe's instructions as steps. */
 @Serializable
 data class BasilRecipeStepsDto(
@@ -1352,6 +1366,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun putRecipeSteps(recipeId: Int, steps: List<String>): BasilRecipeStepsDto =
         send(HttpMethod.Put, "basil/recipes/$recipeId/steps", json(JsonObject(mapOf("steps" to JsonArray(steps.map { JsonPrimitive(it) })))))
             .orThrow().decode()
+
+    /** Recipes people asked for, most wanted first. */
+    suspend fun getRecipeRequests(): BasilRecipeRequestsDto = get("basil/recipes/requests")
+
+    /** Asks for [recipeId] to be made ([on]), once, or takes the caller's request back. -> its requests now */
+    suspend fun setRecipeRequest(recipeId: Int, on: Boolean): BasilRecipeRequestDto =
+        send(if (on) HttpMethod.Put else HttpMethod.Delete, "basil/recipes/$recipeId/request").orThrow().decode()
 
     suspend fun createRecipeFromIdea(body: BasilRecipeFromIdeaDto): BasilRecipeMadeDto =
         send(HttpMethod.Post, "basil/recipes", json(body)).orThrow().decode()
