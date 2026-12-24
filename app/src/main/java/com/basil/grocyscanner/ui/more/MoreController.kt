@@ -296,6 +296,26 @@ class MoreController(
         loadSteps(id)
     }
 
+    /**
+     * Basil Web's Manual entry: a new recipe called [name], opened, where its steps can be added (its
+     * ingredients are added in Basil Web).
+     */
+    fun createRecipe(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return message("Give it a name.")
+        if (needsServer("Adding a recipe")) return
+        if (_recipes.value.recipes.any { it.name.equals(clean, ignoreCase = true) }) return message("There's already a recipe called $clean.")
+        scope.launch {
+            source.createRecipe(clean)
+                .onSuccess { id ->
+                    source.recipes(_features.value.recipeAmountChecks).onSuccess { list -> _recipes.update { it.copy(recipes = list, loaded = true) } }
+                    openRecipe(id)
+                    message("Added $clean")
+                }
+                .onFailure { e -> message("Couldn't add the recipe: ${e.message ?: "Error"}") }
+        }
+    }
+
     fun closeRecipe() = _recipes.update {
         it.copy(openId = null, ingredients = null, ingredientsError = null, steps = null, cooking = false, editingSteps = false)
     }
