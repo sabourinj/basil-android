@@ -34,7 +34,7 @@ Basil has four tabs (**Scan**, **Stock**, **Plan** and **Shop**) with Settings b
 ### Scan
 * **Purchase or Consume:** Pick a mode and scan. Purchases only ask for a due date when the product needs one and Grocy has no default. Consumes follow Grocy's own rules, and can be undone.
 * **Result card:** Each scan shows the product's photo and new stock level, with quick actions: **Quantity**, **Print** a label, **Open**, and **Link** a single item's barcode to a multipack. A ring around the close button counts down until the scanner is ready again (Settings › *Result stays on screen*).
-* **Transfer mode:** The arrow button in the header moves scanned items to a location you pick.
+* **Move:** The arrow button in the header moves scanned items to a location you pick.
 * **Unknown barcodes:** Settings › *Look up unknown barcodes* picks who looks them up:
     * **Basil** searches Open Food Facts, Open Products Facts and UPCitemdb, then creates the product in Grocy.
     * **Grocy** uses Grocy's own external lookup. New products get the "Presets for new products" of the Grocy user the API key belongs to (Grocy keeps these per user).

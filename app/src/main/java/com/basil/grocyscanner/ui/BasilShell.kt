@@ -619,7 +619,7 @@ fun BasilShell(
                         // Each screen's own tool, beside the gear: Transfer on Scan, the audit on Stock
                         val transferAction: @Composable RowScope.() -> Unit = {
                             IconButton(onClick = { if (online) showTransferPicker = true else offline("Moving stock") }, modifier = Modifier.testTag("header_transfer")) {
-                                Icon(Icons.Default.MoveDown, contentDescription = "Transfer mode")
+                                Icon(Icons.Default.MoveDown, contentDescription = "Move")
                             }
                         }
                         val leftoverAction: @Composable RowScope.() -> Unit = {

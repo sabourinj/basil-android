@@ -477,7 +477,7 @@ class ScannerViewModel(
         val locationName = batchMoveLocationName ?: ""
         var currentProduct: ProductDetails? = null
         
-        _state.value = AppState.Loading("Transferring to $locationName...", showBasil = true)
+        _state.value = AppState.Loading("Moving to $locationName...", showBasil = true)
         try {
             val response = api.getProductByBarcode(barcode)
             val product = response.product
@@ -525,8 +525,8 @@ class ScannerViewModel(
             val amountStr = if (moveAmount % 1.0 == 0.0) moveAmount.toInt().toString() else moveAmount.toString()
 
             _state.value = AppState.Success(
-                message = "Transferred!",
-                stockMessage = "$amountStr units of ${product.name} transferred from $sourceLocName to $locationName",
+                message = "Moved!",
+                stockMessage = "$amountStr units of ${product.name} moved from $sourceLocName to $locationName",
                 product = product,
                 lastScannedBarcode = barcode,
                 addedAmount = moveAmount
@@ -539,9 +539,9 @@ class ScannerViewModel(
                 showError("Product not found.")
             } else if (e.code == 405) {
                 val detail = if (currentProduct?.is_parent == 1) " (Parent Product)" else ""
-                showError("Transfer not allowed$detail. Check settings.")
+                showError("Move not allowed$detail. Check settings.")
             } else {
-                showError("Transfer failed: HTTP ${e.code}", e)
+                showError("Move failed: HTTP ${e.code}", e)
             }
         } catch (e: Exception) {
             Log.e("BasilDebug", "Transfer failed", e)

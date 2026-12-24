@@ -1061,7 +1061,7 @@ private fun ColumnScope.SuccessSheetContent(
                 },
         ) {
             // The product's name heads the card, two lines at most; what happened shows in
-            // the stock line, or in the message under the name ("Undone", "Transferred!")
+            // the stock line, or in the message under the name ("Undone", "Moved!")
             Text(
                 product?.name ?: state.message,
                 style = MaterialTheme.typography.titleLarge,
