@@ -182,6 +182,17 @@ data class MealPlanEntry(
             else -> ProductStock.Enough
         }
     }
+
+    /**
+     * A leftover already, by [stock] (Basil's stock rows): a leftover product, or a note named after one (as
+     * a leftover is planned). Not a recipe: a leftover is named after the meal it came from. Not a school meal.
+     */
+    fun isLeftover(stock: List<InventoryItem>): Boolean = when {
+        school -> false
+        kind == MealPlanKind.PRODUCT -> productId?.toString()?.let { key -> stock.any { it.productKey == key && it.leftover } } ?: false
+        kind == MealPlanKind.NOTE -> title.trim().lowercase().let { t -> t.isNotEmpty() && stock.any { it.leftover && it.name.trim().lowercase() == t } }
+        else -> false
+    }
 }
 
 /** Whether stock covers a planned product. */

@@ -389,8 +389,8 @@ fun PlanScreen(
                     onHide = { onHideSchoolMeal(entry) },
                     hideLabel = entry.day?.let { dayWord(it, today) },
                     onToggleKid = { onToggleSchoolKid(entry, it) },
-                    // Eaten at school: no leftovers to save
-                    onSaveLeftovers = if (look == EntryLook.HERO && !entry.school) onSaveLeftovers else null,
+                    // Eaten at school, or a leftover already: no leftovers to save
+                    onSaveLeftovers = if (look == EntryLook.HERO && !entry.school && !entry.isLeftover(stock)) onSaveLeftovers else null,
                     lifted = drag?.entry?.id == entry.id,
                     // A school meal stays on the school's day
                     dragEnabled = !entry.school && (drag == null || drag?.entry?.id == entry.id),

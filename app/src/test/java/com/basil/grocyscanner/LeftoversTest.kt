@@ -111,4 +111,19 @@ class LeftoversTest {
         assertTrue(prompt.contains("cooked leftover are dishes already made"))
         assertFalse(prompt.contains("Soup"))
     }
+
+    @Test
+    fun `a meal that's a leftover already`() {
+        val stock = listOf(item("7", "Leftover Chili", null), item("8", "Chili Beans", null, leftover = false))
+        fun entry(kind: MealPlanKind, title: String, productId: Int? = null, school: Boolean = false) =
+            MealPlanEntry(id = 1, kind = kind, title = title, detail = null, imageUrl = null, missingCount = null, done = false, productId = productId, school = school)
+        // Planned as a note named after it (however it's spaced or cased), or the leftover product itself
+        assertTrue(entry(MealPlanKind.NOTE, " leftover chili ").isLeftover(stock))
+        assertTrue(entry(MealPlanKind.PRODUCT, "Leftover Chili", productId = 7).isLeftover(stock))
+        // Not another product, a recipe of the same name, a school meal, or a note of another name
+        assertFalse(entry(MealPlanKind.PRODUCT, "Chili Beans", productId = 8).isLeftover(stock))
+        assertFalse(entry(MealPlanKind.RECIPE, "Leftover Chili").isLeftover(stock))
+        assertFalse(entry(MealPlanKind.NOTE, "Leftover Chili", school = true).isLeftover(stock))
+        assertFalse(entry(MealPlanKind.NOTE, "Pizza night").isLeftover(stock))
+    }
 }
