@@ -171,6 +171,20 @@ class GrocyHouseholdSource(
         Unit
     }
 
+    /** A new recipe called [name], with nothing in it yet, as Basil Web's Add recipe makes one; its id. */
+    suspend fun createRecipe(name: String): Result<Int> = call { api ->
+        val body = JsonObject(
+            mapOf(
+                "name" to kotlinx.serialization.json.JsonPrimitive(name),
+                "base_servings" to kotlinx.serialization.json.JsonPrimitive(1),
+                "desired_servings" to kotlinx.serialization.json.JsonPrimitive(1),
+                "type" to kotlinx.serialization.json.JsonPrimitive("normal"),
+            ),
+        )
+        val id = api.createObject("recipes", body).orThrow().decode<com.basil.grocyscanner.data.remote.GrocyCreatedObjectResponse>().createdObjectId
+        requireNotNull(id?.takeIf { it > 0 }) { "The server didn't say which recipe it added" }
+    }
+
     /** A recipe's steps: Basil Server's, or read from its description on Grocy. */
     suspend fun steps(recipe: Recipe, onServer: Boolean): Result<List<String>> = call { api ->
         if (onServer) runCatchingIo { api.getRecipeSteps(recipe.id).steps } ?: RecipeSteps.split(recipe.description)

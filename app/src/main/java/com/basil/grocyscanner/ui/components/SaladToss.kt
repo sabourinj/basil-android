@@ -52,11 +52,12 @@ private const val TOSS_MS = 1800
 // Of one toss: how long a piece is in the air
 private const val FLIGHT = 0.66f
 
-private enum class Bit { LEAF, TOMATO, CUCUMBER, CROUTON, ONION, OLIVE }
+/** A piece of salad, as the toss and the juggling chef draw it. */
+internal enum class SaladBit { LEAF, TOMATO, CUCUMBER, CROUTON, ONION, OLIVE }
 
 /** One piece of salad: where it leaves the bowl and lands, as a share of the width, how high it goes and how it spins. */
 private class Piece(
-    val bit: Bit,
+    val bit: SaladBit,
     val from: Float,
     val to: Float,
     val height: Float,
@@ -66,14 +67,14 @@ private class Piece(
 )
 
 private val pieces = listOf(
-    Piece(Bit.LEAF, -0.16f, -0.24f, 0.50f, -260f, 0.03f, 1.15f),
-    Piece(Bit.TOMATO, 0.04f, 0.20f, 0.56f, 300f, 0.05f, 0.95f),
-    Piece(Bit.CUCUMBER, -0.06f, -0.12f, 0.40f, 200f, 0.09f, 0.90f),
-    Piece(Bit.LEAF, 0.14f, 0.26f, 0.44f, 220f, 0.06f, 1.05f),
-    Piece(Bit.CROUTON, 0.00f, 0.08f, 0.33f, -320f, 0.12f, 0.70f),
-    Piece(Bit.ONION, -0.22f, -0.05f, 0.36f, 180f, 0.14f, 0.85f),
-    Piece(Bit.OLIVE, 0.20f, 0.02f, 0.30f, -200f, 0.15f, 0.65f),
-    Piece(Bit.LEAF, -0.02f, 0.14f, 0.60f, 160f, 0.10f, 0.95f),
+    Piece(SaladBit.LEAF, -0.16f, -0.24f, 0.50f, -260f, 0.03f, 1.15f),
+    Piece(SaladBit.TOMATO, 0.04f, 0.20f, 0.56f, 300f, 0.05f, 0.95f),
+    Piece(SaladBit.CUCUMBER, -0.06f, -0.12f, 0.40f, 200f, 0.09f, 0.90f),
+    Piece(SaladBit.LEAF, 0.14f, 0.26f, 0.44f, 220f, 0.06f, 1.05f),
+    Piece(SaladBit.CROUTON, 0.00f, 0.08f, 0.33f, -320f, 0.12f, 0.70f),
+    Piece(SaladBit.ONION, -0.22f, -0.05f, 0.36f, 180f, 0.14f, 0.85f),
+    Piece(SaladBit.OLIVE, 0.20f, 0.02f, 0.30f, -200f, 0.15f, 0.65f),
+    Piece(SaladBit.LEAF, -0.02f, 0.14f, 0.60f, 160f, 0.10f, 0.95f),
 )
 
 private fun DrawScope.drawSalad(t: Float, color: Color, cutout: Color) {
@@ -110,7 +111,7 @@ private fun DrawScope.drawSalad(t: Float, color: Color, cutout: Color) {
         withTransform({
             translate(x, y)
             rotate(piece.spin * p, Offset.Zero)
-        }) { drawBit(piece.bit, unit * piece.size, color, cutout) }
+        }) { drawSaladBit(piece.bit, unit * piece.size, color, cutout) }
     }
 
     withTransform({
@@ -122,7 +123,7 @@ private fun DrawScope.drawSalad(t: Float, color: Color, cutout: Color) {
             withTransform({
                 translate(cx + dx * bowlHalf, rimY - unit * 0.35f)
                 rotate(angle, Offset.Zero)
-            }) { drawBit(Bit.LEAF, unit * 1.1f, color, cutout) }
+            }) { drawSaladBit(SaladBit.LEAF, unit * 1.1f, color, cutout) }
         }
         val bowl = Path().apply {
             moveTo(cx - bowlHalf, rimY)
@@ -158,9 +159,9 @@ private fun DrawScope.drawSalad(t: Float, color: Color, cutout: Color) {
 }
 
 /** One piece of salad, centred on the origin, about [r] across its middle. */
-private fun DrawScope.drawBit(bit: Bit, r: Float, color: Color, cutout: Color) {
+internal fun DrawScope.drawSaladBit(bit: SaladBit, r: Float, color: Color, cutout: Color) {
     when (bit) {
-        Bit.LEAF -> {
+        SaladBit.LEAF -> {
             val leaf = Path().apply {
                 moveTo(-r, 0f)
                 cubicTo(-r * 0.4f, -r * 0.95f, r * 0.55f, -r * 0.75f, r, 0f)
@@ -175,7 +176,7 @@ private fun DrawScope.drawBit(bit: Bit, r: Float, color: Color, cutout: Color) {
                 drawLine(cutout, Offset(r * at, 0f), Offset(r * (at + 0.22f), r * 0.28f), strokeWidth = r * 0.07f, cap = StrokeCap.Round)
             }
         }
-        Bit.TOMATO -> {
+        SaladBit.TOMATO -> {
             // A slice: skin, three chambers of seeds
             drawCircle(color, r * 0.85f, Offset.Zero)
             drawCircle(cutout, r * 0.62f, Offset.Zero)
@@ -187,7 +188,7 @@ private fun DrawScope.drawBit(bit: Bit, r: Float, color: Color, cutout: Color) {
                 drawCircle(color, r * 0.1f, Offset(cos(s) * r * 0.38f, sin(s) * r * 0.38f))
             }
         }
-        Bit.CUCUMBER -> {
+        SaladBit.CUCUMBER -> {
             drawCircle(color, r * 0.8f, Offset.Zero)
             drawCircle(cutout, r * 0.68f, Offset.Zero, style = Stroke(width = r * 0.06f))
             for (i in 0 until 6) {
@@ -195,7 +196,7 @@ private fun DrawScope.drawBit(bit: Bit, r: Float, color: Color, cutout: Color) {
                 drawCircle(cutout, r * 0.07f, Offset(cos(a) * r * 0.3f, sin(a) * r * 0.3f))
             }
         }
-        Bit.CROUTON -> {
+        SaladBit.CROUTON -> {
             drawRoundRect(
                 color,
                 topLeft = Offset(-r * 0.7f, -r * 0.7f),
@@ -206,11 +207,11 @@ private fun DrawScope.drawBit(bit: Bit, r: Float, color: Color, cutout: Color) {
                 drawCircle(cutout, r * 0.09f, Offset(r * dx, r * dy))
             }
         }
-        Bit.ONION -> {
+        SaladBit.ONION -> {
             drawCircle(color, r * 0.8f, Offset.Zero, style = Stroke(width = r * 0.2f))
             drawCircle(color, r * 0.45f, Offset.Zero, style = Stroke(width = r * 0.14f))
         }
-        Bit.OLIVE -> {
+        SaladBit.OLIVE -> {
             drawOval(color, topLeft = Offset(-r * 0.75f, -r * 0.55f), size = Size(r * 1.5f, r * 1.1f))
             drawCircle(cutout, r * 0.22f, Offset.Zero)
         }

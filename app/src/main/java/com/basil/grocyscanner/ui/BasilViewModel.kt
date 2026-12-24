@@ -1613,6 +1613,12 @@ class BasilViewModel(
     fun canImportRecipes(): Boolean =
         more.features.value.recipeSteps && GeminiAccess.resolve(SecurePrefs.get(appContext)) != null
 
+    /** Whether Add recipe should say to turn on Gemini to import: Basil Server could, but Gemini isn't set up. */
+    fun recipeImportNeedsGemini(): Boolean {
+        val prefs = SecurePrefs.get(appContext)
+        return more.features.value.recipeSteps && prefs.getBoolean(GeminiAccess.PREF_ALLOWED, true) && GeminiAccess.resolve(prefs) == null
+    }
+
     /**
      * A recipe from photos of it or files (a picture, a PDF, a text file), as on Basil Web: Gemini reads it
      * (RecipeImport has the prompt), Basil Server saves it with its ingredients matched to products, and

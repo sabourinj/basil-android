@@ -526,9 +526,9 @@ fun BasilShell(
                         }
                         selectedTab == BasilTab.RESTOCK && listEdit && uiState.settings.backendMode == DatabaseBackendMode.GROCY ->
                             AddFab("Add to the shopping list", "shopping_list_add_fab") { shopAddOpen = true }
-                        selectedTab == BasilTab.MORE && morePage == MorePage.RECIPES && recipesEdit && viewModel.canImportRecipes() ->
+                        selectedTab == BasilTab.MORE && morePage == MorePage.RECIPES && recipesEdit ->
                             AddFab("Add recipe", "recipe_add_fab", dimmed = !online) {
-                                if (online) addRecipeOpen = true else offline("Importing a recipe")
+                                if (online) addRecipeOpen = true else offline("Adding a recipe")
                             }
                         shownEntity != null && shownEntity.fields.isNotEmpty() && features.canEntity(shownEntity.id, "edit") ->
                             AddFab("Add to ${shownEntity.label}", "entity_add_fab") { viewModel.more.openItem(shownEntity.id, null) }
@@ -1224,8 +1224,11 @@ fun BasilShell(
 
     if (addRecipeOpen) {
         AddRecipeDialog(
+            canImport = viewModel.canImportRecipes(),
+            needsGemini = viewModel.recipeImportNeedsGemini(),
             onTakePicture = { addRecipeOpen = false; recipePickers.takePicture() },
             onChooseFile = { addRecipeOpen = false; recipePickers.chooseFiles() },
+            onCreate = { name -> addRecipeOpen = false; viewModel.more.createRecipe(name) },
             onDismiss = { addRecipeOpen = false },
         )
     }

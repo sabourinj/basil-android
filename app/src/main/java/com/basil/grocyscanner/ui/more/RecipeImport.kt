@@ -3,6 +3,24 @@ package com.basil.grocyscanner.ui.more
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import com.basil.grocyscanner.ui.components.ChefJuggle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -101,51 +118,105 @@ fun rememberRecipeImportPickers(onPicked: (List<Uri>) -> Unit): RecipeImportPick
 }
 
 /**
- * Recipes' +, as Basil Web's Add recipe: a photo of the page or card, or a file, that Gemini
- * reads in. (Writing a recipe from scratch happens in Basil Web.)
+ * Recipes' +, as Basil Web's Add recipe. With Gemini and Basil Server ([canImport]) it opens on importing one
+ * from a photo of the page or card, or a file, that Gemini reads in; Manual entry switches to naming a new
+ * recipe ([onCreate]), where it opens without them, saying to turn on Gemini when [needsGemini].
  */
 @Composable
-fun AddRecipeDialog(onTakePicture: () -> Unit, onChooseFile: () -> Unit, onDismiss: () -> Unit) {
+fun AddRecipeDialog(
+    canImport: Boolean,
+    needsGemini: Boolean,
+    onTakePicture: () -> Unit,
+    onChooseFile: () -> Unit,
+    onCreate: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var manual by rememberSaveable { mutableStateOf(!canImport) }
+    var name by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add recipe") },
+        title = { Text("Add recipe", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(
-                    "Import one from a photo of the page or card, or a file (a picture, PDF or text), and Gemini reads it in.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = onTakePicture, modifier = Modifier.weight(1f).testTag("recipe_import_camera")) {
-                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Take a picture", maxLines = 1)
+            if (!manual) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f), RoundedCornerShape(20.dp)),
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(34.dp))
                     }
-                    OutlinedButton(onClick = onChooseFile, modifier = Modifier.weight(1f).testTag("recipe_import_file")) {
+                    Text(
+                        "Snap a recipe card or cookbook page, or choose a picture, PDF or text file. Gemini reads in its title, ingredients and steps.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    Button(onClick = onTakePicture, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("recipe_import_camera")) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Take a picture")
+                    }
+                    OutlinedButton(onClick = onChooseFile, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("recipe_import_file")) {
                         Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Choose a file", maxLines = 1)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Choose a file")
                     }
                 }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (needsGemini) {
+                        Text(
+                            "Turn on Gemini AI in Settings to import a recipe from a photo or file.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(120) },
+                        label = { Text("Name") },
+                        placeholder = { Text("Taco night") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) onCreate(name.trim()) }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("recipe_new_name"),
+                    )
+                    Text(
+                        "Add its steps here once it's made; its ingredients in Basil Web.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                LaunchedEffect(Unit) { focus.requestFocus() }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            if (manual) {
+                TextButton(onClick = { onCreate(name.trim()) }, enabled = name.isNotBlank()) { Text("Add") }
+            } else {
+                TextButton(onClick = { manual = true }, modifier = Modifier.testTag("recipe_manual_entry")) { Text("Manual entry") }
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
-/** What a recipe import is doing now ("Gemini is reading the recipe…"); it can't be closed. */
+/** What a recipe import is doing now ("Gemini is reading the recipe…"), under the juggling chef; it can't be closed. */
 @Composable
 fun RecipeImportProgress(message: String) {
     AlertDialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-        title = { Text("Importing a recipe") },
+        title = { Text("Importing a recipe", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
         text = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
-                Text(message, style = MaterialTheme.typography.bodyMedium)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                ChefJuggle(color = MaterialTheme.colorScheme.onSurface, cutout = AlertDialogDefaults.containerColor)
+                Spacer(Modifier.height(10.dp))
+                Text(message, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             }
         },
         confirmButton = {},
