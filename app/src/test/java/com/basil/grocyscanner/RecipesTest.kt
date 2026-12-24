@@ -94,6 +94,23 @@ class RecipesTest {
     )
 
     @Test
+    fun `Requested lists only requested recipes, most wanted first, and says who`() {
+        val list = listOf(recipe(1, "Bread", RecipeReadiness.READY), recipe(2, "Tacos", RecipeReadiness.MISSING), recipe(3, "Soup", RecipeReadiness.READY))
+        val asked = listOf(
+            com.basil.grocyscanner.domain.model.RecipeRequest(2, 3, true, listOf("Ava", "Sam")),
+            com.basil.grocyscanner.domain.model.RecipeRequest(3, 1, false, listOf("Ava")),
+        )
+        assertEquals(listOf(2, 3), RecipeList.filter(list, RecipeFilter.REQUESTED, "", requests = asked).map { it.id })
+        assertEquals(2, RecipeList.count(list, RecipeFilter.REQUESTED, asked))
+        assertEquals(listOf(3), RecipeList.filter(list, RecipeFilter.REQUESTED, "soup", requests = asked).map { it.id })
+        assertEquals("Ava, Sam and you", asked[0].who)
+        assertEquals("Ava", asked[1].who)
+        assertEquals("you", com.basil.grocyscanner.domain.model.RecipeRequest(1, 1, true, emptyList()).who)
+        assertEquals("3 requests", asked[0].label)
+        assertEquals("1 request", asked[1].label)
+    }
+
+    @Test
     fun `What can I make offers recipes stock covers, due soon first, at most six`() {
         val list = listOf(recipe(1, "Bread", RecipeReadiness.MISSING), recipe(2, "Toast", RecipeReadiness.UNKNOWN)) +
             (3..9).map { recipe(it, "R$it", RecipeReadiness.READY, dueScore = if (it == 8) 2.0 else 0.0) }

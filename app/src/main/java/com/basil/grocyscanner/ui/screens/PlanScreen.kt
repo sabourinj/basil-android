@@ -472,10 +472,9 @@ fun PlanScreen(
                     }
                     if (tonight != null) {
                         val focus = tonight.focus
-                        val meal = tonight.meal
                         item(key = "focus_head") {
                             PlanHeading(
-                                text = (focus.section?.name ?: "Today") + when {
+                                text = tonight.title + when {
                                     focus.section == null -> ""
                                     focus.underWay -> " · now"
                                     else -> " · next"
@@ -485,21 +484,35 @@ fun PlanScreen(
                                 first = true,
                             )
                         }
-                        item(key = "focus_meal") {
-                            DropZone(
-                                period = meal.period.takeIf { !meal.past },
-                                zones = dropZones,
-                                highlighted = target == meal.period,
-                                shape = RoundedCornerShape(if (meal.open) 20.dp else 24.dp),
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
-                                    if (meal.open) {
-                                        NothingPlannedCard(meal.section, canAdd) { adding = AddTarget(MealSlot(today, meal.section)) }
-                                        week.hiddenSchoolMeal(today, meal.section?.id)?.takeIf { canAdd }?.let { hidden ->
-                                            ShowSchoolChip(hidden, meal.section) { onShowSchoolMeal(hidden) }
+                        // Each meal it leads with, large; of several at its time, each says which it is
+                        val several = tonight.meals.size > 1
+                        tonight.meals.forEach { meal ->
+                            item(key = "focus_meal_${meal.period.sectionId}") {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (several) meal.section?.let {
+                                        Text(
+                                            it.name,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(start = 6.dp),
+                                        )
+                                    }
+                                    DropZone(
+                                        period = meal.period.takeIf { !meal.past },
+                                        zones = dropZones,
+                                        highlighted = target == meal.period,
+                                        shape = RoundedCornerShape(if (meal.open) 20.dp else 24.dp),
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+                                            if (meal.open) {
+                                                NothingPlannedCard(meal.section, canAdd) { adding = AddTarget(MealSlot(today, meal.section)) }
+                                                week.hiddenSchoolMeal(today, meal.section?.id)?.takeIf { canAdd }?.let { hidden ->
+                                                    ShowSchoolChip(hidden, meal.section) { onShowSchoolMeal(hidden) }
+                                                }
+                                            } else {
+                                                meal.entries.forEach { entryCard(it, meal, EntryLook.HERO, false) }
+                                            }
                                         }
-                                    } else {
-                                        meal.entries.forEach { entryCard(it, meal, EntryLook.HERO, false) }
                                     }
                                 }
                             }

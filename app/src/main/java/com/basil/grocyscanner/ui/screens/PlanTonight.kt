@@ -57,15 +57,30 @@ internal data class PlanDay(val date: LocalDate, val meals: List<DayMeal>, val t
     val open: List<DayMeal> get() = meals.filter { it.open }
 }
 
-/** Today, led by its [focus] meal: what's in it, the meals before it, and those after it ([later]). */
+/**
+ * Today, led by its [focus] meal and every other meal at its time ([meals], in Grocy's order: Dinner and
+ * Kids Dinner at six lead together, as on Basil Web), the meals before them, and those after ([later]).
+ */
 internal data class TonightPlan(
     val focus: FocusMeal,
-    val meal: DayMeal,
+    val meals: List<DayMeal>,
     // Meals before the focus with something in them, the latest first; the meals without a section
     // are in [later]
     val earlier: List<DayMeal>,
     val later: PlanDay,
-)
+) {
+    // The first of them
+    val meal: DayMeal get() = meals.first()
+
+    /** "Dinner & Kids Dinner", or "Today" with no meals of the day in Grocy. */
+    val title: String get() = meals.mapNotNull { it.section?.name }.ifEmpty { listOf("Today") }.joinToString(" & ")
+}
+
+/** [section] and every meal at the same time as it, in Grocy's order; just it when it has no time. */
+internal fun sameTimeAs(section: MealPlanSection, sections: List<MealPlanSection>): List<MealPlanSection> {
+    val time = section.timeInfo?.let(::parseMealTime) ?: return listOf(section)
+    return sections.filter { it.id == section.id || it.timeInfo?.let(::parseMealTime) == time }
+}
 
 /** What the Plan tab shows: today led by its meal when today is on the page, then the days. */
 internal data class PlanPage(val tonight: TonightPlan?, val days: List<PlanDay>)
@@ -99,25 +114,33 @@ internal fun planPage(week: MealPlanWeek, today: LocalDate, now: LocalTime): Pla
 
     val tonight = week.days.firstOrNull { it.date == today }?.let { day ->
         val focus = focusMeal(sections, now)
-        val index = focus.section?.let { s -> sections.indexOfFirst { it.id == s.id } } ?: sections.size
-        val entries = if (focus.section == null) {
-            day.sections.flatMap { it.entries }
+        val lead = focus.section?.let { sameTimeAs(it, sections) }.orEmpty()
+        val leadIds = lead.map { it.id }.toSet()
+        // Where the first of them is in Grocy's order: the meals before it are earlier, the rest later
+        val index = lead.minOfOrNull { s -> sections.indexOfFirst { it.id == s.id } } ?: sections.size
+        val meals = if (focus.section == null) {
+            listOf(DayMeal(MealPeriod(today, null), null, day.sections.flatMap { it.entries }, past = false))
         } else {
-            day.sections.firstOrNull { it.id == focus.section.id }?.entries.orEmpty()
+            lead.map { section ->
+                DayMeal(
+                    MealPeriod(today, section.id),
+                    section,
+                    day.sections.firstOrNull { it.id == section.id }?.entries.orEmpty(),
+                    past = mealIsOver(today, section.timeInfo, today, now, sections),
+                )
+            }
         }
-        val meal = DayMeal(
-            MealPeriod(today, focus.section?.id),
-            focus.section,
-            entries,
-            past = focus.section != null && mealIsOver(today, focus.section.timeInfo, today, now, sections),
-        )
         val earlier = if (focus.section == null) {
             emptyList()
         } else {
-            mealsOf(today).filter { m -> !m.open && m.section != null && sections.indexOfFirst { it.id == m.section.id } < index }.asReversed()
+            mealsOf(today).filter { m -> !m.open && m.section != null && m.section.id !in leadIds && sections.indexOfFirst { it.id == m.section.id } < index }.asReversed()
         }
-        val later = PlanDay(today, if (focus.section == null) emptyList() else mealsOf(today, from = index), title = "Later today")
-        TonightPlan(focus, meal, earlier, later)
+        val later = PlanDay(
+            today,
+            if (focus.section == null) emptyList() else mealsOf(today, from = index).filter { it.section?.id !in leadIds },
+            title = "Later today",
+        )
+        TonightPlan(focus, meals, earlier, later)
     }
     val days = week.days.filter { tonight == null || it.date != today }.map { PlanDay(it.date, mealsOf(it.date)) }
     return PlanPage(tonight, days)

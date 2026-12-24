@@ -19,6 +19,7 @@ import com.basil.grocyscanner.data.remote.GrocyUserDto
 import com.basil.grocyscanner.data.remote.GrocyUserObjectCreateRequest
 import com.basil.grocyscanner.data.remote.EntityMapper
 import com.basil.grocyscanner.domain.model.ChorePerson
+import com.basil.grocyscanner.domain.model.RecipeRequest
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.FieldDraft
@@ -114,6 +115,7 @@ class GrocyHouseholdSource(
             codesOnCards = info?.codesOnCards == true,
             recipeSteps = info?.recipeSteps == true,
             recipeAmountChecks = info?.recipeAmountChecks == true,
+            recipeRequests = info?.recipeRequests == true,
             dashboards = info?.dashboards == true,
             chorePause = info?.chorePause == true,
             basilServer = info?.server != null,
@@ -169,6 +171,16 @@ class GrocyHouseholdSource(
     suspend fun settleAmountCheck(recipePosId: Int, fix: Boolean): Result<Unit> = call { api ->
         api.settleAmountCheck(recipePosId, if (fix) "fix" else "keep")
         Unit
+    }
+
+    /** Recipes people asked for, most wanted first (Basil Server's requests). */
+    suspend fun recipeRequests(): Result<List<RecipeRequest>> = call { api ->
+        api.getRecipeRequests().requests.map { RecipeRequest(it.recipeId, it.count, it.mine, it.by) }
+    }
+
+    /** Asks for a recipe ([on]), once, or takes the caller's request back. */
+    suspend fun setRecipeRequest(recipeId: Int, on: Boolean): Result<RecipeRequest> = call { api ->
+        api.setRecipeRequest(recipeId, on).let { RecipeRequest(it.recipeId, it.count, it.mine, it.by) }
     }
 
     /** A new recipe called [name], with nothing in it yet, as Basil Web's Add recipe makes one; its id. */

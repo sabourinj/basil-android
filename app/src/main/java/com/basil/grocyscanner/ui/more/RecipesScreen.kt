@@ -1,5 +1,10 @@
 package com.basil.grocyscanner.ui.more
 
+import com.basil.grocyscanner.domain.model.RecipeRequest
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -136,8 +141,16 @@ fun RecipesScreen(
         }
         item {
             ChoiceChips(
-                options = RecipeFilter.entries.map { ChoiceChip(it, "${it.label} (${RecipeList.count(state.recipes, it)})") },
-                selected = state.filter,
+                options = RecipeFilter.entries
+                    .filter { it != RecipeFilter.REQUESTED || state.requestsOn }
+                    .map {
+                        ChoiceChip(
+                            it,
+                            "${it.label} (${RecipeList.count(state.recipes, it, state.requests)})",
+                            icon = if (it == RecipeFilter.REQUESTED) Icons.Filled.ThumbUp else null,
+                        )
+                    },
+                selected = if (!state.requestsOn && state.filter == RecipeFilter.REQUESTED) RecipeFilter.ALL else state.filter,
                 onSelect = onFilterChange,
                 testTagPrefix = "recipes_filter",
                 // One row, off the screen's edges when it needs to, like Stock's filters
@@ -147,9 +160,16 @@ fun RecipesScreen(
         state.error?.let { error -> item { MoreErrorCard(error, onRetry) } }
         val shown = state.shown
         when {
-            shown.isNotEmpty() -> items(shown, key = { it.id }) { recipe -> RecipeCard(recipe, onClick = { onOpen(recipe.id) }) }
+            shown.isNotEmpty() -> items(shown, key = { it.id }) { recipe -> RecipeCard(recipe, state.requestOf(recipe.id), onClick = { onOpen(recipe.id) }) }
             !state.loaded && state.isLoading -> item {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            state.filter == RecipeFilter.REQUESTED && state.requestsOn && state.query.isBlank() && state.recipes.isNotEmpty() -> item {
+                MoreEmpty(
+                    Icons.Outlined.ThumbUp,
+                    "Nothing requested",
+                    "Open a recipe and tap Request it to ask for it. Requests stay until it's marked done on the meal plan.",
+                )
             }
             state.recipes.isNotEmpty() -> item { MoreEmpty(Icons.Default.Search, "No recipes match", "Try other words, or All.") }
             state.loaded -> item {
@@ -163,8 +183,15 @@ fun RecipesScreen(
     }
 }
 
+// How many asked for a recipe, in green when this user is one of them, as on Basil Web
 @Composable
-private fun RecipeCard(recipe: Recipe, onClick: () -> Unit) {
+private fun RequestTag(request: RecipeRequest) {
+    if (request.mine) Tag(request.label.uppercase(), MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, icon = Icons.Filled.ThumbUp)
+    else Tag(request.label.uppercase(), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, icon = Icons.Outlined.ThumbUp)
+}
+
+@Composable
+private fun RecipeCard(recipe: Recipe, request: RecipeRequest?, onClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -190,6 +217,7 @@ private fun RecipeCard(recipe: Recipe, onClick: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     ReadinessTag(recipe)
+                    request?.let { RequestTag(it) }
                     if (recipe.checkAmounts) Tag("CHECK AMOUNTS", AmberContainer, AmberContent)
                 }
             }
@@ -289,6 +317,8 @@ fun RecipeSheet(
     onAmountCheck: ((Int, Boolean) -> Unit)? = { _, _ -> },
     // False hides Add steps and Edit steps (no Edit on Recipes)
     canEditSteps: Boolean = true,
+    // Request it / Requested: asks for the recipe, or takes it back; null without Basil Server's requests
+    onRequest: (() -> Unit)? = null,
 ) {
     val recipe = state.open ?: return
     var planning by remember { mutableStateOf(false) }
@@ -351,6 +381,23 @@ fun RecipeSheet(
                 ) {
                     Icon(Icons.Default.EventAvailable, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Plan it", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                }
+            }
+            if (onRequest != null) {
+                val q = state.requestOf(recipe.id)
+                val mine = q?.mine == true
+                val content: @Composable RowScope.() -> Unit = {
+                    Icon(if (mine) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(if (mine) "Requested" else "Request it", modifier = Modifier.padding(start = 6.dp))
+                }
+                val tag = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_request")
+                if (mine) FilledTonalButton(onClick = onRequest, enabled = state.requesting == null, modifier = tag, content = content)
+                else OutlinedButton(onClick = onRequest, enabled = state.requesting == null, modifier = tag, content = content)
+                q?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.ThumbUp, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                        Text("Requested by ${it.who}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+                    }
                 }
             }
             ServingsStepper(recipe, enabled = !state.isBusy, onServings = onServings)

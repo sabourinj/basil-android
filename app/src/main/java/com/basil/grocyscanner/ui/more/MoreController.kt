@@ -1,5 +1,7 @@
 package com.basil.grocyscanner.ui.more
 
+import kotlinx.coroutines.async
+import com.basil.grocyscanner.domain.model.RecipeRequest
 import com.basil.grocyscanner.data.remote.GrocyFeatures
 import com.basil.grocyscanner.domain.model.ListIcons
 import com.basil.grocyscanner.data.repository.GrocyHouseholdSource
@@ -62,9 +64,15 @@ data class RecipesUiState(
     val cooking: Boolean = false,
     // The open recipe's steps in their editor
     val editingSteps: Boolean = false,
+    // Basil Server's requests: people ask for recipes, and Requested lists them (requestsOn)
+    val requestsOn: Boolean = false,
+    val requests: List<RecipeRequest> = emptyList(),
+    // A request being sent for this recipe: its button waits
+    val requesting: Int? = null,
 ) {
-    val shown: List<Recipe> get() = RecipeList.filter(recipes, filter, query, ingredientNames)
+    val shown: List<Recipe> get() = RecipeList.filter(recipes, if (!requestsOn && filter == RecipeFilter.REQUESTED) RecipeFilter.ALL else filter, query, ingredientNames, requests)
     val open: Recipe? get() = openId?.let { id -> recipes.firstOrNull { it.id == id } }
+    fun requestOf(id: Int): RecipeRequest? = requests.firstOrNull { it.recipeId == id }
 }
 
 /** Dashboards (Basil Server): the period picked and the figures for it, once read. */
@@ -277,9 +285,12 @@ class MoreController(
         recipesJob?.cancel()
         _recipes.update { it.copy(isLoading = true, error = null) }
         recipesJob = scope.launch {
+            val requestsOn = _features.value.recipeRequests
+            val requests = if (requestsOn) async { source.recipeRequests().getOrNull() } else null
             source.recipes(_features.value.recipeAmountChecks)
                 .onSuccess { list ->
-                    _recipes.update { it.copy(recipes = list, loaded = true, isLoading = false) }
+                    val asked = requests?.await()
+                    _recipes.update { it.copy(recipes = list, loaded = true, isLoading = false, requestsOn = requestsOn, requests = asked ?: it.requests) }
                     if (announce) message("Recipes synced")
                 }
                 .onFailure { e -> _recipes.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the recipes.") } }
@@ -289,6 +300,29 @@ class MoreController(
     fun setRecipeQuery(query: String) = _recipes.update { it.copy(query = query) }
 
     fun setRecipeFilter(filter: RecipeFilter) = _recipes.update { it.copy(filter = filter) }
+
+    /** Asks for recipe [id] to be made, once, or takes this user's request back: it stays until marked done on the plan. */
+    fun toggleRequest(id: Int) {
+        if (_recipes.value.requesting != null) return
+        if (needsServer("Requesting a recipe")) return
+        val on = _recipes.value.requestOf(id)?.mine != true
+        _recipes.update { it.copy(requesting = id) }
+        scope.launch {
+            source.setRecipeRequest(id, on)
+                .onSuccess { q ->
+                    // The whole list again, for its order; failing that, this one in place
+                    val all = source.recipeRequests().getOrNull()
+                    _recipes.update { s ->
+                        s.copy(requests = all ?: (s.requests.filter { it.recipeId != id } + listOfNotNull(q.takeIf { it.count > 0 })), requesting = null)
+                    }
+                    message(if (!on) "Request taken back" else if (q.count > 1) "Requested, with ${q.count - 1} other${if (q.count == 2) "" else "s"}" else "Requested")
+                }
+                .onFailure { e ->
+                    _recipes.update { it.copy(requesting = null) }
+                    message("Couldn't ${if (on) "request" else "take back"} it: ${e.message ?: "Error"}")
+                }
+        }
+    }
 
     fun openRecipe(id: Int) {
         _recipes.update { it.copy(openId = id, ingredients = null, ingredientsError = null, steps = null, cooking = false, editingSteps = false) }
