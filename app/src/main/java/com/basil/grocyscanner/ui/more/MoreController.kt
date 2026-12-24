@@ -82,6 +82,9 @@ data class DashboardUiState(
     val board: com.basil.grocyscanner.domain.model.Dashboard? = null,
     val isLoading: Boolean = false,
     val error: String? = null,
+    // With more than one dashboard (stock, and each custom entity shown on Dashboards), the one picked:
+    // its key, "stock" or "entity:<id>"; null for the first
+    val section: String? = null,
 ) {
     val shown: com.basil.grocyscanner.domain.model.Dashboard? get() = board?.takeIf { it.days == days }
 }
@@ -272,6 +275,9 @@ class MoreController(
                 .onFailure { e -> _dashboard.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the figures.") } }
         }
     }
+
+    /** Shows the dashboard with [key] ("stock" or "entity:<id>"), when there's more than one. */
+    fun setDashboardSection(key: String) = _dashboard.update { it.copy(section = key) }
 
     fun setDashboardDays(days: Int) {
         if (days == _dashboard.value.days) return

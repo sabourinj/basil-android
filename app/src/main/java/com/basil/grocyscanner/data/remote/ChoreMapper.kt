@@ -53,6 +53,8 @@ data class GrocyFeatures(
     val dashboards: Boolean = false,
     // Basil Server: a chore can be paused for a stretch of days (chore_pause)
     val chorePause: Boolean = false,
+    // Basil Server: a shopping list note's product group and store (shopping_note_details)
+    val shoppingNoteDetails: Boolean = false,
     // Grocy's several shopping lists (FEATURE_FLAG_SHOPPINGLIST_MULTIPLE_LISTS) and stores with prices
     // (FEATURE_FLAG_STOCK_PRICE_TRACKING): Settings lists them, as Basil Web does
     val multipleLists: Boolean = true,

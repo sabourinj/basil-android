@@ -6,6 +6,7 @@ import com.basil.grocyscanner.data.remote.GrocyMapper
 import com.basil.grocyscanner.data.repository.InventoryCacheBundle
 import kotlinx.serialization.encodeToString
 import com.basil.grocyscanner.data.remote.GrocyProductDto
+import com.basil.grocyscanner.data.remote.GrocyProductGroupDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingListDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingListItemDto
 import com.basil.grocyscanner.data.remote.GrocyShoppingLocationDto
@@ -111,6 +112,34 @@ class ShopStoresTest {
         assertNull(mapped.getValue(101).storeId)
         assertNull(mapped.getValue(102).storeId)
         assertNull(mapped.getValue(103).storeId)
+    }
+
+    @Test
+    fun mapper_givesANoteTheGroupAndStoreItWasGiven_andAProductItsProducts() {
+        val entries = listOf(
+            GrocyShoppingListItemDto(id = 100, productId = null, note = "Oat milk", shoppingListId = 1, done = 0, productGroupId = 3, shoppingLocationId = 2),
+            // A product's own group and store win over anything on its row
+            GrocyShoppingListItemDto(id = 101, productId = 10, shoppingListId = 1, done = 0, productGroupId = 4, shoppingLocationId = 1),
+            GrocyShoppingListItemDto(id = 102, productId = null, note = "Candles", shoppingListId = 1, done = 0),
+        )
+        val mapped = GrocyMapper.toShoppingListItems(
+            entries = entries,
+            shoppingLists = listOf(GrocyShoppingListDto(id = 1, name = "Main")),
+            products = listOf(GrocyProductDto(id = 10, name = "Milk", shoppingLocationId = 2, productGroupId = 3)),
+            stockEntries = emptyList(),
+            locations = emptyList(),
+            quantityUnits = emptyList(),
+            settings = BasilSettings(grocyServerUrl = "https://grocy.example.com/"),
+            productGroups = listOf(GrocyProductGroupDto(id = 3, name = "Dairy"), GrocyProductGroupDto(id = 4, name = "Bakery")),
+            stores = listOf(GrocyShoppingLocationDto(1, "Costco"), GrocyShoppingLocationDto(2, "Aldi")),
+        ).associateBy { it.id }
+
+        assertEquals("Dairy", mapped.getValue(100).productGroupName)
+        assertEquals(2, mapped.getValue(100).storeId)
+        assertEquals("Dairy", mapped.getValue(101).productGroupName)
+        assertEquals(2, mapped.getValue(101).storeId)
+        assertNull(mapped.getValue(102).productGroupName)
+        assertNull(mapped.getValue(102).storeId)
     }
 
     @Test

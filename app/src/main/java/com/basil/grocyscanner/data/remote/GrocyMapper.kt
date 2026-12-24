@@ -453,9 +453,10 @@ object GrocyMapper {
                     currentStock = currentStock,
                     locationName = locationName,
                     doNotBuy = product?.isFlagged(ProductFlag.DO_NOT_BUY) ?: false,
-                    productGroupName = product?.productGroupId?.let { groupsById[it]?.name }?.takeIf { it.isNotBlank() },
+                    // A note goes by the group and store it was given (Basil Server), a product by its product's
+                    productGroupName = (if (product != null) product.productGroupId else entry.productGroupId)?.let { groupsById[it]?.name }?.takeIf { it.isNotBlank() },
                     leftover = product?.isFlagged(ProductFlag.LEFTOVER) ?: false,
-                    storeId = product?.shoppingLocationId?.takeIf { it in storeIds },
+                    storeId = (if (product != null) product.shoppingLocationId else entry.shoppingLocationId)?.takeIf { it in storeIds },
                 )
             }
             .sortedWith(

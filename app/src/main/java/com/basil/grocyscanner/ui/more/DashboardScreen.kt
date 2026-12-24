@@ -23,10 +23,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -34,6 +39,10 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +69,8 @@ import com.basil.grocyscanner.ui.theme.LocalBasilPalette
 
 /**
  * Dashboards, as Basil Web's page shows them: a period to pick, then for stock and each custom entity
- * turned on for Dashboards, figures with an arrow against the period before, and charts.
+ * turned on for Dashboards, figures with an arrow against the period before, and charts. With more than
+ * one, a dropdown picks which to show, one at a time.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -68,14 +78,35 @@ fun DashboardScreen(
     state: DashboardUiState,
     onDays: (Int) -> Unit,
     onRetry: () -> Unit,
+    onSection: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val board = state.shown
+    val sections = board?.sections.orEmpty()
+    val picked = if (sections.size > 1) sections.firstOrNull { it.key == state.section } ?: sections.first() else null
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("dashboards"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (picked != null) item(key = "board") {
+            var choosing by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { choosing = true }, modifier = Modifier.testTag("dashboards_board")) {
+                    Text(picked.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                }
+                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                    sections.forEach { s ->
+                        DropdownMenuItem(
+                            text = { Text(s.title) },
+                            onClick = { choosing = false; onSection(s.key) },
+                            modifier = Modifier.testTag("dashboards_board_${s.key}"),
+                        )
+                    }
+                }
+            }
+        }
         item(key = "period") {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().testTag("dashboards_period")) {
                 Dashboards.PERIODS.forEachIndexed { i, (days, label) ->
@@ -98,8 +129,9 @@ fun DashboardScreen(
                 MoreEmpty(Icons.Default.BarChart, "Nothing to show yet", "Turn on Show on Dashboards in a custom entity's settings to see it here.")
             }
             else -> {
-                board.sections.forEach { section ->
-                    item(key = "label_${section.key}") {
+                (picked?.let { listOf(it) } ?: board.sections).forEach { section ->
+                    // The dropdown names the one picked
+                    if (picked == null) item(key = "label_${section.key}") {
                         Text(
                             section.title.uppercase(),
                             style = MaterialTheme.typography.labelLarge,
