@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreDue
 import com.basil.grocyscanner.domain.model.ChoreGroup
+import com.basil.grocyscanner.domain.model.ChoreLogEntry
 import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.ChorePersonGroup
 import com.basil.grocyscanner.domain.model.ChoreSchedule
@@ -116,6 +117,8 @@ fun ChoresScreen(
     onDone: ((Int) -> Unit)?,
     onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    // Which chores get a Done button: with Mine (Basil Server), only those that are this user's turn
+    canDone: (Chore) -> Boolean = { true },
     // Enable on the alerts card: turns overdue alerts on (only mine, when chores are assigned)
     onTurnOnAlerts: ((mineOnly: Boolean) -> Unit)? = null,
 ) {
@@ -203,6 +206,7 @@ fun ChoresScreen(
                         now = now,
                         enabled = !state.isBusy,
                         onDone = onDone,
+                        canDone = canDone,
                         onOpen = onOpen,
                         onMore = { onByPerson(false) },
                     )
@@ -225,7 +229,7 @@ fun ChoresScreen(
                         due = due,
                         mine = state.myUserId != null && chore.assigneeId == state.myUserId,
                         enabled = !state.isBusy,
-                        onDone = onDone?.let { done -> { done(chore.id) } },
+                        onDone = onDone?.takeIf { canDone(chore) }?.let { done -> { done(chore.id) } },
                         onClick = { onOpen(chore.id) },
                     )
                 }
@@ -389,6 +393,7 @@ private fun PersonCard(
     now: LocalDateTime,
     enabled: Boolean,
     onDone: ((Int) -> Unit)?,
+    canDone: (Chore) -> Boolean,
     onOpen: (Int) -> Unit,
     onMore: () -> Unit,
 ) {
@@ -484,7 +489,7 @@ private fun PersonCard(
                 }
             }
             group.rows.forEach { (chore, due) ->
-                PersonChoreRow(chore, due, now, enabled, onDone = onDone?.let { done -> { done(chore.id) } }, onClick = { onOpen(chore.id) })
+                PersonChoreRow(chore, due, now, enabled, onDone = onDone?.takeIf { canDone(chore) }?.let { done -> { done(chore.id) } }, onClick = { onOpen(chore.id) })
             }
             if (group.notYet > 0) {
                 TextButton(onClick = onMore, modifier = Modifier.testTag("chores_more_${group.person?.id ?: "anyone"}")) {
@@ -573,6 +578,9 @@ fun ChoreSheet(
     onDismiss: () -> Unit,
     // False for a user who can only view Chores (Basil Server): no Done, Skip or Undo
     canTrack: Boolean = true,
+    // Mine on Chores (Basil Server): Done on their own turn, but no Skip, and Undo only what they did
+    canSkip: Boolean = canTrack,
+    canUndo: (ChoreLogEntry) -> Boolean = { canTrack },
     // Basil Server's chore_pause, for someone with Manage on Chores: from (null: now) and until; until null takes it off
     canPause: Boolean = false,
     onPause: (from: LocalDate?, until: LocalDate?) -> Unit = { _, _ -> },
@@ -622,7 +630,7 @@ fun ChoreSheet(
                         Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text("Another day", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
                     }
-                    if (chore.nextDue != null) {
+                    if (chore.nextDue != null && canSkip) {
                         OutlinedButton(
                             onClick = onSkip,
                             enabled = !state.isBusy,
@@ -709,7 +717,7 @@ fun ChoreSheet(
                             modifier = Modifier.weight(1f),
                         )
                         // Only the latest can be undone: Grocy works out the next due date from it
-                        if (index == 0 && canTrack) {
+                        if (index == 0 && canUndo(entry)) {
                             TextButton(onClick = { onUndo(entry.id) }, enabled = !state.isBusy, modifier = Modifier.testTag("chore_sheet_undo")) {
                                 Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Text("Undo", modifier = Modifier.padding(start = 4.dp))

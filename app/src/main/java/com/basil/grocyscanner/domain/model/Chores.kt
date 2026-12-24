@@ -80,7 +80,24 @@ data class ChoreLogEntry(
     val at: LocalDateTime,
     val skipped: Boolean,
     val doneBy: String?,
+    // Grocy's done_by_user_id: Mine undoes only what its user did
+    val doneById: Int? = null,
 )
+
+/**
+ * What this user may do with chores. [track] (Edit and up, or Mine) checks them off and undoes;
+ * with [onlyMine] (Basil Server's Mine level) only a chore whose turn is [myUserId]'s, never
+ * skipped, and only an execution they did themselves is undone. Changing a chore needs Manage,
+ * which is asked separately.
+ */
+data class ChoreRights(val track: Boolean = true, val onlyMine: Boolean = false, val myUserId: Int? = null) {
+    /** Done now, or done on another day. */
+    fun canDone(chore: Chore): Boolean = track && (!onlyMine || (myUserId != null && chore.assigneeId == myUserId))
+
+    val canSkip: Boolean get() = track && !onlyMine
+
+    fun canUndo(entry: ChoreLogEntry): Boolean = track && (!onlyMine || (myUserId != null && entry.doneById == myUserId))
+}
 
 object ChoreSchedule {
     // Grocy's "never" for a chore with no schedule

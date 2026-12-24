@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -588,6 +589,10 @@ fun EntityItemSheet(
     onDismiss: () -> Unit,
     // False for a user with View on this entity (Basil Server): the item is shown, not changed
     canEdit: Boolean = true,
+    // Fields shown but not changed even with [canEdit]: Mine's people fields (Basil Server), sent back as they were
+    lockedFields: Set<String> = emptySet(),
+    // Delete: Mine changes its user's items but never deletes one
+    canDelete: Boolean = canEdit,
     // Basil Server: fields with Scan a barcode get a scan button, and a field's lookup fills the others
     canScan: Boolean = false,
     onLookUp: (suspend (source: String, code: String) -> Result<LookupResult>)? = null,
@@ -717,7 +722,7 @@ fun EntityItemSheet(
                         deleteDescription = "Delete $title",
                         deleteTag = "entity_item_delete",
                         deleteEnabled = !isSaving,
-                        onDelete = if (edit.itemId != null && canEdit) ({ confirmDelete = true }) else null,
+                        onDelete = if (edit.itemId != null && canEdit && canDelete) ({ confirmDelete = true }) else null,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -743,6 +748,10 @@ fun EntityItemSheet(
                             },
                             onMessage = { text, error -> sheetMessage(text, error) },
                         )
+                        return@forEach
+                    }
+                    if (canEdit && field.name in lockedFields) {
+                        LockedFieldInput(field, values[field.name].orEmpty())
                         return@forEach
                     }
                     val scans = canEdit && canScan && hasCamera && field.scanBarcode && FieldLookup.holdsCode(field.type)
@@ -783,6 +792,21 @@ fun EntityItemSheet(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** A field shown but not changed: who an item names, for someone with Mine on its list (Basil Server). */
+@Composable
+private fun LockedFieldInput(field: UserField, value: String) {
+    OutlinedTextField(
+        value = EntityValues.shown(field, value),
+        onValueChange = {},
+        readOnly = true,
+        enabled = false,
+        label = { Text(field.label) },
+        supportingText = { Text("Only someone with Edit on this list changes it") },
+        trailingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+        modifier = Modifier.fillMaxWidth().testTag("entity_field_locked_${field.name}"),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

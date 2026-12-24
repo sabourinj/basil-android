@@ -227,6 +227,15 @@ object EntityValues {
 
     fun checklistOf(value: String?): Set<String> = value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
+    /**
+     * Whether one of [entity]'s people fields names [userId] on [item] ("1,3" names users 1 and 3):
+     * what Basil Server's Mine level lets that user change. No people field, or no user, names nobody.
+     */
+    fun namesUser(entity: UserEntity, item: EntityItem, userId: Int?): Boolean {
+        val me = userId?.toString() ?: return false
+        return entity.fields.any { it.type == UserField.PEOPLE && me in checklistOf(item.values[it.name]) }
+    }
+
     /** What a pick-from-a-list field has chosen, in the choices' order ("Fiction, Signed", "Ana, Ben"), or null for none. */
     fun pickedSummary(field: UserField, value: String?): String? {
         val on = if (field.picksMany) checklistOf(value) else setOfNotNull(value?.takeIf { it.isNotBlank() })

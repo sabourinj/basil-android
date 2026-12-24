@@ -469,7 +469,8 @@ fun BasilShell(
     val stockEdit = features.can("stock", "edit")
     val listEdit = features.can("shopping_list", "edit")
     val planEdit = features.can("meal_plan", "edit")
-    val choresEdit = features.can("chores", "edit")
+    // Edit and up check off any chore; Mine (Basil Server) only those that are this user's turn
+    val choreRights = features.choreRights.let { if (it.myUserId == null) it.copy(myUserId = chores.myUserId) else it }
     val recipesEdit = features.can("recipes", "edit")
     // Recipes' +: a recipe imported from a photo or a file
     var addRecipeOpen by rememberSaveable { mutableStateOf(false) }
@@ -863,7 +864,8 @@ fun BasilShell(
                                         onRetry = { viewModel.more.loadChores() },
                                         onOnlyMine = viewModel.more::setOnlyMine,
                                         onByPerson = viewModel.more::setByPerson,
-                                        onDone = if (choresEdit) ({ id -> edit(true, "Chores") { viewModel.more.trackChore(id) } }) else null,
+                                        onDone = if (choreRights.track) ({ id -> edit(true, "Chores") { viewModel.more.trackChore(id) } }) else null,
+                                        canDone = choreRights::canDone,
                                         onOpen = viewModel.more::openChore,
                                         onTurnOnAlerts = { mineOnly ->
                                             if (uiState.settings.choreAlerts == com.basil.grocyscanner.data.local.ChoreAlerts.OFF) {
@@ -1138,7 +1140,10 @@ fun BasilShell(
                 onDelete = viewModel.more::deleteItem,
                 onDismiss = viewModel.more::closeItem,
                 onScanPast = { code -> viewModel.more.scanPastItem(entity.id, code) },
-                canEdit = features.canEntity(entity.id, "edit"),
+                // Edit on the list, or Mine on an item that names this user (its people fields locked)
+                canEdit = features.canEditItem(entity, entities.item(entity.id, edit.itemId)),
+                lockedFields = features.lockedFields(entity),
+                canDelete = features.canDeleteItem(entity),
                 // Basil Server only: grocy's fields have no scan button or lookup
                 canScan = features.fieldScan,
                 onLookUp = if (features.fieldLookup) viewModel.more::lookUp else null,
@@ -1146,8 +1151,8 @@ fun BasilShell(
                 // Basil Server's item labels: the item's code, Print label with the label printer on
                 code = entities.item(entity.id, edit.itemId)?.code,
                 labelActions = if (!features.itemLabels) null else {
-                    val canEditItem = features.canEntity(entity.id, "edit")
                     val item = entities.item(entity.id, edit.itemId)
+                    val canEditItem = features.canEditItem(entity, item)
                     ItemLabelActions(
                         // Printing an item without a code numbers it, which needs Edit
                         onPrint = if (features.labelPrinter && entity.printsLabels && (canEditItem || item?.code != null)) viewModel.more::printItemLabel else null,
@@ -1187,7 +1192,9 @@ fun BasilShell(
             onDone = { day -> chores.openId?.let { viewModel.more.trackChore(it, day = day) } },
             onSkip = { chores.openId?.let { viewModel.more.trackChore(it, skipped = true) } },
             onUndo = { logId -> chores.openId?.let { viewModel.more.undoChore(logId, it) } },
-            canTrack = choresEdit,
+            canTrack = chores.open?.let(choreRights::canDone) == true,
+            canSkip = choreRights.canSkip,
+            canUndo = choreRights::canUndo,
             // Pausing changes the chore itself, so it needs Manage on Chores, as on Basil Web
             canPause = features.chorePause && features.can("chores", "manage"),
             onPause = { from, until -> chores.openId?.let { viewModel.more.pauseChore(it, from, until) } },
