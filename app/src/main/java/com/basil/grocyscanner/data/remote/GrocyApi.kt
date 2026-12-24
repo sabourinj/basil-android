@@ -40,6 +40,9 @@ data class GrocySystemInfoDto(
     /** Products have a brand of their own (Basil Server); grocy has no such field. */
     val productBrand: Boolean get() = server?.features.orEmpty().contains("product_brand")
 
+    /** Two products may share a name (Basil Server 0.8.38); grocy wants product names unique. */
+    val duplicateNames: Boolean get() = server?.features.orEmpty().contains("duplicate_names")
+
     /** Leftover and Do Not Buy are product columns (Basil Server), not userfields as on grocy. */
     val productFlags: Boolean get() = server?.features.orEmpty().contains("product_flags")
 

@@ -3,6 +3,7 @@ package com.basil.grocyscanner.data.repository
 import com.basil.grocyscanner.domain.model.ProductDueRules
 import com.basil.grocyscanner.domain.model.ManualProduct
 import com.basil.grocyscanner.domain.model.ManualProductDraft
+import com.basil.grocyscanner.domain.model.ManualProductRules
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
@@ -483,8 +484,9 @@ class GrocyInventoryDataSource(
      * A product made by hand on the Scan screen for a barcode no lookup knew: [draft]'s name,
      * group, default location and stock unit, with its barcode and no stock. A location or unit
      * the server no longer has falls back as a looked-up product's does; a group it no longer
-     * has is left off. Refused, in words, when another product has the barcode or the name
-     * (grocy wants names unique). Gives the product's id.
+     * has is left off. Refused, in words, when another product has the barcode, or the name
+     * where the server wants names unique (grocy; Basil Server before duplicate_names). Its
+     * brand is saved where the server has brands. Gives the product's id.
      */
     suspend fun createManualProduct(draft: ManualProductDraft): Result<Int> {
         return try {
@@ -503,9 +505,8 @@ class GrocyInventoryDataSource(
                     val owner = snapshot.productsById[barcodeOwner]?.name ?: "another product"
                     throw IllegalStateException("$owner already has this barcode.")
                 }
-                ManualProduct.sameName(clean.name, snapshot.productsById.values.map { it.name })?.let { taken ->
-                    throw IllegalStateException("There's already a product called $taken. Give this one another name.")
-                }
+                ManualProduct.nameRefusal(clean.name, snapshot.productsById.values.map { it.name }, settings.duplicateNames)
+                    ?.let { throw IllegalStateException(it) }
                 val locationId = resolveGrocyLocationId(snapshot, clean.locationId, null)
                 val unitId = clean.unitId?.takeIf { id -> snapshot.quantityUnits.any { it.id == id } }
                     ?: resolveQuantityUnitId("", null, snapshot.quantityUnits)
@@ -523,6 +524,7 @@ class GrocyInventoryDataSource(
                         // No minimum: a scanned product only warns about low stock once someone sets one
                         minStockAmount = 0,
                         preferGrocy4Units = preferGrocy4,
+                        brand = clean.brand.takeIf { settings.productBrand },
                     )
                 }
                 try {
@@ -546,6 +548,16 @@ class GrocyInventoryDataSource(
         } catch (e: Exception) {
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
         }
+    }
+
+    /** The Create product sheet's rules on this server, with the product names as last read. */
+    suspend fun manualProductRules(): ManualProductRules {
+        val settings = settingsStore.getCurrentSettings()
+        return ManualProductRules(
+            brand = settings.productBrand,
+            duplicateNames = settings.duplicateNames,
+            existingNames = lastSnapshot?.productsById?.values?.map { it.name }.orEmpty(),
+        )
     }
 
     // Grocy's Fresh Produce group (or one just called Produce); made if there's neither

@@ -720,7 +720,9 @@ class ScannerViewModel(
                 val groups = async { cachedGroups.ifEmpty { api.getProductGroups().also { cachedGroups = it } } }
                 val locations = async { _locations.value.ifEmpty { api.getLocations().also { _locations.value = it } } }
                 val units = async { api.getQuantityUnits() }
+                val rules = async { unknownProducts?.manualProductRules() ?: com.basil.grocyscanner.domain.model.ManualProductRules() }
                 NewProductOptions(
+                    rules = rules.await(),
                     groups = ManualProduct.sorted(groups.await().map { NewProductChoice(it.id, it.name) }),
                     locations = ManualProduct.sorted(locations.await().map { NewProductChoice(it.id, it.name) }),
                     units = ManualProduct.sorted(units.await()),

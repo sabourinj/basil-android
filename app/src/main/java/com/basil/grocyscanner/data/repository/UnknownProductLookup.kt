@@ -25,6 +25,9 @@ interface UnknownProductLookup {
      * what went wrong in words for the Create product sheet.
      */
     suspend fun createManualProduct(draft: com.basil.grocyscanner.domain.model.ManualProductDraft): Result<Int>
+
+    /** What the Create product sheet may offer on this server: a Brand, names already taken, and whether that's allowed. */
+    suspend fun manualProductRules(): com.basil.grocyscanner.domain.model.ManualProductRules
 }
 
 /** A product Basil's lookup just created; [imageUrl] is the source's picture, if it had one. */

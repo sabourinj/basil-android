@@ -8,6 +8,7 @@ data class NewProductOptions(
     val groups: List<NewProductChoice>,
     val locations: List<NewProductChoice>,
     val units: List<NewProductChoice>,
+    val rules: ManualProductRules = ManualProductRules(),
 )
 
 /**
@@ -21,6 +22,19 @@ data class ManualProductDraft(
     val groupId: Int? = null,
     val locationId: Int? = null,
     val unitId: Int? = null,
+    // Saved only where the server has brands (product_brand); blank is none
+    val brand: String = "",
+)
+
+/**
+ * What the Create product sheet may offer on this server: a Brand where it has brands
+ * (product_brand), and whether a name another product has is allowed (duplicate_names, Basil
+ * Server 0.8.38) or refused (grocy). [existingNames] are the product names as last read.
+ */
+data class ManualProductRules(
+    val brand: Boolean = false,
+    val duplicateNames: Boolean = false,
+    val existingNames: List<String> = emptyList(),
 )
 
 /**
@@ -32,6 +46,7 @@ object ManualProduct {
     // Grocy's product names; the data layer cuts a longer one to this too
     const val NAME_MAX = 120
     const val BARCODE_MAX = 64
+    const val BRAND_MAX = 80
 
     // A count unit, the usual choice for a scanned product
     private val COUNT_UNITS = listOf("piece", "pieces", "pc", "pcs", "each", "unit", "units", "item", "items", "count")
@@ -58,10 +73,33 @@ object ManualProduct {
     fun sameName(name: String, existing: Collection<String>): String? =
         existing.firstOrNull { it.trim().equals(name.trim(), ignoreCase = true) }
 
-    /** [draft] cleaned for the server: the name and barcode trimmed and cut to length. */
+    /**
+     * Why [name] can't be used, when another product in [existing] has it and the server wants
+     * names unique ([duplicateNames] false, as on grocy); null when it may be used.
+     */
+    fun nameRefusal(name: String, existing: Collection<String>, duplicateNames: Boolean): String? {
+        if (duplicateNames) return null
+        val taken = sameName(name, existing) ?: return null
+        return "There's already a product called $taken. Give this one another name."
+    }
+
+    /**
+     * A soft note under the name where two products may share one: that another product already
+     * has it, so the user can add a brand or a size to tell them apart. Null when it's new, or
+     * where the name is refused instead.
+     */
+    fun nameHint(name: String, rules: ManualProductRules): String? {
+        if (!rules.duplicateNames || name.isBlank()) return null
+        val taken = sameName(name, rules.existingNames) ?: return null
+        return "Another product is already called $taken." +
+            if (rules.brand) " A brand or size can tell them apart." else " A size can tell them apart."
+    }
+
+    /** [draft] cleaned for the server: the name, barcode and brand trimmed and cut to length. */
     fun clean(draft: ManualProductDraft): ManualProductDraft = draft.copy(
         barcode = draft.barcode.trim().take(BARCODE_MAX),
         name = draft.name.trim().take(NAME_MAX),
+        brand = draft.brand.trim().take(BRAND_MAX),
     )
 
     /**

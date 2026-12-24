@@ -63,8 +63,9 @@ private const val NO_GROUP = -1
 
 /**
  * Create product, for a scanned barcode no product has and the lookup didn't find: the barcode,
- * a name (required), and the product group, default location and stock unit, each picked from
- * the server's. With Gemini on, no group lets Gemini choose one, as it does for a looked-up
+ * a name (required), a brand where the server has brands, and the product group, default
+ * location and stock unit, each picked from the server's. A name another product has is refused
+ * on grocy and only noted where the server allows duplicates (duplicate_names). With Gemini on, no group lets Gemini choose one, as it does for a looked-up
  * product. [onCreate] makes it and carries on with the purchase; the sheet stays open, saying
  * what went wrong, when the server refuses. A photo is asked for once it's made.
  */
@@ -80,6 +81,7 @@ fun CreateProductSheet(
     val options = state.options
     val start = state.draft
     var name by rememberSaveable(state.barcode) { mutableStateOf(start?.name.orEmpty()) }
+    var brand by rememberSaveable(state.barcode) { mutableStateOf(start?.brand.orEmpty()) }
     // Picked ids; null until the options are in and give a starting choice
     var groupId by rememberSaveable(state.barcode) { mutableStateOf<Int?>(null) }
     var locationId by rememberSaveable(state.barcode) { mutableStateOf<Int?>(null) }
@@ -101,7 +103,7 @@ fun CreateProductSheet(
         (options?.locations.isNullOrEmpty() || locationId != null)
     val submit = {
         if (canCreate) {
-            onCreate(ManualProductDraft(state.barcode, name, groupId, locationId, unitId))
+            onCreate(ManualProductDraft(state.barcode, name, groupId, locationId, unitId, brand.takeIf { options?.rules?.brand == true }.orEmpty()))
         }
     }
 
@@ -162,10 +164,27 @@ fun CreateProductSheet(
                         imeAction = ImeAction.Done,
                     ),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
+                    // Where two products may share a name: a note, not a refusal
+                    supportingText = options?.let { ManualProduct.nameHint(name, it.rules) }?.let { hint -> { Text(hint) } },
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focus)
                         .testTag("create_product_name"),
+                )
+                if (options?.rules?.brand == true) OutlinedTextField(
+                    value = brand,
+                    onValueChange = { brand = it.take(ManualProduct.BRAND_MAX) },
+                    label = { Text("Brand (optional)") },
+                    singleLine = true,
+                    enabled = !saving,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("create_product_brand"),
                 )
                 when {
                     options == null && state.error != null -> {

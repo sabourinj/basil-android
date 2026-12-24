@@ -3,6 +3,9 @@ package com.basil.grocyscanner
 import com.basil.grocyscanner.data.GrocyScanApi
 import com.basil.grocyscanner.domain.model.ManualProduct
 import com.basil.grocyscanner.domain.model.ManualProductDraft
+import com.basil.grocyscanner.domain.model.ManualProductRules
+import com.basil.grocyscanner.data.remote.GrocyJson
+import com.basil.grocyscanner.data.remote.GrocySystemInfoDto
 import com.basil.grocyscanner.domain.model.NewProductChoice
 import com.basil.grocyscanner.domain.model.NewProductOptions
 import kotlinx.coroutines.runBlocking
@@ -45,8 +48,42 @@ class ManualProductTest {
     }
 
     @Test
+    fun `a name another product has is refused on grocy, allowed with duplicate_names`() {
+        val names = listOf("Butter", "Oat Milk")
+        assertNotNull(ManualProduct.nameRefusal("oat milk ", names, duplicateNames = false))
+        assertNull(ManualProduct.nameRefusal("Oat milk", names, duplicateNames = true))
+        assertNull(ManualProduct.nameRefusal("Rice", names, duplicateNames = false))
+    }
+
+    @Test
+    fun `with duplicate_names a taken name gets a soft hint, mentioning a brand where there are brands`() {
+        val rules = ManualProductRules(brand = true, duplicateNames = true, existingNames = listOf("Oat Milk"))
+        val hint = ManualProduct.nameHint("oat milk", rules)
+        assertNotNull(hint)
+        assertTrue(hint!!.contains("brand"))
+        assertFalse(ManualProduct.nameHint("oat milk", rules.copy(brand = false))!!.contains("brand"))
+        assertNull(ManualProduct.nameHint("Rice", rules))
+        assertNull(ManualProduct.nameHint("", rules))
+        // On grocy it's refused instead, so no hint
+        assertNull(ManualProduct.nameHint("oat milk", rules.copy(duplicateNames = false)))
+    }
+
+    @Test
+    fun `the server lists duplicate_names, grocy doesn't`() {
+        val basil = GrocyJson.decodeFromString<GrocySystemInfoDto>(
+            """{"server":{"name":"basil-server","features":["product_brand","duplicate_names"]}}""",
+        )
+        assertTrue(basil.duplicateNames && basil.productBrand)
+        val older = GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"server":{"name":"basil-server","features":["product_brand"]}}""")
+        assertFalse(older.duplicateNames)
+        val grocy = GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"grocy_version":{"Version":"4.5.0"}}""")
+        assertFalse(grocy.duplicateNames)
+    }
+
+    @Test
     fun `cleaning trims the name and barcode`() {
-        val clean = ManualProduct.clean(ManualProductDraft(" 0123 ", "  Oat milk ", 1, 10, 21))
+        val clean = ManualProduct.clean(ManualProductDraft(" 0123 ", "  Oat milk ", 1, 10, 21, " Oatly "))
+        assertEquals("Oatly", clean.brand)
         assertEquals("0123", clean.barcode)
         assertEquals("Oat milk", clean.name)
         assertEquals(1, clean.groupId)

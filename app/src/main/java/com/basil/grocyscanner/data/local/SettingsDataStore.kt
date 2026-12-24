@@ -61,6 +61,8 @@ data class BasilSettings(
     val unknownBarcodeLookup: UnknownBarcodeLookup = UnknownBarcodeLookup.GROCY,
     // Products have a Brand (Basil Server); grocy has none
     val productBrand: Boolean = false,
+    // Two products may share a name (Basil Server 0.8.38); grocy wants names unique
+    val duplicateNames: Boolean = false,
     // The Stock list's order
     val stockSort: StockSort = StockSort.DEFAULT,
     // How many days Plan shows at a time, and its arrows move by: 1, 3, 5 or 7, as in Basil Web. Follows the
@@ -98,6 +100,7 @@ class SettingsDataStore(private val context: Context) {
         val AUTO_LOOKUP_UNKNOWN = booleanPreferencesKey("auto_lookup_unknown")
         val UNKNOWN_BARCODE_LOOKUP = stringPreferencesKey("unknown_barcode_lookup")
         val PRODUCT_BRAND = booleanPreferencesKey("product_brand")
+        val DUPLICATE_NAMES = booleanPreferencesKey("duplicate_names")
         val STOCK_SORT = stringPreferencesKey("stock_sort")
         // "person" or "due", like Basil Web's choresView
         val CHORES_VIEW = stringPreferencesKey("chores_view")
@@ -126,6 +129,7 @@ class SettingsDataStore(private val context: Context) {
                 ?.let { saved -> UnknownBarcodeLookup.entries.firstOrNull { it.name == saved } }
                 ?: if (prefs[Keys.AUTO_LOOKUP_UNKNOWN] == false) UnknownBarcodeLookup.OFF else UnknownBarcodeLookup.GROCY,
             productBrand = prefs[Keys.PRODUCT_BRAND] ?: false,
+            duplicateNames = prefs[Keys.DUPLICATE_NAMES] ?: false,
             stockSort = StockSort.fromName(prefs[Keys.STOCK_SORT]),
             planDays = prefs[Keys.PLAN_DAYS]?.takeIf { it in PLAN_DAY_CHOICES } ?: DEFAULT_PLAN_DAYS,
             choresByPerson = prefs[Keys.CHORES_VIEW] == "person",
@@ -171,6 +175,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setProductBrand(supported: Boolean) {
         context.basilSettingsStore.edit { it[Keys.PRODUCT_BRAND] = supported }
+    }
+
+    suspend fun setDuplicateNames(supported: Boolean) {
+        context.basilSettingsStore.edit { it[Keys.DUPLICATE_NAMES] = supported }
     }
 
     // The views below follow the user on Basil Server (ViewPrefs): each is kept here, then sent there

@@ -960,6 +960,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
                     (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
+                    (application as BasilApplication).settingsStore.setDuplicateNames(info.duplicateNames)
                     loadUserOptions(url, token, info.userOptions, prefs)
                     // Acting as someone else names nothing of theirs
                     if (info.keyNames && !ActAs.acting) nameKey(url, token, prefs)
