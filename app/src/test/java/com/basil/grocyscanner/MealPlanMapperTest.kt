@@ -28,7 +28,10 @@ class MealPlanMapperTest {
         ),
         recipes = listOf(GrocyRecipeDto(id = 10, name = "Lasagna", pictureFileName = "lasagna.jpg", baseServings = 4.0)),
         fulfillment = listOf(GrocyRecipeFulfillmentDto(recipeId = 10, missingProductsCount = 2)),
-        products = listOf(GrocyProductDto(id = 5, name = "Milk")),
+        products = listOf(
+            GrocyProductDto(id = 5, name = "Milk"),
+            GrocyProductDto(id = 7, name = "Costco Pizza+", pictureFileName = "box.jpg", leftoverColumn = 1),
+        ),
         quantityUnits = listOf(GrocyQuantityUnitDto(id = 3, name = "Bottle", namePlural = "Bottles")),
         serverUrl = "https://grocy.example.com",
     )
@@ -128,5 +131,28 @@ class MealPlanMapperTest {
         assertEquals("0.5", MealPlanMapper.formatAmount(0.5))
         assertEquals("1.25", MealPlanMapper.formatAmount(1.25))
         assertEquals("1 serving", MealPlanMapper.formatServings(1.0))
+    }
+
+    @Test
+    fun `a planned leftover shows its leftover's picture`() {
+        val days = week(
+            listOf(
+                // Linked to its leftover, as both apps plan one now
+                GrocyMealPlanEntryDto(id = 1, day = "2026-12-08", type = "note", note = "Costco Pizza+", productId = 7),
+                // Planned before the link: by name
+                GrocyMealPlanEntryDto(id = 2, day = "2026-12-09", type = "note", note = "costco pizza+"),
+                // Linked, once the leftover's all eaten and gone: still a leftover, with no picture
+                GrocyMealPlanEntryDto(id = 3, day = "2026-12-10", type = "note", note = "Chili", productId = 99),
+                GrocyMealPlanEntryDto(id = 4, day = "2026-12-11", type = "note", note = "Eat out"),
+            ),
+        ).days
+        val (linked, named, gone, other) = (1..4).map { days[it].sections.single().entries.single() }
+        assertTrue(linked.leftover && linked.imageUrl!!.contains("productpictures"))
+        assertEquals(7, linked.productId)
+        assertTrue(named.leftover && named.imageUrl!!.contains("productpictures"))
+        assertTrue(gone.leftover)
+        assertNull(gone.imageUrl)
+        assertFalse(other.leftover)
+        assertNull(other.imageUrl)
     }
 }

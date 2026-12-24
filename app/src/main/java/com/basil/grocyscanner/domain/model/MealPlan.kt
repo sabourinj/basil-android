@@ -166,6 +166,8 @@ data class MealPlanEntry(
     val school: Boolean = false,
     // A school meal's school's users (Basil Server), each having it or not
     val kids: List<SchoolKid> = emptyList(),
+    // Notes only: a planned leftover, linked to its product (productId) or named after a leftover
+    val leftover: Boolean = false,
 ) {
     /**
      * A planned product against [stock] (Basil's stock rows, a row per location): enough, only
@@ -190,7 +192,8 @@ data class MealPlanEntry(
     fun isLeftover(stock: List<InventoryItem>): Boolean = when {
         school -> false
         kind == MealPlanKind.PRODUCT -> productId?.toString()?.let { key -> stock.any { it.productKey == key && it.leftover } } ?: false
-        kind == MealPlanKind.NOTE -> title.trim().lowercase().let { t -> t.isNotEmpty() && stock.any { it.leftover && it.name.trim().lowercase() == t } }
+        kind == MealPlanKind.NOTE -> leftover || productId != null ||
+            title.trim().lowercase().let { t -> t.isNotEmpty() && stock.any { it.leftover && it.name.trim().lowercase() == t } }
         else -> false
     }
 }
@@ -210,7 +213,8 @@ sealed interface MealPlanAddition {
 
     data class Product(val productId: Int, val amount: Double, override val title: String) : MealPlanAddition
 
-    data class Note(val text: String) : MealPlanAddition {
+    /** A note; a leftover's is its name, linked to its [productId]. */
+    data class Note(val text: String, val productId: Int? = null) : MealPlanAddition {
         override val title: String get() = text.trim()
     }
 }

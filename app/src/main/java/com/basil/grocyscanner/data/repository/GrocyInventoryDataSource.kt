@@ -1540,10 +1540,10 @@ class GrocyInventoryDataSource(
             api.createMealPlanProduct(MealPlanMapper.productRequest(day, sectionId, productId, amount, unit))
         }
 
-    /** Puts a plain note on the plan, e.g. "Eat out". */
-    suspend fun addMealPlanNote(day: LocalDate, sectionId: Int?, note: String): Result<Unit> =
+    /** Puts a plain note on the plan, e.g. "Eat out", or a leftover: its name, linked to its [productId]. */
+    suspend fun addMealPlanNote(day: LocalDate, sectionId: Int?, note: String, productId: Int? = null): Result<Unit> =
         mealPlanWrite("Failed to add to the meal plan") { api ->
-            api.createMealPlanEntry(GrocyMealPlanNoteRequest(day = day.toString(), note = note.trim(), sectionId = sectionId))
+            api.createMealPlanEntry(GrocyMealPlanNoteRequest(day = day.toString(), note = note.trim(), sectionId = sectionId, productId = productId))
         }
 
     private suspend fun mealPlanWrite(fallback: String, call: suspend (GrocyApi) -> GrocyReply): Result<Unit> {

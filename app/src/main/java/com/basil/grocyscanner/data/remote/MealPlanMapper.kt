@@ -137,26 +137,34 @@ object MealPlanMapper {
             "note" -> {
                 val note = row.note?.trim()?.takeIf { it.isNotEmpty() } ?: return null
                 val userfields = row.userfields.orEmpty()
+                val school = row.basilSchool == true
+                // A planned leftover: the product it's linked to, else a leftover named the same (as one was
+                // planned before the link). Linked, it stays one once the leftover's all eaten and gone.
+                val leftover = if (school) null else row.productId?.let(productsById::get)
+                    ?: productsById.values.firstOrNull { it.isFlagged(ProductFlag.LEFTOVER) && it.name.trim().equals(note, ignoreCase = true) }
                 MealPlanEntry(
                     id = row.id,
                     kind = MealPlanKind.NOTE,
                     title = note,
                     // A school meal says so with its icon
                     detail = null,
+                    // Its own picture, else its leftover's, as Stock shows it
                     imageUrl = GrocyMapper.buildUserfilePictureUrl(
                         serverUrl,
                         userfields[GrocyMapper.USERFIELD_MEAL_PICTURE]?.toString(),
-                    ),
+                    ) ?: leftover?.let { GrocyMapper.buildProductPictureUrl(serverUrl, it.pictureFileName) },
                     missingCount = null,
                     done = done,
                     aiGenerated = aiGenerated,
                     day = day,
                     sectionId = row.sectionId,
                     instructions = userfields[GrocyMapper.USERFIELD_MEAL_INSTRUCTIONS]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
-                    school = row.basilSchool == true,
+                    school = school,
                     kids = row.basilSchoolKids.orEmpty().map {
                         com.basil.grocyscanner.domain.model.SchoolKid(it.id, it.name, it.on)
                     },
+                    productId = if (school) null else row.productId,
+                    leftover = leftover != null || (!school && row.productId != null),
                 )
             }
             else -> null
