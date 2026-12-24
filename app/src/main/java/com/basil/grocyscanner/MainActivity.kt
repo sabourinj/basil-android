@@ -575,6 +575,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                             // A scanned code no product has may be an item's label (Basil Server's item
                             // labels): Scan finds it, and More opens it. Scan only has no More to open it in.
                             val moreFeatures by basilVm.more.features.collectAsState()
+                            // A barcode no lookup knows offers Create product to whoever may add products
+                            // (Edit on Stock on Basil Server; anyone on grocy)
+                            SideEffect { it.createsProducts = moreFeatures.can("stock", "edit") }
                             LaunchedEffect(it, moreFeatures.itemLabels, scanOnly) {
                                 it.findsItems = moreFeatures.itemLabels && !scanOnly
                                 it.foundItems.collect { found -> basilVm.more.showFoundItem(found) }
@@ -957,6 +960,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
                     (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
+                    (application as BasilApplication).settingsStore.setDuplicateNames(info.duplicateNames)
                     loadUserOptions(url, token, info.userOptions, prefs)
                     // Acting as someone else names nothing of theirs
                     if (info.keyNames && !ActAs.acting) nameKey(url, token, prefs)

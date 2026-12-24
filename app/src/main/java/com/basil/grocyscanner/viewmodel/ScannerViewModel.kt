@@ -32,6 +32,10 @@ import kotlinx.coroutines.launch
 import com.basil.grocyscanner.data.remote.GrocyHttpException
 import com.basil.grocyscanner.domain.model.FoundItem
 import com.basil.grocyscanner.domain.model.ItemLabels
+import com.basil.grocyscanner.domain.model.ManualProduct
+import com.basil.grocyscanner.domain.model.ManualProductDraft
+import com.basil.grocyscanner.domain.model.NewProductChoice
+import com.basil.grocyscanner.domain.model.NewProductOptions
 import com.basil.grocyscanner.domain.model.ProduceCatalog
 import java.io.IOException
 import java.time.LocalDate
@@ -76,6 +80,13 @@ class ScannerViewModel(
      */
     @Volatile
     var findsItems: Boolean = false
+
+    /**
+     * This user may add products: Edit on Stock on Basil Server, anyone on grocy. The app sets
+     * it; with it, a barcode no lookup knows offers Create product.
+     */
+    @Volatile
+    var createsProducts: Boolean = true
 
     // Items a scan found, for the app to open in their entity under More
     private val _foundItems = MutableSharedFlow<FoundItem>(extraBufferCapacity = 1)
@@ -162,6 +173,23 @@ class ScannerViewModel(
             val wasOpened: Boolean = false,
         ) : AppState()
         data class Error(val error: String) : AppState()
+        /**
+         * A purchase scan's barcode that no product has and the lookup didn't find ([detail] says
+         * why, when it failed): the result offers Create product.
+         */
+        data class ProductNotFound(val barcode: String, val detail: String? = null) : AppState()
+        /**
+         * The Create product sheet for [barcode]: [options] once the server's groups, locations
+         * and units are in, and [draft] to start from. [saving] while the server makes it;
+         * [error] is what went wrong, with the sheet still open.
+         */
+        data class CreatingProduct(
+            val barcode: String,
+            val options: NewProductOptions? = null,
+            val draft: ManualProductDraft? = null,
+            val saving: Boolean = false,
+            val error: String? = null,
+        ) : AppState()
         data class InventoryResult(
             val product: ProductDetails,
             val entries: List<StockEntry>,
@@ -342,6 +370,11 @@ class ScannerViewModel(
         val currentState = _state.value
         if (currentState is AppState.NeedsDate) {
             _state.value = currentState.copy(scanErrorTrigger = System.currentTimeMillis())
+            playSound(ScanSound.ERROR)
+            return
+        }
+        // Making a product by hand: a scan now would lose what's typed
+        if (currentState is AppState.CreatingProduct) {
             playSound(ScanSound.ERROR)
             return
         }
@@ -584,7 +617,7 @@ class ScannerViewModel(
 
             val lookup = unknownProducts?.unknownBarcodeLookup() ?: UnknownBarcodeLookup.GROCY
             if (lookup == UnknownBarcodeLookup.OFF) {
-                showError("No product has this barcode.\n(Looking up unknown barcodes is off on the server.)")
+                notFound(barcode, "No product has this barcode.\n(Looking up unknown barcodes is off on the server.)", "Looking up unknown barcodes is off.")
                 return
             }
             _state.value = AppState.Loading("Looking up the barcode...", showOff = true)
@@ -612,7 +645,7 @@ class ScannerViewModel(
             } catch (e: GrocyHttpException) {
                 if (e.code == 400) {
                     val detail = if (externalLookupError != null) "\n($externalLookupError)" else ""
-                    showError("Barcode not recognized.$detail")
+                    notFound(barcode, "Barcode not recognized.$detail", externalLookupError)
                 } else {
                     showError("HTTP ${e.code}: Unable to identify product.", e)
                 }
@@ -646,6 +679,124 @@ class ScannerViewModel(
             } else {
                 processFoundProduct(product, knownPrice, scanAmount, barcodeId, barcode)
             }
+        }
+    }
+
+    /**
+     * [barcode] isn't a product and the lookup didn't find it: Create product when this user may
+     * make one, otherwise the error as before ([message]). [detail] says why the lookup failed.
+     */
+    private fun notFound(barcode: String, message: String, detail: String?) {
+        if (!ManualProduct.offered(_currentMode.value == AppMode.PURCHASE, createsProducts, unknownProducts != null)) {
+            showError(message)
+            return
+        }
+        _state.value = AppState.ProductNotFound(barcode, detail)
+        playSound(ScanSound.ERROR)
+    }
+
+    /** Gemini fills in a new product's shelf life, and its group when none is picked. */
+    val aiFillsNewProducts: Boolean get() = geminiApiKey != null
+
+    /** Create product, from a not-found result: opens the sheet and reads what it picks from. */
+    fun startCreateProduct() {
+        val notFound = _state.value as? AppState.ProductNotFound ?: return
+        val opening = AppState.CreatingProduct(notFound.barcode)
+        _state.value = opening
+        viewModelScope.launch { loadNewProductOptions(opening) }
+    }
+
+    /** Tries reading the sheet's groups, locations and units again, after it failed. */
+    fun retryNewProductOptions() {
+        val creating = _state.value as? AppState.CreatingProduct ?: return
+        if (creating.options != null) return
+        viewModelScope.launch { loadNewProductOptions(creating.copy(error = null)) }
+    }
+
+    private suspend fun loadNewProductOptions(creating: AppState.CreatingProduct) {
+        _state.value = creating
+        val options = try {
+            coroutineScope {
+                val groups = async { cachedGroups.ifEmpty { api.getProductGroups().also { cachedGroups = it } } }
+                val locations = async { _locations.value.ifEmpty { api.getLocations().also { _locations.value = it } } }
+                val units = async { api.getQuantityUnits() }
+                val rules = async { unknownProducts?.manualProductRules() ?: com.basil.grocyscanner.domain.model.ManualProductRules() }
+                NewProductOptions(
+                    rules = rules.await(),
+                    groups = ManualProduct.sorted(groups.await().map { NewProductChoice(it.id, it.name) }),
+                    locations = ManualProduct.sorted(locations.await().map { NewProductChoice(it.id, it.name) }),
+                    units = ManualProduct.sorted(units.await()),
+                )
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w("BasilDebug", "Couldn't read groups, locations and units: ${e.message}")
+            val now = _state.value as? AppState.CreatingProduct ?: return
+            if (now.barcode == creating.barcode) _state.value = now.copy(error = "Couldn't read the server's locations and units.")
+            return
+        }
+        val now = _state.value as? AppState.CreatingProduct ?: return
+        if (now.barcode != creating.barcode) return
+        _state.value = now.copy(
+            options = options,
+            draft = ManualProduct.startingDraft(creating.barcode, options, _deviceLocationId.value),
+            error = null,
+        )
+    }
+
+    /**
+     * The Create product sheet's Create: makes [draft] on the server, with its barcode, then
+     * carries on with the purchase as for a product the lookup made: a photo asked for, Gemini's
+     * shelf life (and group, when none was picked), then the stock added.
+     */
+    fun createManualProduct(draft: ManualProductDraft) {
+        val creating = _state.value as? AppState.CreatingProduct ?: return
+        if (creating.saving) return
+        val maker = unknownProducts ?: return
+        ManualProduct.nameError(draft.name)?.let { problem ->
+            _state.value = creating.copy(error = problem)
+            return
+        }
+        if (!Connectivity.isOnline) {
+            _state.value = creating.copy(error = offlineMessage("Adding products"))
+            return
+        }
+        val clean = ManualProduct.clean(draft.copy(barcode = creating.barcode))
+        viewModelScope.launch {
+            _state.value = creating.copy(saving = true, error = null)
+            maker.createManualProduct(clean).onFailure { e ->
+                _state.value = creating.copy(draft = clean, saving = false, error = e.message ?: "Couldn't create the product.")
+                playSound(errorSoundFor(e.cause ?: e))
+                return@launch
+            }
+            _state.value = AppState.Loading("Adding ${clean.name}...", showBasil = true)
+            val response = try {
+                api.getProductByBarcode(clean.barcode)
+            } catch (e: Exception) {
+                showError("Couldn't find ${clean.name} after creating it.", e)
+                return@launch
+            }
+            var product = response.product
+            // Nothing to fetch a picture from: the photo prompt asks for one
+            lookupImageUrl = null
+            pictureForNewProduct(product)
+            if (geminiApiKey != null) {
+                _state.value = AppState.Loading("Analyzing product...", showGemini = true)
+                estimateNewProductDetails(
+                    product,
+                    keepGroup = ManualProduct.geminiKeepsGroup(clean),
+                    keepLocation = ManualProduct.geminiKeepsLocation(clean),
+                )
+                product = try { api.getProductById(product.id).product } catch (e: Exception) { product }
+            }
+            processFoundProduct(
+                product,
+                response.last_price ?: product.default_price,
+                response.barcode?.amount ?: 1.0,
+                response.barcode?.id,
+                clean.barcode,
+            )
         }
     }
 
@@ -753,7 +904,7 @@ class ScannerViewModel(
     // decides whether the user must enter a date. So its group, location and
     // shelf life are worked out now, while the user waits. Price and parent
     // still go to the background job.
-    private suspend fun estimateNewProductDetails(product: ProductDetails, keepGroup: Boolean = false) {
+    private suspend fun estimateNewProductDetails(product: ProductDetails, keepGroup: Boolean = false, keepLocation: Boolean = false) {
         val key = geminiApiKey ?: return
         try {
             val locations = _locations.value.ifEmpty { api.getLocations() }
@@ -770,6 +921,7 @@ class ScannerViewModel(
             )
             val json = EnrichmentWorker.askGemini(key, geminiModelName, prompt)
             val locationId = locations.find { it.name.equals(json.optString("location"), ignoreCase = true) }?.id
+                ?.takeUnless { keepLocation }
             val groupId = groups.find { it.name.equals(json.optString("group"), ignoreCase = true) }?.id
                 ?.takeUnless { keepGroup }
             api.updateProduct(product.id, EnrichmentWorker.productDetailsUpdate(json, locationId, groupId))
