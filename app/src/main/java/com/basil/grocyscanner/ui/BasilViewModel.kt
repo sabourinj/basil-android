@@ -1136,14 +1136,20 @@ class BasilViewModel(
     fun addProduceToShoppingList(plu: String, name: String, emoji: String, amount: Double) {
         if (needsServer("Adding to the shopping list")) return
         viewModelScope.launch {
-            val known = uiState.value.allItems
+            val items = uiState.value.allItems
+            val known = items
                 .firstOrNull { it.barcode?.trim() == plu }
                 ?.id?.substringBefore('@')?.toIntOrNull()
             val productId = known ?: repository.createProduceProduct(plu, name).getOrElse { error ->
                 sheetState.update { it.copy(snackbarMessage = "Couldn't add $name: ${error.localizedMessage ?: "Error"}") }
                 return@launch
             }.also { id ->
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pictureQueue.enqueueEmojiPicture(id, emoji) }
+                // A product of the same name may already be there with its own picture: the emoji only fills a missing one,
+                // as Scan's produce purchase does
+                val hasPicture = items.any { it.id.substringBefore('@').toIntOrNull() == id && !it.imageUrl.isNullOrBlank() }
+                if (!hasPicture) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pictureQueue.enqueueEmojiPicture(id, emoji) }
+                }
             }
             repository.addProductToShoppingList(productId = productId, amount = amount, listId = shopListId.value)
                 .onSuccess {
