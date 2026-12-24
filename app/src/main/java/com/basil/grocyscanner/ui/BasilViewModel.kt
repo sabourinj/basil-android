@@ -2244,6 +2244,9 @@ class BasilViewModel(
             // ...and on a sync someone asked for (not the quiet one on changing tabs), what they may
             // do in each module, in case an admin changed it
             if (!silent) launch { more.refreshAccess() }
+            // ...and the order of the tabs and menu, changed on another device or Basil Web. Not on the
+            // quiet refresh, so the tabs don't move while someone is switching between them
+            if (!silent) launch { com.basil.grocyscanner.data.NavOrder.resync?.invoke() }
             repository.refreshFromBackend()
                 .onSuccess {
                     sheetState.update {

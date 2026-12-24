@@ -93,9 +93,8 @@ class GrocyScanApi(private val api: GrocyApi) {
         api.transferStock(productId, request).orThrow()
     }
 
-    suspend fun openStock(productId: Int, request: GrocyStockOpenRequest) {
-        api.openStock(productId, request).orThrow()
-    }
+    suspend fun openStock(productId: Int, request: GrocyStockOpenRequest): List<GrocyStockLogEntryDto> =
+        bookings(api.openStock(productId, request))
 
     suspend fun undoTransaction(transactionId: String) {
         api.undoTransaction(transactionId).orThrow()

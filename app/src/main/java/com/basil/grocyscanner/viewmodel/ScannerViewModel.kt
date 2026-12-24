@@ -148,6 +148,8 @@ class ScannerViewModel(
             val freezeWarning: Boolean = false,
             // A leftover was consumed: the result shows no actions
             val isLeftover: Boolean = false,
+            // Scanned in Consume's Open: one was opened, not used up (Undo is all it offers)
+            val wasOpened: Boolean = false,
         ) : AppState()
         data class Error(val error: String) : AppState()
         data class InventoryResult(
@@ -209,6 +211,15 @@ class ScannerViewModel(
 
     private val _currentMode = MutableStateFlow(AppMode.PURCHASE)
     val currentMode: StateFlow<AppMode> = _currentMode
+
+    // Consume's own choice, in chips above the modes: Open books an open instead of a
+    // consume. It lasts one scan, then it's back to Consume, as on Basil Web
+    private val _openNext = MutableStateFlow(false)
+    val openNext: StateFlow<Boolean> = _openNext
+
+    fun setOpenNext(open: Boolean) {
+        _openNext.value = open
+    }
 
     private var lastScanTime = 0L
     private var lastScannedBarcode = ""
@@ -288,6 +299,7 @@ class ScannerViewModel(
 
     fun setMode(mode: AppMode) {
         _currentMode.value = mode
+        _openNext.value = false
         if (mode != AppMode.BATCH_MOVE) {
             batchMoveLocationId = null
             batchMoveLocationName = null
@@ -354,7 +366,8 @@ class ScannerViewModel(
             if (_currentMode.value == AppMode.BATCH_MOVE) {
                 processBatchMove(barcode)
             } else {
-                identifyAndProcessBarcode(barcode)
+                // Open was for this one scan
+                try { identifyAndProcessBarcode(barcode) } finally { _openNext.value = false }
             }
         }
     }
@@ -384,9 +397,16 @@ class ScannerViewModel(
         if (offline("Scanning")) return
         if (_state.value is AppState.Loading) return
         viewModelScope.launch {
+            // Open was for this one scan
+            try { scanProduceNow(plu, productName, emoji, amount) } finally { _openNext.value = false }
+        }
+    }
+
+    private suspend fun scanProduceNow(plu: String, productName: String, emoji: String, amount: Double) {
+        run {
             if (_currentMode.value == AppMode.BATCH_MOVE) {
                 processBatchMove(plu)
-                return@launch
+                return
             }
             _state.value = AppState.Loading("Finding $productName...", showBasil = true)
             var isNew = false
@@ -396,33 +416,33 @@ class ScannerViewModel(
                 // 400 is Grocy's "no product has that barcode"
                 if (e.code != 400) {
                     showError("HTTP ${e.code}: Unable to identify product.", e)
-                    return@launch
+                    return
                 }
                 null
             } catch (e: Exception) {
                 showError("Connection Error: Check your network.", e)
-                return@launch
+                return
             }
             val response = known ?: run {
                 if (_currentMode.value != AppMode.PURCHASE) {
                     showError("$productName isn't on the server yet.\nBuy it first, in Purchase.")
-                    return@launch
+                    return
                 }
                 val lookup = unknownProducts ?: run {
                     showError("Couldn't add $productName.")
-                    return@launch
+                    return
                 }
                 _state.value = AppState.Loading("Adding $productName...", showBasil = true)
                 lookup.createProduceProduct(plu, productName).onFailure { e ->
                     showError(e.message ?: "Couldn't add $productName.", e)
-                    return@launch
+                    return
                 }
                 isNew = true
                 try {
                     api.getProductByBarcode(plu)
                 } catch (e: Exception) {
                     showError("Couldn't find $productName after adding it.", e)
-                    return@launch
+                    return
                 }
             }
             var product = response.product
@@ -966,8 +986,17 @@ class ScannerViewModel(
         if (isProcessingAction) return
         isProcessingAction = true
 
+        // Read now: the scan that brought this here resets it when it ends
+        val opening = _currentMode.value == AppMode.CONSUME && _openNext.value
         viewModelScope.launch {
-            _state.value = AppState.Loading(if (_currentMode.value == AppMode.PURCHASE) "Adding stock..." else "Consuming stock...", showBasil = true)
+            _state.value = AppState.Loading(
+                when {
+                    _currentMode.value == AppMode.PURCHASE -> "Adding stock..."
+                    opening -> "Opening..."
+                    else -> "Consuming stock..."
+                },
+                showBasil = true,
+            )
             var lastStockUuid: String? = null
             var consumeTransactionId: String? = null
             var consumedFrom: String? = null
@@ -978,6 +1007,9 @@ class ScannerViewModel(
                 if (_currentMode.value == AppMode.PURCHASE) {
                     val result = api.addStock(productId, GrocyStockAddRequest(amount, bestBeforeDate = expireDate, price = price, locationId = target?.id))
                     lastStockUuid = result.firstOrNull()?.stockId
+                } else if (opening) {
+                    val result = api.openStock(productId, GrocyStockOpenRequest(amount))
+                    consumeTransactionId = result.firstNotNullOfOrNull { it.transactionId }
                 } else {
                     // Device location set: take it from there when there's enough there,
                     // otherwise let Grocy choose as usual (for the whole amount)
@@ -1006,7 +1038,7 @@ class ScannerViewModel(
                 val parentStock = fetchParentStock(updatedData.product, remaining)
                 // A leftover's result offers nothing more to do; the last of one takes
                 // its product with it, quietly (and so no Undo)
-                val leftover = _currentMode.value == AppMode.CONSUME && isLeftover(productId)
+                val leftover = _currentMode.value == AppMode.CONSUME && !opening && isLeftover(productId)
                 if (leftover && remaining <= 0.0 && deleteLeftover(productId)) {
                     consumeTransactionId = null
                 }
@@ -1017,8 +1049,8 @@ class ScannerViewModel(
                 }
 
                 _state.value = AppState.Success(
-                    // The card shows the product's name instead
-                    message = "",
+                    // The card shows the product's name instead; an open says so under it
+                    message = if (opening) "Opened" else "",
                     stockMessage = "${if (_currentMode.value == AppMode.PURCHASE) "New stock level" else "Remaining stock"}: $stockStr",
                     product = updatedData.product,
                     currentStock = remaining,
@@ -1032,6 +1064,7 @@ class ScannerViewModel(
                     locationNote = target?.let { "Added to ${it.name}" } ?: consumedFrom?.let { "From $it" },
                     freezeWarning = placement.freezeWarning,
                     isLeftover = leftover,
+                    wasOpened = opening,
                 )
 
                 if (autoPrint && _currentMode.value == AppMode.PURCHASE) {
@@ -1040,7 +1073,7 @@ class ScannerViewModel(
 
             } catch (e: GrocyHttpException) {
                 if (_currentMode.value == AppMode.CONSUME && e.code == 400) {
-                    showError("No stock found to consume!")
+                    showError(if (opening) "No unopened stock to open!" else "No stock found to consume!")
                 } else {
                     showError("HTTP ${e.code}: Action failed", e)
                 }

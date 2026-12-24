@@ -92,6 +92,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -209,6 +211,7 @@ fun ScanScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val currentMode by viewModel.currentMode.collectAsState()
+    val openNext by viewModel.openNext.collectAsState()
     val deviceLocationId by viewModel.deviceLocationId.collectAsState()
     val locations by viewModel.locations.collectAsState()
     val deviceLocationName = deviceLocationId?.let { id -> locations.find { it.id == id }?.name }
@@ -461,6 +464,12 @@ fun ScanScreen(
                         text = if (currentMode == AppMode.PURCHASE) "Purchases go to $deviceLocationName" else "Consumes from $deviceLocationName first",
                     )
                 }
+                if (currentMode == AppMode.CONSUME) {
+                    ConsumeChoice(openNext) { open ->
+                        if (open != openNext) tick()
+                        viewModel.setOpenNext(open)
+                    }
+                }
                 ModeSelector(currentMode, withStock = scanOnly) { mode ->
                     if (mode != currentMode) tick()
                     viewModel.setMode(mode)
@@ -517,6 +526,36 @@ fun ScanScreen(
             }
         }
         else -> {}
+    }
+}
+
+/**
+ * Consume's own choice, in chips above the modes as on Basil Web: use it up, or open one.
+ * Open lasts one scan (the view model puts it back), the chosen chip in Consume's colour.
+ */
+@Composable
+internal fun ConsumeChoice(open: Boolean, onSelect: (Boolean) -> Unit) {
+    val consume = AppMode.CONSUME.accent()
+    val colors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = consume.copy(alpha = 0.16f),
+        selectedLabelColor = consume,
+        selectedLeadingIconColor = consume,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        listOf(false to ("Consume" to Icons.Filled.LocalDining), true to ("Open" to Icons.Filled.Unarchive)).forEach { (isOpen, labelIcon) ->
+            val (label, icon) = labelIcon
+            FilterChip(
+                selected = open == isOpen,
+                onClick = { onSelect(isOpen) },
+                label = { Text(label, fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                colors = colors,
+                modifier = Modifier.testTag(if (isOpen) "consume_open" else "consume_use"),
+            )
+        }
     }
 }
 
@@ -1065,6 +1104,11 @@ private fun ColumnScope.SuccessSheetContent(
             })
             state.lastScannedBarcode?.let { code ->
                 add(SheetAction("Link", Icons.Filled.AddLink, false, description = "Link a single item") { viewModel.startLinkingChild(product, code) })
+            }
+        } else if (currentMode == AppMode.CONSUME && state.wasOpened && !state.isUndone) {
+            // An open: Undo is all there is to do
+            if (state.transactionId != null) {
+                add(SheetAction("Undo", Icons.AutoMirrored.Filled.Undo, false) { viewModel.undoConsume() })
             }
         } else if (currentMode == AppMode.CONSUME && !state.isUndone && !state.isLeftover) {
             if (state.transactionId != null) {

@@ -876,10 +876,15 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     // The user's menu order follows them: Basil Server keeps it, and this device saves changes there
     private suspend fun loadNavOrder(url: String, token: String, prefs: android.content.SharedPreferences) {
         val api = GrocyClientFactory.create(url, token)
-        runCatching { api.getMyNav() }
-            .onSuccess { NavOrder.set(prefs, it.items) }
-            .onFailure { Log.w("BasilDebug", "Couldn't read the menu order: ${it.message}") }
+        val read: suspend () -> Unit = {
+            runCatching { api.getMyNav() }
+                .onSuccess { NavOrder.set(prefs, it.items) }
+                .onFailure { Log.w("BasilDebug", "Couldn't read the menu order: ${it.message}") }
+        }
+        read()
         NavOrder.serverSave = { ids -> runCatching { api.setMyNav(ids).isSuccessful }.getOrDefault(false) }
+        // Sync now reads it again, for a change made on another device or Basil Web
+        NavOrder.resync = read
     }
 
     // The screen the user opens on follows them too: Basil Server keeps it
@@ -944,6 +949,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
             // The menu's order as last seen, until the server answers
             NavOrder.load(prefs)
             NavOrder.serverSave = null
+            NavOrder.resync = null
             val systemInfo = runCatching { GrocyClientFactory.create(url, token).getSystemInfo() }
             systemInfo
                 .onSuccess { info ->
