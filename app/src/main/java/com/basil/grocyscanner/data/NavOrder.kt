@@ -45,10 +45,13 @@ object NavOrder {
      * [items] in [order]. Items the order doesn't name (a new custom entity, say) come last, in
      * their own order; ids for items not shown are skipped.
      */
-    fun <T> arrange(items: List<T>, order: List<String>, id: (T) -> String): List<T> =
-        items.withIndex()
-            .sortedBy { (i, item) -> order.indexOf(id(item)).takeIf { it >= 0 } ?: (order.size + i) }
+    fun <T> arrange(items: List<T>, order: List<String>, id: (T) -> String): List<T> {
+        // Activity was Recently added ("recent") before: an order saved then keeps its place
+        val ids = order.map { if (it == "recent") "activity" else it }
+        return items.withIndex()
+            .sortedBy { (i, item) -> ids.indexOf(id(item)).takeIf { it >= 0 } ?: (ids.size + i) }
             .map { it.value }
+    }
 
     fun encode(ids: List<String>): String = ids.joinToString("\n")
     fun decode(raw: String?): List<String> = raw?.split("\n")?.filter { it.isNotBlank() }.orEmpty()

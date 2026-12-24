@@ -24,6 +24,12 @@ class NavOrderTest {
     }
 
     @Test
+    fun activityTakesRecentlyAddedsPlace() {
+        assertEquals(listOf("activity", "scan", "stock"),
+            NavOrder.arrange(listOf("scan", "stock", "activity"), listOf("recent", "scan")) { it })
+    }
+
+    @Test
     fun noOrderIsTheDefault() {
         assertEquals(defaults, NavOrder.arrange(defaults, emptyList()) { it })
     }

@@ -121,6 +121,7 @@ class GrocyHouseholdSource(
             chorePause = info?.chorePause == true,
             shoppingNoteDetails = info?.shoppingNoteDetails == true,
             productReview = info?.productReview == true,
+            activity = info?.activity == true,
             basilServer = info?.server != null,
             actAs = info?.actAs == true,
         ).also { features -> saveMenu { it.copy(features = features) } }
@@ -389,7 +390,20 @@ class GrocyHouseholdSource(
         DashboardMapper.map(api.getDashboard(days))
     }
 
-    // ------------------------------------------------------------------ Recently added
+    // ------------------------------------------------------------------ Activity
+
+    /** A page of Activity: [sources] empty for all the caller may see, [before] the last page's next. */
+    suspend fun activity(sources: List<String>, before: String? = null): Result<com.basil.grocyscanner.domain.model.ActivityPage> = call { api ->
+        com.basil.grocyscanner.domain.model.Activity.from(api.getActivity(sources, before))
+    }
+
+    /** Activity's sources picked at the top: this device's only, as Basil Web keeps them in its browser. */
+    fun activitySources(): kotlinx.coroutines.flow.Flow<List<String>> =
+        settingsStore.settingsFlow.map { it.activitySources }.distinctUntilChanged()
+
+    suspend fun setActivitySources(picked: List<String>) = settingsStore.setActivitySources(picked)
+
+    // ------------------------------------------------------------------ Needs a look
 
     /** The products waiting to be looked over, newest first, and how many (Basil Server's product_review). */
     suspend fun recentProducts(): Result<Pair<List<com.basil.grocyscanner.domain.model.RecentProduct>, Int>> = call { api ->
@@ -400,11 +414,11 @@ class GrocyHouseholdSource(
     /** How many products are waiting to be looked over. */
     suspend fun recentCount(): Result<Int> = call { api -> api.getRecentProductsCount().count }
 
-    /** Takes [ids] off Recently added for everyone; gives how many are still waiting. */
+    /** Takes [ids] off Needs a look for everyone; gives how many are still waiting. */
     suspend fun markReviewed(ids: List<Int>): Result<Int> = call { api -> api.markProductsReviewed(ids).count }
 
     /**
-     * Saves a fix from Recently added: the product fields that changed ([changes], for PUT /objects/products)
+     * Saves a fix from Needs a look: the product fields that changed ([changes], for PUT /objects/products)
      * and a new [picture] (a JPEG), then takes it off the list. Gives how many are still waiting.
      */
     suspend fun fixRecentProduct(productId: Int, changes: Map<String, Any?>, picture: ByteArray?): Result<Int> = call { api ->

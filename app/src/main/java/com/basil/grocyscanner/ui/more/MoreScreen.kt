@@ -21,7 +21,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Badge
@@ -45,7 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import com.basil.grocyscanner.data.remote.GrocyFeatures
 
 /** What More shows: its list of pages, or one of them. */
-enum class MorePage { HUB, RECIPES, CHORES, ENTITY, DASHBOARDS, RECENT }
+enum class MorePage { HUB, RECIPES, CHORES, ENTITY, DASHBOARDS, ACTIVITY }
 
 /**
  * More: what isn't in the tab bar, in the menu's order (a tab moved past the first four too), as
@@ -56,7 +56,7 @@ fun MoreHub(
     items: List<com.basil.grocyscanner.ui.NavItem>,
     recipes: RecipesUiState,
     chores: ChoresUiState,
-    // Recently added's count (Basil Server)
+    // How many new products need a look, on Activity (Basil Server)
     recentCount: Int = 0,
     // Grocy's custom entities, for their descriptions
     entities: List<com.basil.grocyscanner.domain.model.UserEntity>,
@@ -115,13 +115,13 @@ fun MoreHub(
                         testTag = "more_chores",
                     )
                 }
-                item.page == MorePage.RECENT -> MoreCard(
-                    icon = Icons.Default.NewReleases,
-                    title = "Recently added",
-                    subtitle = com.basil.grocyscanner.domain.model.RecentlyAdded.subtitle(recentCount),
+                item.page == MorePage.ACTIVITY -> MoreCard(
+                    icon = Icons.Default.History,
+                    title = "Activity",
+                    subtitle = com.basil.grocyscanner.domain.model.Activity.subtitle(recentCount),
                     badge = recentCount,
                     onClick = { onOpenItem(item) },
-                    testTag = "more_recent",
+                    testTag = "more_activity",
                 )
                 item.page == MorePage.DASHBOARDS -> MoreCard(
                     icon = Icons.Default.BarChart,

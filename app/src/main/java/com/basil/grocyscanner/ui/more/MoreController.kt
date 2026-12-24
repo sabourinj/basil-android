@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.basil.grocyscanner.data.Connectivity
@@ -90,7 +91,26 @@ data class DashboardUiState(
 }
 
 /**
- * Recently added (Basil Server): the products waiting to be looked over, the ones ticked to dismiss,
+ * Activity's timeline (Basil Server 0.8.32): what's happened across the household, newest first, from the
+ * sources picked at the top ([chosen], this device's; none for all). [reviewing] shows Needs a look instead.
+ */
+data class ActivityUiState(
+    val sources: List<com.basil.grocyscanner.domain.model.ActivitySource> = emptyList(),
+    val items: List<com.basil.grocyscanner.domain.model.ActivityEntry> = emptyList(),
+    val next: String? = null,
+    val loaded: Boolean = false,
+    val isLoading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val error: String? = null,
+    val chosen: List<String> = emptyList(),
+    val reviewing: Boolean = false,
+) {
+    /** The sources picked that this user may still see; none is all of them. */
+    val picked: List<String> get() = com.basil.grocyscanner.domain.model.Activity.picked(chosen, sources)
+}
+
+/**
+ * Needs a look (Basil Server): the products waiting to be looked over, the ones ticked to dismiss,
  * and the fix open on one of them. [count] is how many are waiting, for the menu, read even when the list isn't.
  */
 data class RecentUiState(
@@ -223,6 +243,9 @@ class MoreController(
     private val _recent = MutableStateFlow(RecentUiState())
     val recent: StateFlow<RecentUiState> = _recent.asStateFlow()
 
+    private val _activity = MutableStateFlow(ActivityUiState())
+    val activity: StateFlow<ActivityUiState> = _activity.asStateFlow()
+
     private val _entities = MutableStateFlow(EntitiesUiState())
     val entities: StateFlow<EntitiesUiState> = _entities.asStateFlow()
 
@@ -261,6 +284,8 @@ class MoreController(
         }
         // Chores' view and My turn as kept (and synced from Basil Server, which may change them)
         scope.launch { source.choresViews().collect { (byPerson, mine) -> _chores.update { it.copy(byPerson = byPerson, onlyMine = mine) } } }
+        // Activity's sources as this device keeps them
+        scope.launch { source.activitySources().collect { chosen -> _activity.update { it.copy(chosen = chosen) } } }
     }
 
     /** Grocy's feature flags, and what's due among the chores for the More tab's badge. */
@@ -278,7 +303,80 @@ class MoreController(
         }
     }
 
-    // ------------------------------------------------------------------ Recently added
+    // ------------------------------------------------------------------ Activity
+
+    private var activityJob: Job? = null
+
+    /**
+     * What Activity shows: the timeline from the sources picked, or Needs a look while it's open (and alone,
+     * on a server before 0.8.32). [announce] says so once it's in (a pull to refresh).
+     */
+    fun loadActivity(announce: Boolean = false) {
+        if (!_features.value.activityFeed || _activity.value.reviewing) {
+            loadRecent(announce)
+            return
+        }
+        activityJob?.cancel()
+        _activity.update { it.copy(isLoading = true, error = null) }
+        activityJob = scope.launch {
+            val chosen = source.activitySources().first()
+            source.activity(chosen)
+                .onSuccess { page ->
+                    _activity.update {
+                        it.copy(sources = page.sources, items = page.items, next = page.next, loaded = true, isLoading = false, loadingMore = false, chosen = chosen)
+                    }
+                    page.waiting?.let { n -> _recent.update { it.copy(count = n) } }
+                    if (announce) message("Activity synced")
+                }
+                .onFailure { e -> _activity.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load Activity.") } }
+        }
+    }
+
+    /** The page before the oldest shown (Show older). */
+    fun loadOlderActivity() {
+        val before = _activity.value
+        val next = before.next ?: return
+        if (before.loadingMore || needsServer("Showing older activity")) return
+        _activity.update { it.copy(loadingMore = true) }
+        scope.launch {
+            source.activity(before.chosen, next)
+                .onSuccess { page ->
+                    _activity.update { s ->
+                        // A reload since then (another filter, say) wins over this page
+                        if (s.next != next) s.copy(loadingMore = false) else s.copy(items = s.items + page.items, next = page.next, loadingMore = false)
+                    }
+                }
+                .onFailure { e ->
+                    _activity.update { it.copy(loadingMore = false) }
+                    message(e.message ?: "Couldn't load older activity.")
+                }
+        }
+    }
+
+    /** A source's chip tapped ([id] null for All): the timeline shows the sources picked, kept on this device. */
+    fun pickActivitySource(id: String?) {
+        val s = _activity.value
+        val chosen = com.basil.grocyscanner.domain.model.Activity.toggle(s.picked, id, s.sources, s.reviewing)
+        _activity.update { it.copy(chosen = chosen, reviewing = false) }
+        scope.launch {
+            source.setActivitySources(chosen)
+            loadActivity()
+        }
+    }
+
+    /** Needs a look's chip: the new products in place of the timeline, or back. */
+    fun toggleNeedsALook() {
+        val reviewing = !_activity.value.reviewing
+        _activity.update { it.copy(reviewing = reviewing) }
+        if (reviewing) loadRecent() else if (!_activity.value.loaded) loadActivity()
+    }
+
+    // The products looked over no longer need a look on the timeline either
+    private fun lookedOver(ids: Collection<Int>) = _activity.update { s ->
+        s.copy(items = s.items.map { e -> if (e.needsReview && e.productId in ids) e.copy(needsReview = false) else e })
+    }
+
+    // ------------------------------------------------------------------ Needs a look
 
     private var recentJob: Job? = null
 
@@ -300,7 +398,7 @@ class MoreController(
                         s.copy(items = items, count = count, loaded = true, isLoading = false, serverUrl = url,
                             picked = s.picked intersect ids, fix = s.fix?.takeIf { it.productId in ids })
                     }
-                    if (announce) message("Recently added synced")
+                    if (announce) message("Activity synced")
                 }
                 .onFailure { e -> _recent.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the new products.") } }
         }
@@ -338,6 +436,7 @@ class MoreController(
             source.markReviewed(ids)
                 .onSuccess { n ->
                     _recent.update { it.copy(count = maxOf(n, it.items.size)) }
+                    lookedOver(ids)
                     message(said)
                 }
                 .onFailure { e ->
@@ -365,6 +464,7 @@ class MoreController(
             source.fixRecentProduct(product.id, changes, fix.picture)
                 .onSuccess { n ->
                     _recent.update { it.copy(count = maxOf(n, it.items.size)) }
+                    lookedOver(listOf(product.id))
                     message("Saved ${fix.name.trim()}")
                     // Stock shows the fix too
                     if (changes.isNotEmpty() || fix.picture != null) onStockChanged()

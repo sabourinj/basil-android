@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
 
-/** Basil Server's Recently added (feature "product_review"): new products waiting to be looked over. */
+/** Basil Server's Needs a look, on Activity (feature "product_review"): new products waiting to be looked over. */
 class RecentlyAddedTest {
 
     // What Basil Server sends: one made by Sam on a Capture, one from before the server kept who
@@ -82,11 +82,9 @@ class RecentlyAddedTest {
     }
 
     @Test
-    fun `toasts and More's subtitle`() {
+    fun `toasts`() {
         assertEquals("Dismissed Ritz Crackers", RecentlyAdded.fineText(listOf(27), products))
         assertEquals("Dismissed 2", RecentlyAdded.fineText(listOf(27, 21), products))
-        assertEquals("3 to look over", RecentlyAdded.subtitle(3))
-        assertEquals("New products to look over", RecentlyAdded.subtitle(0))
     }
 
     @Test
