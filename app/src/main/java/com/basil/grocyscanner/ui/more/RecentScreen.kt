@@ -80,7 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Recently added, as Basil Web's page has it: the products made since someone last looked them over,
+ * Activity's Needs a look, as Basil Web's has it: the products made since someone last looked them over,
  * newest first, each with its brand, group and location and when, who and how it was made (never a parent:
  * the server leaves them out). Tapping one opens its name, brand, group, location and picture in place;
  * saving takes it off the list. Tick some and Dismiss them, or Dismiss with none ticked for all of them:
@@ -99,6 +99,8 @@ fun RecentScreen(
     onCancelFix: () -> Unit,
     onSaveFix: () -> Unit,
     onRetry: () -> Unit,
+    // Activity's filter chips, in place of the heading (none on a server before 0.8.32: Needs a look alone)
+    top: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val groupName: (Int) -> String? = { id -> groups.firstOrNull { it.id == id.toString() }?.name }
@@ -110,7 +112,7 @@ fun RecentScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(key = "head") {
+        if (top != null) item(key = "top") { top() } else item(key = "head") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Default.NewReleases, contentDescription = null)
                 Text("New products", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -174,7 +176,7 @@ fun RecentScreen(
             onDismissRequest = { confirmAll = false },
             icon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
             title = { Text(if (one != null) "Dismiss ${one.name}?" else "Dismiss all ${ids.size}?") },
-            text = { Text(if (one != null) "It comes off Recently added for everyone." else "They come off Recently added for everyone.") },
+            text = { Text(if (one != null) "It comes off Needs a look for everyone." else "They come off Needs a look for everyone.") },
             confirmButton = {
                 Button(onClick = { confirmAll = false; onFine(ids) }, modifier = Modifier.testTag("recent_dismiss_ok")) {
                     Text("Dismiss")

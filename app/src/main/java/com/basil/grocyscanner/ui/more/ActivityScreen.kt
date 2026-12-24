@@ -1,0 +1,264 @@
+package com.basil.grocyscanner.ui.more
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.basil.grocyscanner.domain.model.Activity
+import com.basil.grocyscanner.domain.model.ActivityEntry
+import com.basil.grocyscanner.domain.model.InventoryCategoryOption
+import com.basil.grocyscanner.domain.model.InventoryLocationOption
+import com.basil.grocyscanner.domain.model.RecentFix
+import com.basil.grocyscanner.ui.components.StockIcons
+
+/**
+ * Activity, as Basil Web's page has it: what's happened across the household, newest first under each day,
+ * from stock, new products, shopping, recipes, the meal plan, chores and custom entities, and for an admin
+ * people, keys, devices and sign-ins, each with who did it and how they were connected. The server shows each
+ * module to the people who manage it. Chips at the top pick the sources (kept on this device); Needs a look
+ * opens the new products no one has looked over yet in place of the timeline. On a server before 0.8.32
+ * ([feed] false) the page is Needs a look alone.
+ */
+@Composable
+fun ActivityScreen(
+    state: ActivityUiState,
+    feed: Boolean,
+    reviews: Boolean,
+    reviewCount: Int,
+    // A custom entity's menu icon, by its source id ("entity:3")
+    sourceIcon: (String) -> ImageVector?,
+    onSource: (String?) -> Unit,
+    onReview: () -> Unit,
+    onOlder: () -> Unit,
+    recent: RecentUiState,
+    groups: List<InventoryCategoryOption>,
+    locations: List<InventoryLocationOption>,
+    onPick: (Int) -> Unit,
+    onPickAll: () -> Unit,
+    onFine: (List<Int>) -> Unit,
+    onFix: (Int) -> Unit,
+    onEditFix: ((RecentFix) -> RecentFix) -> Unit,
+    onCancelFix: () -> Unit,
+    onSaveFix: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val iconOf: (String) -> ImageVector = { id -> iconForSource(id, sourceIcon) }
+    val filters: (@Composable () -> Unit)? = if (feed) {
+        { ActivityFilters(state, reviews, reviewCount, iconOf, onSource, onReview) }
+    } else null
+    if (!feed || state.reviewing) {
+        RecentScreen(
+            state = recent,
+            groups = groups,
+            locations = locations,
+            onPick = onPick,
+            onPickAll = onPickAll,
+            onFine = onFine,
+            onFix = onFix,
+            onEditFix = onEditFix,
+            onCancelFix = onCancelFix,
+            onSaveFix = onSaveFix,
+            onRetry = onRetry,
+            top = filters,
+            modifier = modifier,
+        )
+        return
+    }
+    LazyColumn(
+        modifier = modifier.fillMaxSize().testTag("activity"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "filters") { filters?.invoke() }
+        when {
+            !state.loaded && state.error != null -> item(key = "error") { MoreErrorCard(state.error, onRetry) }
+            !state.loaded -> item(key = "loading") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            state.items.isEmpty() -> item(key = "empty") {
+                MoreEmpty(Icons.Default.History, "Nothing yet", "What happens across the household shows up here.")
+            }
+            else -> {
+                Activity.days(state.items).forEachIndexed { i, (day, entries) ->
+                    item(key = "day:$i:$day") {
+                        Text(
+                            day,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = if (i == 0) 0.dp else 6.dp, start = 4.dp),
+                        )
+                    }
+                    item(key = "list:$i:${entries.first().id}") {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            entries.forEachIndexed { j, entry ->
+                                if (j > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                                ActivityRow(entry, iconOf(entry.source), reviews, onReview)
+                            }
+                        }
+                    }
+                }
+                if (state.next != null) item(key = "older") {
+                    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                        OutlinedButton(onClick = onOlder, enabled = !state.loadingMore, modifier = Modifier.testTag("activity_older")) {
+                            Text(if (state.loadingMore) "Loading…" else "Show older")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Each source's icon, as the menu shows its module; a custom entity's own
+private fun iconForSource(id: String, entityIcon: (String) -> ImageVector?): ImageVector = when (id) {
+    "products" -> Icons.Default.NewReleases
+    "stock" -> StockIcons.Filled
+    "shopping" -> Icons.Default.ShoppingCart
+    "recipes" -> Icons.AutoMirrored.Filled.MenuBook
+    "meal_plan" -> Icons.Default.Restaurant
+    "chores" -> Icons.Default.Home
+    "admin" -> Icons.Default.Settings
+    else -> entityIcon(id) ?: ListIconVectors.PLAIN.filled
+}
+
+/** The chips at the top: Needs a look, then All and each source this user may see. */
+@Composable
+private fun ActivityFilters(
+    state: ActivityUiState,
+    reviews: Boolean,
+    reviewCount: Int,
+    iconOf: (String) -> ImageVector,
+    onSource: (String?) -> Unit,
+    onReview: () -> Unit,
+) {
+    val picked = state.picked
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("activity_filters"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (reviews) {
+            FilterChip(
+                selected = state.reviewing,
+                onClick = onReview,
+                label = { Text(Activity.reviewLabel(reviewCount)) },
+                leadingIcon = { Icon(Icons.Default.NewReleases, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.testTag("activity_review"),
+            )
+        }
+        FilterChip(
+            selected = !state.reviewing && picked.isEmpty(),
+            onClick = { onSource(null) },
+            label = { Text("All") },
+            leadingIcon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            modifier = Modifier.testTag("activity_all"),
+        )
+        state.sources.forEach { source ->
+            FilterChip(
+                selected = !state.reviewing && source.id in picked,
+                onClick = { onSource(source.id) },
+                label = { Text(source.label) },
+                leadingIcon = { Icon(iconOf(source.id), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.testTag("activity_source_${source.id}"),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActivityRow(entry: ActivityEntry, icon: ImageVector, reviews: Boolean, onReview: () -> Unit) {
+    val faded = if (entry.undone) 0.6f else 1f
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("activity_item_${entry.id}"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    entry.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = faded),
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+                if (entry.undone) Pill("Undone", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                if (entry.needsReview && reviews) {
+                    Pill(
+                        "Needs a look",
+                        MaterialTheme.colorScheme.tertiaryContainer,
+                        MaterialTheme.colorScheme.onTertiaryContainer,
+                        Modifier.clickable(onClickLabel = "Open Needs a look") { onReview() }.testTag("activity_needs_look_${entry.id}"),
+                    )
+                }
+            }
+            entry.detail?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = faded))
+            }
+            Activity.meta(entry).takeIf { it.isNotEmpty() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f * faded))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Pill(text: String, color: Color, contentColor: Color, modifier: Modifier = Modifier) {
+    Surface(shape = RoundedCornerShape(10.dp), color = color, contentColor = contentColor, modifier = modifier.clip(RoundedCornerShape(10.dp))) {
+        Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+    }
+}

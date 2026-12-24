@@ -55,8 +55,10 @@ data class GrocyFeatures(
     val chorePause: Boolean = false,
     // Basil Server: a shopping list note's product group and store (shopping_note_details)
     val shoppingNoteDetails: Boolean = false,
-    // Basil Server: Recently added, new products waiting to be looked over (product_review)
+    // Basil Server: Needs a look, new products waiting to be looked over (product_review)
     val productReview: Boolean = false,
+    // Basil Server: Activity, what's happened across the household (activity)
+    val activity: Boolean = false,
     // Grocy's several shopping lists (FEATURE_FLAG_SHOPPINGLIST_MULTIPLE_LISTS) and stores with prices
     // (FEATURE_FLAG_STOCK_PRICE_TRACKING): Settings lists them, as Basil Web does
     val multipleLists: Boolean = true,
@@ -83,8 +85,17 @@ data class GrocyFeatures(
      */
     val dashboardsPage: Boolean get() = dashboards && can("dashboards", "view")
 
-    /** Recently added shows where the server has it (Basil Server 0.8.30), for admins and anyone with Manage on Stock. */
+    /** Needs a look shows where the server has it (Basil Server 0.8.30), for admins and anyone with Manage on Stock. */
     val recentPage: Boolean get() = productReview && can("stock", "manage")
+
+    /** This user manages some module; an admin manages them all, and so does anyone on a grocy (no levels). */
+    val managesAny: Boolean get() = admin || modules?.let { m -> m.values.any { it == "manage" } } ?: true
+
+    /** Activity's timeline shows where the server has it (Basil Server 0.8.32), for anyone who manages something. */
+    val activityFeed: Boolean get() = activity && managesAny
+
+    /** The Activity page: its timeline, or Needs a look alone on a server before 0.8.32. */
+    val activityPage: Boolean get() = activityFeed || recentPage
 
     /** A custom entity's level key. */
     fun canEntity(id: Int, level: String): Boolean = can("entity:$id", level)

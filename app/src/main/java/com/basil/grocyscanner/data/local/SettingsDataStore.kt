@@ -78,6 +78,8 @@ data class BasilSettings(
     val entityFilters: Map<Int, Map<String, EntityFilter>> = emptyMap(),
     // Shop's store filter: store ids and "none", for every shopping list; this device's only, as in Basil Web
     val shopStores: Set<String> = emptySet(),
+    // Activity's sources picked at the top, none for all of them; this device's only, as in Basil Web
+    val activitySources: List<String> = emptyList(),
     val backendMode: DatabaseBackendMode = DatabaseBackendMode.GROCY,
     val grocyServerUrl: String = "",
     val grocyApiKey: String = "",
@@ -104,6 +106,7 @@ class SettingsDataStore(private val context: Context) {
         val ENTITY_VIEWS = stringPreferencesKey("entity_views")
         val ENTITY_FILTERS = stringPreferencesKey("entity_filters")
         val SHOP_STORES = stringPreferencesKey("shop_stores")
+        val ACTIVITY_SOURCES = stringPreferencesKey("activity_sources")
         // View changes Basil Server hasn't taken yet, as a PUT /basil/me/views body (ViewPrefs)
         val VIEWS_PENDING = stringPreferencesKey("views_pending")
         val BACKEND_MODE = stringPreferencesKey("database_backend_mode")
@@ -131,6 +134,7 @@ class SettingsDataStore(private val context: Context) {
             entityViews = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
             entityFilters = EntityFilters.decode(prefs[Keys.ENTITY_FILTERS]),
             shopStores = ShopStoreFilter.decode(prefs[Keys.SHOP_STORES]),
+            activitySources = prefs[Keys.ACTIVITY_SOURCES].orEmpty().split(',').filter { it.isNotBlank() },
             backendMode = DatabaseBackendMode.GROCY,
             grocyServerUrl = serverUrl,
             grocyApiKey = apiKey,
@@ -204,6 +208,11 @@ class SettingsDataStore(private val context: Context) {
     /** Shop's store filter: kept on this device only, so not sent to Basil Server. */
     suspend fun setShopStores(picked: Set<String>) {
         context.basilSettingsStore.edit { it[Keys.SHOP_STORES] = ShopStoreFilter.encode(picked) }
+    }
+
+    /** Activity's sources: kept on this device only, so not sent to Basil Server. */
+    suspend fun setActivitySources(picked: List<String>) {
+        context.basilSettingsStore.edit { it[Keys.ACTIVITY_SOURCES] = picked.joinToString(",") }
     }
 
     // Sends [patch], with any changes the server hasn't taken yet; what it doesn't take waits for the next sync

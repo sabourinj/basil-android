@@ -28,7 +28,7 @@ import androidx.compose.material3.SnackbarResult
 import com.basil.grocyscanner.ui.more.ChoreSheet
 import com.basil.grocyscanner.ui.more.ChoresScreen
 import com.basil.grocyscanner.ui.more.DashboardScreen
-import com.basil.grocyscanner.ui.more.RecentScreen
+import com.basil.grocyscanner.ui.more.ActivityScreen
 import com.basil.grocyscanner.ui.more.EntityItemSheet
 import com.basil.grocyscanner.ui.more.EntitySetupSheet
 import com.basil.grocyscanner.ui.more.FieldDialog
@@ -257,6 +257,7 @@ fun BasilShell(
     val recipes by viewModel.more.recipes.collectAsStateWithLifecycle()
     val dashboard by viewModel.more.dashboard.collectAsStateWithLifecycle()
     val recent by viewModel.more.recent.collectAsStateWithLifecycle()
+    val activityState by viewModel.more.activity.collectAsStateWithLifecycle()
     val chores by viewModel.more.chores.collectAsStateWithLifecycle()
     val choreUndo by viewModel.more.choreUndo.collectAsStateWithLifecycle()
     val entities by viewModel.more.entities.collectAsStateWithLifecycle()
@@ -281,7 +282,7 @@ fun BasilShell(
             MorePage.CHORES -> viewModel.more.loadChores()
             MorePage.ENTITY -> entityId?.let { viewModel.more.loadItems(it) }
             MorePage.DASHBOARDS -> viewModel.more.loadDashboard()
-            MorePage.RECENT -> viewModel.more.loadRecent()
+            MorePage.ACTIVITY -> viewModel.more.loadActivity()
         }
     }
     // A tab this user can't see (a module set to None, or Scan without Edit on Stock) opens the first they can
@@ -291,7 +292,7 @@ fun BasilShell(
     // A page Grocy has turned off, or this user can't see, goes back to More's list
     LaunchedEffect(features, morePage) {
         if ((morePage == MorePage.RECIPES && !features.recipes) || (morePage == MorePage.CHORES && !features.chores) ||
-            (morePage == MorePage.DASHBOARDS && !features.dashboardsPage) || (morePage == MorePage.RECENT && !features.recentPage)
+            (morePage == MorePage.DASHBOARDS && !features.dashboardsPage) || (morePage == MorePage.ACTIVITY && !features.activityPage)
         ) morePage = MorePage.HUB
     }
     // Each entity has a search of its own
@@ -359,7 +360,7 @@ fun BasilShell(
         (if (features.chores) listOf(choresItem()) else emptyList()) +
         entities.entities.map { entityItem(it.id, it.label, it.iconClass) } +
         (if (features.dashboardsPage) listOf(dashboardsItem()) else emptyList()) +
-        (if (features.recentPage) listOf(recentItem()) else emptyList())
+        (if (features.activityPage) listOf(activityItem()) else emptyList())
     val arranged = NavOrder.arrange(navItems, navOrder) { it.id }
     val barItems = arranged.take(NavOrder.BAR)
     val moreItems = arranged.drop(NavOrder.BAR)
@@ -409,10 +410,10 @@ fun BasilShell(
     val navScope = rememberCoroutineScope()
     val navContext = LocalContext.current
 
-    // Chores overdue or due today, and products waiting on Recently added, on More's tab while they're on More
+    // Chores overdue or due today, and new products that need a look on Activity, on More's tab while they're on More
     val recentBadge = if (features.recentPage) recent.count else 0
     val moreBadge = (if (features.chores && moreItems.any { it.id == "chores" }) chores.dueNow() else 0) +
-        (if (moreItems.any { it.id == "recent" }) recentBadge else 0)
+        (if (moreItems.any { it.id == "activity" }) recentBadge else 0)
 
     @Composable
     fun TabIcon(tab: BasilTab, selected: Boolean) {
@@ -449,7 +450,7 @@ fun BasilShell(
         if (item.page == null) return TabIcon(item.tab, selected)
         val badge = when (item.id) {
             "chores" -> chores.dueNow()
-            "recent" -> recentBadge
+            "activity" -> recentBadge
             else -> 0
         }
         BadgedBox(badge = { if (badge > 0) Badge { Text(badge.toString()) } }) {
@@ -656,7 +657,7 @@ fun BasilShell(
                             selectedTab == BasilTab.MORE && morePage == MorePage.RECIPES -> "Recipes"
                             selectedTab == BasilTab.MORE && morePage == MorePage.CHORES -> "Chores"
                             selectedTab == BasilTab.MORE && morePage == MorePage.DASHBOARDS -> "Dashboards"
-                            selectedTab == BasilTab.MORE && morePage == MorePage.RECENT -> "Recently added"
+                            selectedTab == BasilTab.MORE && morePage == MorePage.ACTIVITY -> "Activity"
                             selectedTab == BasilTab.MORE && morePage == MorePage.ENTITY -> entities.entity(entityId)?.label ?: "More"
                             else -> stringResource(tab = selectedTab)
                         }
@@ -824,9 +825,17 @@ fun BasilShell(
                                         onOpen = viewModel.more::openRecipe,
                                     )
                                 }
-                                MorePage.RECENT -> PullToRefresh(recent.isLoading, { viewModel.more.loadRecent(announce = true) }) {
-                                    RecentScreen(
-                                        state = recent,
+                                MorePage.ACTIVITY -> PullToRefresh(recent.isLoading || activityState.isLoading, { viewModel.more.loadActivity(announce = true) }) {
+                                    ActivityScreen(
+                                        state = activityState,
+                                        feed = features.activityFeed,
+                                        reviews = features.recentPage,
+                                        reviewCount = recent.count,
+                                        sourceIcon = { id -> navItems.firstOrNull { it.id == "entity/" + id.removePrefix("entity:") }?.selectedIcon },
+                                        onSource = viewModel.more::pickActivitySource,
+                                        onReview = viewModel.more::toggleNeedsALook,
+                                        onOlder = viewModel.more::loadOlderActivity,
+                                        recent = recent,
                                         groups = uiState.categories,
                                         locations = uiState.locations,
                                         onPick = viewModel.more::toggleRecentPick,
@@ -836,7 +845,7 @@ fun BasilShell(
                                         onEditFix = viewModel.more::editRecentFix,
                                         onCancelFix = viewModel.more::closeRecentFix,
                                         onSaveFix = viewModel.more::saveRecentFix,
-                                        onRetry = { viewModel.more.loadRecent() },
+                                        onRetry = { viewModel.more.loadActivity() },
                                     )
                                 }
                                 MorePage.DASHBOARDS -> PullToRefresh(dashboard.isLoading, { viewModel.more.loadDashboard(announce = true) }) {
