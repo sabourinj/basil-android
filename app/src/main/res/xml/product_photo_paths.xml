@@ -2,4 +2,6 @@
 <!-- Where a product photo waits between the camera app taking it and the upload job sending it -->
 <paths>
     <files-path name="product_photos" path="product_photos/" />
+    <!-- A photo of a recipe page, between the camera app taking it and Gemini reading it -->
+    <files-path name="recipe_photos" path="recipe_photos/" />
 </paths>

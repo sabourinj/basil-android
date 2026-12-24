@@ -1605,6 +1605,103 @@ class BasilViewModel(
         }
     }
 
+    // A recipe import under way: what it's doing now ("Gemini is reading the recipe…"), null when none is
+    private val _recipeImport = MutableStateFlow<String?>(null)
+    val recipeImport: StateFlow<String?> = _recipeImport.asStateFlow()
+
+    /** Whether Recipes' + can import a recipe: Basil Server saves it, and Gemini reads it. */
+    fun canImportRecipes(): Boolean =
+        more.features.value.recipeSteps && GeminiAccess.resolve(SecurePrefs.get(appContext)) != null
+
+    /**
+     * A recipe from photos of it or files (a picture, a PDF, a text file), as on Basil Web: Gemini reads it
+     * (RecipeImport has the prompt), Basil Server saves it with its ingredients matched to products, and
+     * the new recipe opens.
+     */
+    fun importRecipe(uris: List<android.net.Uri>) {
+        if (uris.isEmpty() || _recipeImport.value != null) return
+        if (needsServer("Importing a recipe")) return
+        _recipeImport.value = if (uris.size == 1) "Reading it…" else "Reading the ${uris.size} pages…"
+        viewModelScope.launch {
+            try {
+                val prefs = SecurePrefs.get(appContext)
+                val access = GeminiAccess.resolve(prefs) ?: throw IllegalStateException("Turn on Gemini AI in Settings to import a recipe.")
+                val parts = withContext(Dispatchers.IO) { uris.map { recipeAttachment(it) } }
+                if (parts.sumOf { it.second } > com.basil.grocyscanner.domain.model.RecipeImport.MAX_BYTES) {
+                    throw IllegalStateException("That's too much to send at once. Try fewer pages, or a smaller file.")
+                }
+                _recipeImport.value = "Gemini is reading the recipe…"
+                val products = uiState.value.allItems.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }
+                val reply = com.basil.grocyscanner.data.GeminiClient.shared.generateText(
+                    access,
+                    GeminiConfig.model(prefs),
+                    com.basil.grocyscanner.domain.model.RecipeImport.buildPrompt(products),
+                    schema = com.basil.grocyscanner.domain.model.RecipeImport.SCHEMA,
+                    attachments = parts.map { it.first },
+                )
+                val read = com.basil.grocyscanner.domain.model.RecipeImport.parse(reply)
+                val name = com.basil.grocyscanner.domain.model.RecipeImport.freeName(read.name, more.recipes.value.recipes.map { it.name })
+                _recipeImport.value = "Saving $name…"
+                val made = repository.createRecipeFromIdea(MealSuggestion(title = name, steps = read.steps, ingredients = read.ingredients), read.servings, null)
+                    .getOrThrow()
+                // The new recipe in Recipes, open, and any new products in stock
+                more.loadRecipes()
+                if (made.newProducts.isNotEmpty()) refreshBackend(silent = true)
+                more.openRecipe(made.recipeId)
+                val newOnes = when (made.newProducts.size) {
+                    0 -> ""
+                    1 -> ". New product for what's missing: ${made.newProducts.single()}"
+                    else -> ". New products for what's missing: ${made.newProducts.joinToString()}"
+                }
+                val left = if (made.leftOut.isEmpty()) "" else ". Left out as staples: ${made.leftOut.joinToString()}"
+                sheetState.update { it.copy(snackbarMessage = "Imported $name$newOnes$left") }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                sheetState.update { it.copy(snackbarMessage = "Couldn't import the recipe: ${e.localizedMessage ?: "Error"}") }
+            } finally {
+                _recipeImport.value = null
+                // A photo taken for it is done with
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    com.basil.grocyscanner.ui.more.recipePhotoDir(appContext).listFiles()?.forEach { it.delete() }
+                }
+            }
+        }
+    }
+
+    // A file as Gemini takes it, with its size: a picture shrunk to a readable JPEG, upright; a PDF as it
+    // is; a text file as text
+    private fun recipeAttachment(uri: android.net.Uri): Pair<com.basil.grocyscanner.data.GeminiAttachment, Int> {
+        val resolver = appContext.contentResolver
+        val type = resolver.getType(uri).orEmpty()
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("The file couldn't be read.")
+        // The name the file has where it came from ("Banana bread.pdf"), for its type when the app didn't say
+        val name = runCatching {
+            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+        return when {
+            type.startsWith("image/") -> {
+                val jpeg = com.basil.grocyscanner.work.ProductPictureWorker.shrink(bytes, com.basil.grocyscanner.domain.model.RecipeImport.MAX_PHOTO_EDGE)
+                    ?: throw IllegalStateException("The picture couldn't be read.")
+                com.basil.grocyscanner.data.GeminiAttachment.Inline("image/jpeg", jpeg) to jpeg.size
+            }
+            type == "application/pdf" || name.endsWith(".pdf", ignoreCase = true) ->
+                com.basil.grocyscanner.data.GeminiAttachment.Inline("application/pdf", bytes) to bytes.size
+            type.startsWith("text/") || Regex("""\.(txt|md|html?)$""", RegexOption.IGNORE_CASE).containsMatchIn(name) -> {
+                val words = bytes.toString(Charsets.UTF_8)
+                val plain = if (type.contains("html") || Regex("""\.html?$""", RegexOption.IGNORE_CASE).containsMatchIn(name)) {
+                    androidx.core.text.HtmlCompat.fromHtml(words, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT).toString()
+                } else {
+                    words
+                }
+                com.basil.grocyscanner.data.GeminiAttachment.Text("${name.substringAfterLast('/')}:\n${plain.take(200_000)}") to plain.length
+            }
+            else -> throw IllegalStateException("That isn't a picture, PDF or text file.")
+        }
+    }
+
     // The worker's last ideas and the dishes it drew for them, by title
     private fun lastMealIdeas(): Pair<List<MealSuggestion>, Map<String, java.io.File>> {
         val suggestions = MealIdeasWorker.lastReply(appContext)

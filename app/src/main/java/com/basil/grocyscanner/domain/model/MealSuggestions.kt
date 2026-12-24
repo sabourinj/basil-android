@@ -26,6 +26,8 @@ data class MealIngredient(
     // The stock item it's from, as Basil listed it; "" otherwise
     val stockItem: String = "",
     val from: String = FROM_STOCK,
+    // The rest of the recipe's line: "finely chopped", "optional" (an imported recipe's)
+    val note: String = "",
 ) {
     /** "6", "200 g", "½ cup": the amount as a person writes it; "" when it's to taste. */
     val amountText: String

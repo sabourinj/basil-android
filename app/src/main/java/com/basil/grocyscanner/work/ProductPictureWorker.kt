@@ -113,16 +113,16 @@ class ProductPictureWorker(context: Context, params: WorkerParameters) : Corouti
             }
         }
 
-        /** Re-encodes as a JPEG no bigger than [MAX_EDGE_PX] on its long side; null if it isn't a picture. */
-        internal fun shrink(bytes: ByteArray): ByteArray? {
+        /** Re-encodes as a JPEG no bigger than [maxEdge] on its long side, upright; null if it isn't a picture. */
+        internal fun shrink(bytes: ByteArray, maxEdge: Int = MAX_EDGE_PX): ByteArray? {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_EDGE_PX) sample *= 2
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxEdge) sample *= 2
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: return null
-            val scale = MAX_EDGE_PX.toFloat() / maxOf(decoded.width, decoded.height)
+            val scale = maxEdge.toFloat() / maxOf(decoded.width, decoded.height)
             val sized = if (scale < 1f) {
                 Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt(), (decoded.height * scale).toInt(), true)
             } else decoded
