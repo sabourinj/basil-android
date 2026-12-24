@@ -121,6 +121,24 @@ class RecipesTest {
     }
 
     @Test
+    fun `What can I make starts with the requested recipes, most wanted first, in stock or not, as on Basil Web`() {
+        val list = listOf(recipe(1, "Bread", RecipeReadiness.MISSING), recipe(2, "Toast", RecipeReadiness.UNKNOWN)) +
+            (3..9).map { recipe(it, "R$it", RecipeReadiness.READY) }
+        val requests = listOf(
+            com.basil.grocyscanner.domain.model.RecipeRequest(1, 2, mine = true, by = listOf("Sam")),
+            com.basil.grocyscanner.domain.model.RecipeRequest(5, 1, mine = false, by = listOf("Ava")),
+            com.basil.grocyscanner.domain.model.RecipeRequest(99, 1, mine = false, by = listOf("Ava")),  // not a recipe here
+        )
+        val picked = com.basil.grocyscanner.domain.model.Cookable.of(list, { id -> -id.toDouble() }, requests)
+        // Requested first (5 isn't offered twice), then ready ones, six in all
+        assertEquals(listOf(1, 5, 9, 8, 7, 6), picked.map { it.id })
+        assertEquals("Requested by Sam and you", com.basil.grocyscanner.domain.model.Cookable.note(picked[0], requests[0]))
+        // More requests than room: every requested one still shows
+        val many = (3..9).map { com.basil.grocyscanner.domain.model.RecipeRequest(it, 1, mine = false, by = listOf("Ava")) }
+        assertEquals((3..9).toList(), com.basil.grocyscanner.domain.model.Cookable.of(list, { 0.0 }, many).map { it.id })
+    }
+
+    @Test
     fun `ready recipes come first, then what uses things due soonest, then by name`() {
         val list = listOf(
             recipe(1, "Bread", RecipeReadiness.MISSING),

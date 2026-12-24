@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.StickyNote2
 import androidx.compose.material.icons.filled.Add
@@ -87,6 +90,8 @@ internal fun AddMealSheet(
     where: String?,
     recipes: List<Recipe>,
     recipesLoading: Boolean,
+    // Recipes people asked for (Basil Server): they come first, saying who asked
+    requests: List<com.basil.grocyscanner.domain.model.RecipeRequest> = emptyList(),
     stock: List<InventoryItem>,
     // Stock amounts are known (the user has Stock): products say what's in stock
     showStock: Boolean,
@@ -101,7 +106,7 @@ internal fun AddMealSheet(
     var amount by rememberSaveable { mutableDoubleStateOf(1.0) }
     var note by rememberSaveable { mutableStateOf("") }
 
-    val recipeChoices = remember(recipes, query) { PlanAddChoices.recipes(recipes, query) }
+    val recipeChoices = remember(recipes, query, requests) { PlanAddChoices.recipes(recipes, query, requests) }
     val productChoices = remember(stock, query) { PlanAddChoices.products(stock, query) }
     val leftoverChoices = remember(stock, day, query) {
         com.basil.grocyscanner.domain.model.Leftovers.stillGood(stock, day)
@@ -220,13 +225,16 @@ internal fun AddMealSheet(
                                 }
                             }
                             items(recipeChoices, key = { "r_${it.id}" }) { recipe ->
+                                val q = requests.firstOrNull { it.recipeId == recipe.id }
+                                val stockText = when {
+                                    recipe.missingCount == 0 -> "In stock"
+                                    (recipe.missingCount ?: 0) > 0 -> "Missing ${recipe.missingCount}"
+                                    else -> null
+                                }
                                 ChoiceRow(
                                     title = recipe.name,
-                                    sub = when {
-                                        recipe.missingCount == 0 -> "In stock"
-                                        (recipe.missingCount ?: 0) > 0 -> "Missing ${recipe.missingCount}"
-                                        else -> null
-                                    },
+                                    sub = listOfNotNull(q?.let { "Requested by ${it.who}" }, stockText).joinToString(" · ").ifEmpty { null },
+                                    subIcon = q?.let { if (q.mine) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp },
                                     imageUrl = recipe.pictureUrl,
                                     icon = Icons.Default.Restaurant,
                                     selected = recipe.id == pickedId,
@@ -320,6 +328,8 @@ private fun NoChoice(text: String) {
 private fun ChoiceRow(
     title: String,
     sub: String?,
+    // Before [sub]: a request's thumb, as on Basil Web
+    subIcon: ImageVector? = null,
     imageUrl: String?,
     icon: ImageVector,
     selected: Boolean,
@@ -376,12 +386,19 @@ private fun ChoiceRow(
                 overflow = TextOverflow.Ellipsis,
             )
             sub?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    subIcon?.let { ic ->
+                        Icon(ic, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

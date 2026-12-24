@@ -38,6 +38,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.outlined.TakeoutDining
@@ -102,6 +104,8 @@ fun MealIdeasCard(
     isLoading: Boolean,
     onSuggest: () -> Unit,
     cookable: List<com.basil.grocyscanner.domain.model.Recipe> = emptyList(),
+    // Recipes people asked for: their tiles say who
+    requests: List<com.basil.grocyscanner.domain.model.RecipeRequest> = emptyList(),
     onOpenRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)? = null,
     onPlanRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)? = null,
 ) {
@@ -139,7 +143,7 @@ fun MealIdeasCard(
                 Text("Suggest")
             }
         }
-        if (cookable.isNotEmpty()) CookableShelf(cookable, aiAvailable, isLoading, onSuggest, onOpenRecipe, onPlanRecipe)
+        if (cookable.isNotEmpty()) CookableShelf(cookable, requests, aiAvailable, isLoading, onSuggest, onOpenRecipe, onPlanRecipe)
     }
 }
 
@@ -150,6 +154,7 @@ fun MealIdeasCard(
 @Composable
 private fun CookableShelf(
     cookable: List<com.basil.grocyscanner.domain.model.Recipe>,
+    requests: List<com.basil.grocyscanner.domain.model.RecipeRequest>,
     aiAvailable: Boolean,
     isLoading: Boolean,
     onSuggest: () -> Unit,
@@ -215,7 +220,16 @@ private fun CookableShelf(
                 Column(modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp).weight(1f)) {
                     Text(recipe.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Text(com.basil.grocyscanner.domain.model.Cookable.note(recipe), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    val q = requests.firstOrNull { it.recipeId == recipe.id }
+                    Row(verticalAlignment = Alignment.Top) {
+                        q?.let {
+                            Icon(if (q.mine) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp).size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Text(com.basil.grocyscanner.domain.model.Cookable.note(recipe, q), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
                     Spacer(Modifier.weight(1f))
                     if (onPlanRecipe != null) FilledTonalButton(
                         onClick = { onPlanRecipe(recipe) },

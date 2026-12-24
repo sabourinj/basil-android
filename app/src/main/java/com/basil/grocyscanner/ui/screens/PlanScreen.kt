@@ -195,6 +195,8 @@ fun PlanScreen(
     canAdd: Boolean = true,
     recipes: List<com.basil.grocyscanner.domain.model.Recipe> = emptyList(),
     recipesLoading: Boolean = false,
+    // Recipes people asked for (Basil Server): first in What can I make? and the Add sheet
+    recipeRequests: List<com.basil.grocyscanner.domain.model.RecipeRequest> = emptyList(),
     onLoadRecipes: () -> Unit = {},
     // Stock amounts are known: product meals and choices say whether they're in stock
     showStock: Boolean = true,
@@ -235,7 +237,7 @@ fun PlanScreen(
     // What can I make? needs the recipes, and keeps its order while the app is open
     if (onOpenRecipe != null) LaunchedEffect(Unit) { if (recipes.isEmpty()) onLoadRecipes() }
     val shuffle = remember { mutableMapOf<Int, Double>() }
-    val cookable = remember(recipes) { com.basil.grocyscanner.domain.model.Cookable.of(recipes, { id -> shuffle.getOrPut(id) { Math.random() } }) }
+    val cookable = remember(recipes, recipeRequests) { com.basil.grocyscanner.domain.model.Cookable.of(recipes, { id -> shuffle.getOrPut(id) { Math.random() } }, recipeRequests) }
     // Leftovers sent to Grocy: their buttons stay off until the plan reloads without them
     var plannedLeftovers by remember { mutableStateOf(setOf<String>()) }
     var deleting by remember { mutableStateOf<MealPlanEntry?>(null) }
@@ -543,6 +545,7 @@ fun PlanScreen(
                                     isLoading = mealIdeas.isLoading,
                                     onSuggest = { onSuggestMeals(cards.slot) },
                                     cookable = if (onOpenRecipe != null) cookable else emptyList(),
+                                    requests = recipeRequests,
                                     onOpenRecipe = onOpenRecipe?.let { open -> { r -> open(r.id) } },
                                     onPlanRecipe = if (canAdd) ({ r -> placingRecipe = r to cards.slot }) else null,
                                 )
@@ -661,6 +664,7 @@ fun PlanScreen(
             where = target.slot?.let { periodLabel(MealPeriod(it.date, it.section?.id), sections, today) },
             recipes = recipes,
             recipesLoading = recipesLoading,
+            requests = recipeRequests,
             stock = stock,
             showStock = showStock,
             day = target.slot?.date ?: today,
