@@ -25,14 +25,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
@@ -321,7 +320,7 @@ fun RecipeSheet(
                     onClick = { onCookingMode(true) },
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_cooking_mode"),
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Cook step by step", modifier = Modifier.padding(start = 6.dp))
                 }
             } else if (state.steps != null && canEditSteps) {
@@ -348,7 +347,7 @@ fun RecipeSheet(
                     enabled = !state.isBusy,
                     modifier = Modifier.weight(1f).height(48.dp).testTag("recipe_plan"),
                 ) {
-                    Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.EventAvailable, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text("Plan it", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
                 }
             }
