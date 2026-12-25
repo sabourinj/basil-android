@@ -1237,6 +1237,7 @@ fun BasilShell(
             onSave = viewModel::saveEditedItem,
             // Deleting a product is setup: Manage on Stock
             onDelete = if (features.can("stock", "manage")) viewModel::deleteItem else null,
+            deleteImpact = { viewModel.deleteImpact(item) },
             onDismiss = viewModel::dismissEditItem,
             onPhotoTaken = viewModel::addProductPhoto,
             showBrand = uiState.settings.productBrand,

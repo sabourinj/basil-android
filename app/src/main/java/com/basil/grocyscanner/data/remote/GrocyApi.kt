@@ -1286,6 +1286,10 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     suspend fun deleteProduct(id: Int): GrocyReply = send(HttpMethod.Delete, "objects/products/$id")
 
+    // Any table's rows as plain JSON, e.g. objectRows("stock_log", listOf("product_id=5"))
+    suspend fun objectRows(entity: String, filters: List<String> = emptyList()): List<kotlinx.serialization.json.JsonObject> =
+        get("objects/$entity", filters)
+
     suspend fun getProduct(id: Int): GrocyProductDto = get("objects/products/$id")
 
     /** Whether [flag] is set on product [id]; see [GrocyProductDto.isFlagged]. */

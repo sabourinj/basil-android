@@ -2,6 +2,10 @@ package com.basil.grocyscanner.data.repository
 
 import com.basil.grocyscanner.domain.model.ProductDueRules
 import com.basil.grocyscanner.domain.model.ManualProduct
+import com.basil.grocyscanner.domain.model.DeleteImpact
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import com.basil.grocyscanner.domain.model.ManualProductDraft
 import com.basil.grocyscanner.domain.model.ManualProductRules
 import kotlinx.coroutines.launch
@@ -1496,6 +1500,37 @@ class GrocyInventoryDataSource(
         } catch (e: Exception) {
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
         }
+    }
+
+    /**
+     * What deleting [productId] takes with it besides its stock, for Delete's warning. A table this
+     * key can't read counts as nothing; null when the server can't be reached at all.
+     */
+    suspend fun deleteImpact(productId: Int): DeleteImpact? = try {
+        val api = createConfiguredClient(settingsStore.getCurrentSettings())
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                suspend fun rows(entity: String, vararg filters: String) =
+                    try { api.objectRows(entity, filters.toList()) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { emptyList() }
+                fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+                val pos = async { rows("recipes_pos", "product_id=$productId") }
+                val recipes = async { rows("recipes", "type=normal") }
+                val purchases = async { rows("stock_log", "product_id=$productId", "transaction_type=purchase", "undone=0") }
+                val plan = async { rows("meal_plan", "product_id=$productId", "type=product") }
+                val shop = async { rows("shopping_list", "product_id=$productId") }
+                val used = pos.await().mapNotNull { it.text("recipe_id") }.toSet()
+                DeleteImpact(
+                    recipes = recipes.await().filter { it.text("id") in used }.mapNotNull { it.text("name") }.sortedBy { it.lowercase() },
+                    purchases = purchases.await().size,
+                    mealPlan = plan.await().size,
+                    shopping = shop.await().size,
+                )
+            }
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        null
     }
 
     suspend fun deleteProductBarcode(id: Int): Result<Unit> {

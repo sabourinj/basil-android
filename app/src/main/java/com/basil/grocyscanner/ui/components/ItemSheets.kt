@@ -103,6 +103,8 @@ import com.basil.grocyscanner.R
 import com.basil.grocyscanner.domain.model.ExpirationHelper
 import com.basil.grocyscanner.domain.model.InventoryCategoryOption
 import com.basil.grocyscanner.domain.model.InventoryItem
+import com.basil.grocyscanner.domain.model.DeleteImpact
+import androidx.compose.runtime.LaunchedEffect
 import com.basil.grocyscanner.domain.model.InventoryLocationOption
 import com.basil.grocyscanner.domain.model.ItemCategory
 import com.basil.grocyscanner.domain.model.NO_LOCATION_LABEL
@@ -611,6 +613,8 @@ fun EditItemSheet(
     onSave: (InventoryItem, ProductDueRules?) -> Unit,
     // Null hides Delete: a user without Manage on Stock (Basil Server)
     onDelete: ((InventoryItem) -> Unit)?,
+    // What deleting takes with it besides stock (recipes, history...), read when Delete is tapped
+    deleteImpact: (suspend () -> DeleteImpact?)? = null,
     onDismiss: () -> Unit,
     // A photo taken for the product (its Grocy id, the JPEG's path); null hides the camera
     onPhotoTaken: ((productId: Int, path: String) -> Unit)? = null,
@@ -980,9 +984,17 @@ fun EditItemSheet(
         }
     }
 
+    // The warning, once what goes with the product has been read (null while reading)
+    var deleteWarning by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(confirmDelete) {
+        if (!confirmDelete) return@LaunchedEffect
+        deleteWarning = null
+        deleteWarning = (deleteImpact?.invoke() ?: DeleteImpact()).warning()
+    }
     if (confirmDelete) {
         DeleteProductPrompt(
             productName = name.ifBlank { item.name },
+            message = deleteWarning,
             onConfirm = {
                 confirmDelete = false
                 onDelete?.invoke(item)
@@ -1521,6 +1533,8 @@ fun QuantityStepperBox(
 @Composable
 private fun DeleteProductPrompt(
     productName: String,
+    // What goes with it; null while it's being read, and Delete waits
+    message: String?,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -1546,7 +1560,7 @@ private fun DeleteProductPrompt(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "This removes the product and all its stock. It can't be undone.",
+                text = message ?: "Checking what goes with it…",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -1567,6 +1581,7 @@ private fun DeleteProductPrompt(
                 ) { Text("Cancel") }
                 Button(
                     onClick = onConfirm,
+                    enabled = message != null,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = warning,
                         contentColor = MaterialTheme.colorScheme.onError,
