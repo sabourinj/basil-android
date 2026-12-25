@@ -788,6 +788,37 @@ class GrocyMapperTest {
     }
 
     @Test
+    fun mapper_countsOwnStockOnlyAndSkipsArchivedProducts() {
+        // As on web: Granola holds nothing itself (its children do, amount_aggregated 4), and
+        // Cream of Mushroom is archived with 1 left. Neither is in stock.
+        val products = listOf(
+            GrocyProductDto(id = 320, name = "Granola", locationId = 1),
+            GrocyProductDto(id = 321, name = "Maple Granola", locationId = 1, parentProductId = 320),
+            GrocyProductDto(id = 1364, name = "Cream of Mushroom", locationId = 1, active = 0),
+            GrocyProductDto(id = 12, name = "Rice", locationId = 1, active = 1),
+        )
+        val stock = listOf(
+            GrocyStockEntryDto(productId = 320, amount = 0.0, amountAggregated = 4.0),
+            GrocyStockEntryDto(productId = 321, amount = 4.0, amountAggregated = 4.0),
+            GrocyStockEntryDto(productId = 1364, amount = 1.0, amountAggregated = 1.0),
+            GrocyStockEntryDto(productId = 12, amount = 2.0, amountAggregated = 2.0),
+        )
+        val items = GrocyMapper.toDomainItems(
+            products = products,
+            stockEntries = stock,
+            locations = listOf(GrocyLocationDto(id = 1, name = "Pantry")),
+            productGroups = emptyList(),
+            quantityUnits = emptyList(),
+            productBarcodes = emptyList(),
+            settings = BasilSettings(),
+        )
+        assertEquals(0, items.first { it.id == "320" }.quantity)
+        assertEquals(4, items.first { it.id == "321" }.quantity)
+        assertEquals(2, items.first { it.id == "12" }.quantity)
+        assertTrue(items.none { it.id == "1364" })
+    }
+
+    @Test
     fun smartOptionRanker_pinsSelectedOptionAndRanksContextualMatchesFirst() {
         val locations = listOf(
             InventoryLocationOption(id = "1", name = "Attic", itemCount = 2),
