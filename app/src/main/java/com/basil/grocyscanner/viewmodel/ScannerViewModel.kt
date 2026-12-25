@@ -171,6 +171,10 @@ class ScannerViewModel(
             val isLeftover: Boolean = false,
             // Scanned in Consume's Open: one was opened, not used up (Undo is all it offers)
             val wasOpened: Boolean = false,
+            // Consumed from one stock entry, by its label: a weighed product's whole entry, which the
+            // result's amount can change ([unitShort] is its weight unit, "oz")
+            val consumedEntryId: String? = null,
+            val unitShort: String? = null,
         ) : AppState()
         data class Error(val error: String) : AppState()
         /**
@@ -750,7 +754,7 @@ class ScannerViewModel(
      * carries on with the purchase as for a product the lookup made: a photo asked for, Gemini's
      * shelf life (and group, when none was picked), then the stock added.
      */
-    fun createManualProduct(draft: ManualProductDraft) {
+    fun createManualProduct(draft: ManualProductDraft, photoPath: String? = null) {
         val creating = _state.value as? AppState.CreatingProduct ?: return
         if (creating.saving) return
         val maker = unknownProducts ?: return
@@ -778,9 +782,16 @@ class ScannerViewModel(
                 return@launch
             }
             var product = response.product
-            // Nothing to fetch a picture from: the photo prompt asks for one
+            // The photo taken in the sheet goes up; with none, the photo prompt asks for one
             lookupImageUrl = null
-            pictureForNewProduct(product)
+            val queue = enrichment
+            if (photoPath != null && queue != null) {
+                photoAskedFor.add(product.id)
+                queue.enqueueProductPicture(product.id, photoPath = photoPath)
+                _pendingPictures.value = _pendingPictures.value + (product.id to java.io.File(photoPath).toURI().toString())
+            } else {
+                pictureForNewProduct(product)
+            }
             if (geminiApiKey != null) {
                 _state.value = AppState.Loading("Analyzing product...", showGemini = true)
                 estimateNewProductDetails(
@@ -1082,7 +1093,7 @@ class ScannerViewModel(
     private suspend fun processFoundProduct(product: ProductDetails, knownPrice: Double? = null, amount: Double = 1.0, barcodeId: Int? = null, scannedBarcode: String? = null) {
         when (_currentMode.value) {
             AppMode.INVENTORY -> loadInventoryResult(product)
-            AppMode.CONSUME -> confirmAction(product.id, amount, null, null)
+            AppMode.CONSUME -> consumeScanned(product, amount, scannedBarcode)
             AppMode.PURCHASE -> {
                 // Both lookups at once rather than one after the other
                 val (doNotBuy, autoPrint) = coroutineScope {
@@ -1143,7 +1154,17 @@ class ScannerViewModel(
         }
     }
 
-    fun confirmAction(productId: Int, amount: Double, expireDate: String?, price: Double?, autoPrint: Boolean = false, scannedBarcode: String? = null) {
+    fun confirmAction(
+        productId: Int,
+        amount: Double,
+        expireDate: String?,
+        price: Double?,
+        autoPrint: Boolean = false,
+        scannedBarcode: String? = null,
+        // Consume from this one stock entry (a weighed product's label), its weight unit for the result
+        stockEntryId: String? = null,
+        unitShort: String? = null,
+    ) {
         if (offline("Changing stock")) return
         if (isProcessingAction) return
         isProcessingAction = true
@@ -1178,7 +1199,8 @@ class ScannerViewModel(
                 } else {
                     // Device location set: take it from there when there's enough there,
                     // otherwise let Grocy choose as usual (for the whole amount)
-                    val deviceId = _deviceLocationId.value
+                    // One entry named by its label comes from where that entry is
+                    val deviceId = _deviceLocationId.value.takeIf { stockEntryId == null }
                     val fromId = deviceId?.let { id ->
                         try {
                             DeviceLocation.forConsume(api.getStockEntries(productId), id, amount)
@@ -1187,7 +1209,7 @@ class ScannerViewModel(
                             null
                         }
                     }
-                    val result = api.consumeStock(productId, GrocyStockConsumeRequest(amount, spoiled = discarding, locationId = fromId))
+                    val result = api.consumeStock(productId, GrocyStockConsumeRequest(amount, spoiled = discarding, locationId = fromId, stockEntryId = stockEntryId))
                     // No id means no Undo button, rather than a button that can't work.
                     consumeTransactionId = result.firstNotNullOfOrNull { it.transactionId }
                     if (deviceId != null) {
@@ -1224,7 +1246,7 @@ class ScannerViewModel(
                     product = updatedData.product,
                     currentStock = remaining,
                     stockId = lastStockUuid,
-                    addedAmount = if (_currentMode.value == AppMode.PURCHASE) amount else 1.0,
+                    addedAmount = if (_currentMode.value == AppMode.PURCHASE || stockEntryId != null) amount else 1.0,
                     lastScannedBarcode = scannedBarcode,
                     lastPrice = price,
                     lastExpireDate = expireDate,
@@ -1234,6 +1256,8 @@ class ScannerViewModel(
                     freezeWarning = placement.freezeWarning,
                     isLeftover = leftover,
                     wasOpened = opening,
+                    consumedEntryId = stockEntryId.takeIf { !opening },
+                    unitShort = unitShort,
                 )
 
                 if (autoPrint && _currentMode.value == AppMode.PURCHASE) {
@@ -1312,6 +1336,81 @@ class ScannerViewModel(
                 showError("HTTP ${e.code}: Quantity change failed", e)
             } catch (e: Exception) {
                 showError("Connection Error: Quantity change failed", e)
+            } finally {
+                isProcessingAction = false
+            }
+        }
+    }
+
+    // The server's units, read once, to tell a weighed product (ounces, pounds...) from one counted in pieces
+    private var unitsCache: List<NewProductChoice>? = null
+
+    /** The weight unit [product] is stocked in; null when it's counted in pieces, or the server can't say. */
+    private suspend fun stockWeight(product: ProductDetails): com.basil.grocyscanner.domain.model.WeightUnit? {
+        val unitId = product.qu_id_stock ?: return null
+        val units = unitsCache ?: runCatching { api.getQuantityUnits() }.getOrNull()?.also { unitsCache = it } ?: return null
+        val unit = units.firstOrNull { it.id == unitId } ?: return null
+        return com.basil.grocyscanner.domain.model.Weights.unitOf(unit.name, unit.plural)
+    }
+
+    /**
+     * A Consume scan of [product]: its own stock entry label ([scannedBarcode] names one entry) uses
+     * up that entry's whole remaining amount when the product is weighed (a 19.2 oz tenderloin), which
+     * the result can change; otherwise [amount], as before. Open still opens one.
+     */
+    private suspend fun consumeScanned(product: ProductDetails, amount: Double, scannedBarcode: String?) {
+        val entryStockId = com.basil.grocyscanner.domain.model.Weights.stockEntryId(scannedBarcode)
+        if (entryStockId == null || _nextScan.value == NextScan.OPEN) {
+            confirmAction(product.id, amount, null, null)
+            return
+        }
+        val weight = stockWeight(product)
+        if (weight == null) {
+            confirmAction(product.id, amount, null, null)
+            return
+        }
+        val entry = runCatching { api.getStockEntries(product.id) }.getOrNull()?.firstOrNull { it.stock_id == entryStockId }
+        if (entry == null) {
+            // Used up or gone: Grocy says what's wrong, as for any consume
+            confirmAction(product.id, amount, null, null)
+            return
+        }
+        val whole = com.basil.grocyscanner.domain.model.Weights.consumeAmount(weighed = true, entryLabel = true, entryAmount = entry.amount)
+        confirmAction(product.id, whole, null, null, stockEntryId = entryStockId, unitShort = weight.short)
+    }
+
+    /**
+     * Changes how much of the stock entry a weighed label scan used up, to [total]: the consume is
+     * undone and booked again from the same entry, so its Undo still undoes all of it.
+     */
+    fun setConsumedAmount(total: Double) {
+        if (offline("Changing stock")) return
+        val success = _state.value as? AppState.Success ?: return
+        val entryId = success.consumedEntryId ?: return
+        val transactionId = success.transactionId ?: return
+        val product = success.product ?: return
+        if (total <= 0.0 || total == success.addedAmount || isProcessingAction) return
+        isProcessingAction = true
+        viewModelScope.launch {
+            _state.value = AppState.Loading("Updating amount...", showBasil = true)
+            try {
+                api.undoTransaction(transactionId)
+                val result = api.consumeStock(product.id, GrocyStockConsumeRequest(total, spoiled = success.message == "Discarded", stockEntryId = entryId))
+                val updated = api.getProductById(product.id)
+                val remaining = updated.stock_amount ?: 0.0
+                val stockStr = if (remaining % 1.0 == 0.0) remaining.toInt().toString() else remaining.toString()
+                _state.value = success.copy(
+                    stockMessage = "Remaining stock: $stockStr",
+                    product = updated.product,
+                    currentStock = remaining,
+                    addedAmount = total,
+                    transactionId = result.firstNotNullOfOrNull { it.transactionId },
+                    parentStock = fetchParentStock(updated.product, remaining),
+                )
+            } catch (e: GrocyHttpException) {
+                showError(if (e.code == 400) "There isn't that much left in it, so none was used." else "HTTP ${e.code}: Amount change failed", e)
+            } catch (e: Exception) {
+                showError("Connection Error: Amount change failed", e)
             } finally {
                 isProcessingAction = false
             }

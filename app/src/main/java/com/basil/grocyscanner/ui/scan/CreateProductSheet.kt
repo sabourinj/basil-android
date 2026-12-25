@@ -1,7 +1,10 @@
 package com.basil.grocyscanner.ui.scan
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,16 +21,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -40,15 +50,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.basil.grocyscanner.domain.model.ManualProduct
 import com.basil.grocyscanner.domain.model.ManualProductDraft
+import com.basil.grocyscanner.domain.model.NewProduct
 import com.basil.grocyscanner.domain.model.NewProductChoice
+import com.basil.grocyscanner.domain.model.NewProductOptions
+import com.basil.grocyscanner.domain.model.NewProductStock
+import com.basil.grocyscanner.domain.model.WeightConversion
+import com.basil.grocyscanner.domain.model.Weights
 import com.basil.grocyscanner.ui.components.ChoiceChip
 import com.basil.grocyscanner.ui.components.ChoiceChips
 import com.basil.grocyscanner.ui.components.PinnedFooterBox
@@ -57,36 +76,77 @@ import com.basil.grocyscanner.ui.sheetBelowHeader
 import com.basil.grocyscanner.ui.theme.BasilScrim
 import com.basil.grocyscanner.ui.theme.BasilSheet
 import com.basil.grocyscanner.viewmodel.ScannerViewModel.AppState
+import java.io.File
 
 // The group chips' "no group" choice: no group has this id
 private const val NO_GROUP = -1
 
 /**
- * Create product, for a scanned barcode no product has and the lookup didn't find: the barcode,
- * a name (required), a brand where the server has brands, and the product group, default
- * location and stock unit, each picked from the server's. A name another product has is refused
- * on grocy and only noted where the server allows duplicates (duplicate_names). With Gemini on, no group lets Gemini choose one, as it does for a looked-up
- * product. [onCreate] makes it and carries on with the purchase; the sheet stays open, saying
- * what went wrong, when the server refuses. A photo is asked for once it's made.
+ * Create product, for a scanned barcode no product has and the lookup didn't find: the product
+ * form with the barcode shown. [onCreate] makes it and carries on with the purchase; the sheet
+ * stays open, saying what went wrong, when the server refuses.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateProductSheet(
     state: AppState.CreatingProduct,
     aiFillsIn: Boolean,
-    onCreate: (ManualProductDraft) -> Unit,
+    onCreate: (ManualProductDraft, photoPath: String?) -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val options = state.options
-    val start = state.draft
-    var name by rememberSaveable(state.barcode) { mutableStateOf(start?.name.orEmpty()) }
-    var brand by rememberSaveable(state.barcode) { mutableStateOf(start?.brand.orEmpty()) }
+    ProductFormSheet(
+        barcode = state.barcode,
+        options = state.options,
+        start = state.draft,
+        saving = state.saving,
+        error = state.error,
+        aiFillsIn = aiFillsIn,
+        newProduct = null,
+        onSubmit = { draft, _, photo -> onCreate(draft, photo) },
+        onRetry = onRetry,
+        onDismiss = onDismiss,
+    )
+}
+
+/** New product's extras: whether a label prints on saving (label printing is set up). */
+data class NewProductMode(val printsLabels: Boolean)
+
+/**
+ * A product made by hand: for a scanned [barcode] no lookup knew (Create product), or with none
+ * ([barcode] null, [newProduct] given: New product, a roast for the freezer, say). It asks for a
+ * name (required), a brand where the server has brands, the product group, default location
+ * and stock unit, each picked from the server's, and a photo. A name another product has is
+ * refused on grocy and only noted where the server allows duplicates (duplicate_names). With
+ * Gemini on, no group lets Gemini choose one. New product adds an amount, the days until it's
+ * due and whether it goes into stock, and says on its button when it'll print a label.
+ * [onSubmit] gets the product, its stock (New product with Add to stock on) and the photo.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProductFormSheet(
+    barcode: String?,
+    options: NewProductOptions?,
+    start: ManualProductDraft?,
+    saving: Boolean,
+    error: String?,
+    aiFillsIn: Boolean,
+    newProduct: NewProductMode?,
+    onSubmit: (ManualProductDraft, NewProductStock?, photoPath: String?) -> Unit,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val key = barcode ?: "new"
+    var name by rememberSaveable(key) { mutableStateOf(start?.name.orEmpty()) }
+    var brand by rememberSaveable(key) { mutableStateOf(start?.brand.orEmpty()) }
     // Picked ids; null until the options are in and give a starting choice
-    var groupId by rememberSaveable(state.barcode) { mutableStateOf<Int?>(null) }
-    var locationId by rememberSaveable(state.barcode) { mutableStateOf<Int?>(null) }
-    var unitId by rememberSaveable(state.barcode) { mutableStateOf<Int?>(null) }
-    var seeded by rememberSaveable(state.barcode) { mutableStateOf(false) }
+    var groupId by rememberSaveable(key) { mutableStateOf<Int?>(null) }
+    var locationId by rememberSaveable(key) { mutableStateOf<Int?>(null) }
+    var unitId by rememberSaveable(key) { mutableStateOf<Int?>(null) }
+    var seeded by rememberSaveable(key) { mutableStateOf(false) }
+    var photoPath by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var amountText by rememberSaveable(key) { mutableStateOf("1") }
+    var daysText by rememberSaveable(key) { mutableStateOf(NewProduct.DEFAULT_DUE_DAYS.toString()) }
+    var addToStock by rememberSaveable(key) { mutableStateOf(true) }
     LaunchedEffect(start) {
         if (start != null && !seeded) {
             seeded = true
@@ -97,15 +157,30 @@ fun CreateProductSheet(
         }
     }
     val focus = remember { FocusRequester() }
-    val saving = state.saving
     val ready = options != null && !saving
-    val canCreate = ready && ManualProduct.nameError(name) == null &&
+    val stockFieldsOk = newProduct == null || !addToStock ||
+        (NewProduct.amountError(amountText) == null && NewProduct.daysError(daysText) == null)
+    val canCreate = ready && ManualProduct.nameError(name) == null && stockFieldsOk &&
         (options?.locations.isNullOrEmpty() || locationId != null)
     val submit = {
         if (canCreate) {
-            onCreate(ManualProductDraft(state.barcode, name, groupId, locationId, unitId, brand.takeIf { options?.rules?.brand == true }.orEmpty()))
+            val draft = ManualProductDraft(
+                barcode = barcode.orEmpty(),
+                name = name,
+                groupId = groupId,
+                locationId = locationId,
+                unitId = unitId,
+                brand = brand.takeIf { options?.rules?.brand == true }.orEmpty(),
+            )
+            val stock = if (newProduct != null && addToStock) {
+                NewProductStock(NewProduct.parseAmount(amountText) ?: NewProduct.DEFAULT_AMOUNT, NewProduct.parseDays(daysText))
+            } else {
+                null
+            }
+            onSubmit(draft, stock, photoPath)
         }
     }
+    val prints = newProduct?.printsLabels == true
 
     ModalBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -130,10 +205,10 @@ fun CreateProductSheet(
                     if (saving) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(if (prints) Icons.Default.Print else Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text("Create")
+                    Text(if (newProduct == null) "Create" else NewProduct.buttonLabel(addToStock, prints))
                 }
             }
         }) { footerSpace ->
@@ -144,19 +219,27 @@ fun CreateProductSheet(
                     .padding(bottom = 16.dp + footerSpace),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Column {
-                    Text("Create product", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        "Barcode ${state.barcode}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    PhotoTile(
+                        path = photoPath,
+                        name = name,
+                        enabled = !saving,
+                        onPhoto = { photoPath = it },
                     )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(if (newProduct == null) "Create product" else "New product", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            if (barcode != null) "Barcode $barcode" else "No barcode: its label is what gets scanned",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(ManualProduct.NAME_MAX) },
                     label = { Text("Name") },
-                    placeholder = { Text("Oat milk") },
+                    placeholder = { Text(if (newProduct == null) "Oat milk" else "Beef roast") },
                     singleLine = true,
                     enabled = !saving,
                     keyboardOptions = KeyboardOptions(
@@ -187,8 +270,8 @@ fun CreateProductSheet(
                         .testTag("create_product_brand"),
                 )
                 when {
-                    options == null && state.error != null -> {
-                        Text(state.error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    options == null && error != null -> {
+                        Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = onRetry) { Text("Try again") }
                     }
                     options == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -196,6 +279,18 @@ fun CreateProductSheet(
                         Text("Reading groups, locations and units...", style = MaterialTheme.typography.bodyMedium)
                     }
                     else -> {
+                        if (newProduct != null) StockFields(
+                            addToStock = addToStock,
+                            onAddToStock = { addToStock = it },
+                            amountText = amountText,
+                            onAmount = { amountText = it.take(8) },
+                            daysText = daysText,
+                            onDays = { daysText = it.filter(Char::isDigit).take(4) },
+                            enabled = !saving,
+                            unit = options.units.firstOrNull { it.id == unitId },
+                            units = options.units,
+                            conversions = options.conversions,
+                        )
                         val noGroup = if (aiFillsIn) "Let Gemini choose" else "None"
                         FoldedChoice(
                             title = "Product group",
@@ -206,7 +301,7 @@ fun CreateProductSheet(
                             testTagPrefix = "create_product_group",
                         )
                         if (options.locations.isNotEmpty()) FoldedChoice(
-                            title = "Default location",
+                            title = if (newProduct != null && addToStock) "Location" else "Default location",
                             choices = options.locations,
                             selected = locationId,
                             enabled = !saving,
@@ -221,13 +316,12 @@ fun CreateProductSheet(
                             onSelect = { unitId = it },
                             testTagPrefix = "create_product_unit",
                         )
-                        Text(
-                            if (aiFillsIn) "Gemini fills in how long it keeps. You can add a photo once it's made."
-                            else "You can add a photo once it's made.",
+                        if (aiFillsIn) Text(
+                            "Gemini fills in how long it keeps.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        state.error?.let {
+                        error?.let {
                             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -238,6 +332,127 @@ fun CreateProductSheet(
 
     // The name takes the keyboard straight away
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+}
+
+/** New product's Add to stock switch, and with it on, how many and the days until it's due. */
+@Composable
+private fun StockFields(
+    addToStock: Boolean,
+    onAddToStock: (Boolean) -> Unit,
+    amountText: String,
+    onAmount: (String) -> Unit,
+    daysText: String,
+    onDays: (String) -> Unit,
+    enabled: Boolean,
+    // The stock unit picked: a weight (Ounce, Pound...) asks for the weight, with a helper in its companion unit
+    unit: NewProductChoice? = null,
+    units: List<NewProductChoice> = emptyList(),
+    conversions: List<WeightConversion> = emptyList(),
+) {
+    val weight = unit?.let { Weights.unitOf(it.name, it.plural) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Add to stock", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Switch(
+                checked = addToStock,
+                onCheckedChange = onAddToStock,
+                enabled = enabled,
+                modifier = Modifier.testTag("new_product_add_to_stock"),
+            )
+        }
+        if (addToStock) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val amountError = NewProduct.amountError(amountText)
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = onAmount,
+                label = { Text(if (weight != null) "Weight (${weight.short})" else "Amount") },
+                singleLine = true,
+                enabled = enabled,
+                isError = amountError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                modifier = Modifier.weight(1f).testTag("new_product_amount"),
+            )
+            val daysError = NewProduct.daysError(daysText)
+            OutlinedTextField(
+                value = daysText,
+                onValueChange = onDays,
+                label = { Text("Due after (days)") },
+                placeholder = { Text("Never") },
+                singleLine = true,
+                enabled = enabled,
+                isError = daysError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                modifier = Modifier.weight(1f).testTag("new_product_due_days"),
+            )
+        }
+        // Typed in the other unit (1.2 lb for an ounce product), the weight fills in, by the server's
+        // conversion when it has one, else the standard factor; the amount stored is in the stock unit
+        if (addToStock && weight != null && unit != null) {
+            val other = weight.companion
+            val otherChoice = units.firstOrNull { Weights.unitOf(it.name, it.plural) == other }
+            val factor = remember(unit.id, otherChoice?.id, conversions) {
+                otherChoice?.let { Weights.factor(it.id, unit.id, conversions, other, weight) } ?: (other.grams / weight.grams)
+            }
+            var otherText by rememberSaveable(unit.id) { mutableStateOf("") }
+            OutlinedTextField(
+                value = otherText,
+                onValueChange = { typed ->
+                    otherText = typed.take(8)
+                    typed.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { value ->
+                        onAmount(Weights.format(Weights.convert(value, factor)))
+                    }
+                },
+                label = { Text("Or in ${other.short}") },
+                singleLine = true,
+                enabled = enabled,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                supportingText = { Text("1 ${other.short} = ${Weights.format(Weights.convert(1.0, factor))} ${weight.short}") },
+                modifier = Modifier.fillMaxWidth().testTag("new_product_weight_helper"),
+            )
+        }
+    }
+}
+
+/** The product's photo, taken or chosen now and sent once it's made; a tap offers both. */
+@Composable
+private fun PhotoTile(path: String?, name: String, enabled: Boolean, onPhoto: (String?) -> Unit) {
+    val takePhoto = rememberProductPhotoCapture(productId = 0, productName = name, onPhotoTaken = { onPhoto(it) }, announce = false)
+    val choosePhoto = rememberProductPhotoPick(productId = 0, productName = name, onPhotoTaken = { onPhoto(it) }, announce = false)
+    var choosing by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .clickable(enabled = enabled, onClickLabel = "Add a photo", onClick = { choosing = true })
+            .testTag("create_product_photo"),
+    ) {
+        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+            DropdownMenuItem(
+                text = { Text("Take photo") },
+                leadingIcon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
+                onClick = { choosing = false; takePhoto() },
+            )
+            DropdownMenuItem(
+                text = { Text("Choose from gallery") },
+                leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                onClick = { choosing = false; choosePhoto() },
+            )
+            if (path != null) DropdownMenuItem(
+                text = { Text("Remove photo") },
+                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                onClick = { choosing = false; onPhoto(null) },
+            )
+        }
+        Box(
+            modifier = Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (path != null) {
+                AsyncImage(model = File(path), contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            } else {
+                Icon(Icons.Default.PhotoCamera, contentDescription = "Add a photo", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 /**

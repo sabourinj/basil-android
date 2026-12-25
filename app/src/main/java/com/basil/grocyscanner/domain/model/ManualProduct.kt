@@ -1,7 +1,7 @@
 package com.basil.grocyscanner.domain.model
 
 /** One of the server's product groups, locations or units, as the Create product sheet lists it. */
-data class NewProductChoice(val id: Int, val name: String)
+data class NewProductChoice(val id: Int, val name: String, val plural: String? = null)
 
 /** What the Create product sheet picks from: the server's groups, locations and units, by name. */
 data class NewProductOptions(
@@ -9,6 +9,8 @@ data class NewProductOptions(
     val locations: List<NewProductChoice>,
     val units: List<NewProductChoice>,
     val rules: ManualProductRules = ManualProductRules(),
+    // The server's unit conversions, for New product's weight helper (lb typed for an oz product)
+    val conversions: List<WeightConversion> = emptyList(),
 )
 
 /**
@@ -130,4 +132,96 @@ object ManualProduct {
      */
     fun geminiKeepsGroup(draft: ManualProductDraft): Boolean = draft.groupId != null
     fun geminiKeepsLocation(draft: ManualProductDraft): Boolean = draft.locationId != null
+}
+
+/** New product's stock: [amount] of it, due [dueDays] from today (null: never due). */
+data class NewProductStock(val amount: Double, val dueDays: Int?)
+
+/**
+ * What New product did: the product made, [added] of it in stock at [locationName] (null when
+ * it wasn't added), due [due], and whether its label printed (null when none was asked for).
+ */
+data class NewProductOutcome(
+    val productId: Int,
+    val name: String,
+    val added: Double? = null,
+    val locationName: String? = null,
+    val due: java.time.LocalDate? = null,
+    val labelPrinted: Boolean? = null,
+)
+
+/**
+ * The rules of New product, a product with no barcode (a roast for the freezer, meat from the
+ * butcher) made from the Scan or Stock screen: the Create product sheet with no barcode, plus how
+ * many, when it's due and whether it goes into stock, and a label printed where label printing is
+ * set up. Basil Web and iOS ask for the same.
+ */
+object NewProduct {
+    const val DEFAULT_AMOUNT = 1.0
+    const val DEFAULT_DUE_DAYS = 7
+    const val MAX_DUE_DAYS = 3650
+    const val MAX_AMOUNT = 99999.0
+
+    // Grocy's "never due"
+    val NEVER_DUE: java.time.LocalDate = java.time.LocalDate.of(2999, 12, 31)
+
+    /** Which label a save prints: the new stock entry's, the product's, or none. */
+    enum class LabelTarget { STOCK_ENTRY, PRODUCT, NONE }
+
+    /**
+     * The stock entry's label when it goes into stock, which is what's scanned later; the
+     * product's when it doesn't; none where label printing isn't set up.
+     */
+    fun printTarget(addToStock: Boolean, printsLabels: Boolean): LabelTarget = when {
+        !printsLabels -> LabelTarget.NONE
+        addToStock -> LabelTarget.STOCK_ENTRY
+        else -> LabelTarget.PRODUCT
+    }
+
+    /** The save button's words: it says when it'll print. */
+    fun buttonLabel(addToStock: Boolean, printsLabels: Boolean): String = when {
+        printsLabels -> "Add & print label"
+        addToStock -> "Add to stock"
+        else -> "Create"
+    }
+
+    /** The amount typed, when it's a number above 0 (a comma for the decimal point too); else null. */
+    fun parseAmount(text: String): Double? =
+        text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 && it <= MAX_AMOUNT }
+
+    /** What's wrong with the amount typed; null when it'll do. */
+    fun amountError(text: String): String? =
+        if (parseAmount(text) == null) "Enter an amount above 0." else null
+
+    /** Days typed for Due after: blank is never due (null); otherwise 0 (today) up to ten years. */
+    fun parseDays(text: String): Int? = text.trim().toIntOrNull()?.takeIf { it in 0..MAX_DUE_DAYS }
+
+    /** What's wrong with the days typed; null when they'll do, blank included. */
+    fun daysError(text: String): String? =
+        if (text.isNotBlank() && parseDays(text) == null) "Enter days from 0 to $MAX_DUE_DAYS, or leave it blank." else null
+
+    /** The due date [days] from [today]; null for never due. */
+    fun dueDate(today: java.time.LocalDate, days: Int?): java.time.LocalDate? = days?.let { today.plusDays(it.toLong()) }
+
+    /** The sheet's start: the name searched for (Stock's empty state), with Create product's choices. */
+    fun startingDraft(name: String, options: NewProductOptions, deviceLocationId: Int?): ManualProductDraft =
+        ManualProduct.startingDraft("", options, deviceLocationId).copy(name = name.trim().take(ManualProduct.NAME_MAX))
+
+    /** What the message says once it's saved: what went where, when it's due, and the label. */
+    fun message(outcome: NewProductOutcome, formatDate: (java.time.LocalDate) -> String): String {
+        val parts = mutableListOf<String>()
+        parts += if (outcome.added != null) {
+            val amount = outcome.added.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+            "Added $amount ${outcome.name}" + (outcome.locationName?.let { " to $it" } ?: "")
+        } else {
+            "Created ${outcome.name}"
+        }
+        outcome.due?.let { parts += "due ${formatDate(it)}" }
+        when (outcome.labelPrinted) {
+            true -> parts += "label printing"
+            false -> parts += "the label didn't print"
+            null -> Unit
+        }
+        return parts.joinToString(", ").replaceFirst(", label", " · label").replaceFirst(", the label", " · the label")
+    }
 }

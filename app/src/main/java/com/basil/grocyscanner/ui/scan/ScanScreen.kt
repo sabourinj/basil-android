@@ -522,7 +522,18 @@ fun ScanScreen(
         )
         is AppState.Success -> {
             val stockId = s.stockId
-            if (showQuantityPrompt && s.product != null && stockId != null) {
+            if (showQuantityPrompt && s.product != null && s.consumedEntryId != null) {
+                ConsumedWeightPrompt(
+                    productName = s.product.name,
+                    initial = s.addedAmount,
+                    unitShort = s.unitShort.orEmpty(),
+                    onConfirm = { total ->
+                        showQuantityPrompt = false
+                        viewModel.setConsumedAmount(total)
+                    },
+                    onCancel = { showQuantityPrompt = false },
+                )
+            } else if (showQuantityPrompt && s.product != null && stockId != null) {
                 QuantityPrompt(
                     title = "Quantity Purchased",
                     question = "How many of this item did you buy?",
@@ -1142,6 +1153,12 @@ private fun ColumnScope.SuccessSheetContent(
                 add(SheetAction("Undo", Icons.AutoMirrored.Filled.Undo, false) { viewModel.undoConsume() })
             }
         } else if (currentMode == AppMode.CONSUME && !state.isUndone && !state.isLeftover) {
+            // A weighed product's whole entry, used up from its label: the amount can change
+            if (state.consumedEntryId != null && state.transactionId != null) {
+                val used = com.basil.grocyscanner.domain.model.Weights.format(state.addedAmount)
+                val unit = state.unitShort.orEmpty()
+                add(SheetAction("Qty", null, false, description = "Used: $used $unit, change", badge = "×$used", onClick = onChangeQuantity))
+            }
             if (state.transactionId != null) {
                 add(SheetAction("Undo", Icons.AutoMirrored.Filled.Undo, false) { viewModel.undoConsume() })
             }
@@ -1212,6 +1229,39 @@ private fun ProductNotFoundContent(
         Spacer(modifier = Modifier.width(8.dp))
         Text("Create product")
     }
+}
+
+/** How much of a weighed stock entry was used, typed as a weight with decimals (19.2 oz). */
+@Composable
+private fun ConsumedWeightPrompt(
+    productName: String,
+    initial: Double,
+    unitShort: String,
+    onConfirm: (Double) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var text by remember { mutableStateOf(com.basil.grocyscanner.domain.model.Weights.format(initial)) }
+    val value = com.basil.grocyscanner.domain.model.NewProduct.parseAmount(text)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("How much was used?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(productName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(8) },
+                    label = { Text(if (unitShort.isNotBlank()) "Weight ($unitShort)" else "Amount") },
+                    singleLine = true,
+                    isError = value == null,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth().testTag("consumed_weight"),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { value?.let(onConfirm) }, enabled = value != null) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
 }
 
 /** "Scan result stays on screen" set to Forever: no countdown; X or the next scan clears it. */

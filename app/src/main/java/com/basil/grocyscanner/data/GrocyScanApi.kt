@@ -136,7 +136,7 @@ class GrocyScanApi(private val api: GrocyApi) {
 
     /** The server's quantity units, for a new product's stock unit. */
     suspend fun getQuantityUnits(): List<com.basil.grocyscanner.domain.model.NewProductChoice> =
-        api.getQuantityUnits().map { com.basil.grocyscanner.domain.model.NewProductChoice(it.id, it.name) }
+        api.getQuantityUnits().map { com.basil.grocyscanner.domain.model.NewProductChoice(it.id, it.name, it.namePlural) }
 
     suspend fun addToShoppingList(productId: Int, amount: Double = 1.0) {
         api.addProductToShoppingList(GrocyShoppingListAddProductRequest(productId = productId, productAmount = amount)).orThrow()

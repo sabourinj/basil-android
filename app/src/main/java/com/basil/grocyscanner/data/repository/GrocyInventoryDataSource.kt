@@ -8,6 +8,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import com.basil.grocyscanner.domain.model.ManualProductDraft
 import com.basil.grocyscanner.domain.model.ManualProductRules
+import com.basil.grocyscanner.domain.model.NewProduct
+import com.basil.grocyscanner.domain.model.NewProductChoice
+import com.basil.grocyscanner.domain.model.NewProductOptions
+import com.basil.grocyscanner.domain.model.NewProductOutcome
+import com.basil.grocyscanner.domain.model.NewProductStock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
@@ -502,45 +507,7 @@ class GrocyInventoryDataSource(
             val productId = syncMutex.withLock {
                 // Fresh: the scan just found nothing, but someone may have added it since
                 val snapshot = fetchAndStoreSnapshotLocked(api, settings)
-                val barcodeOwner = snapshot.barcodesByProductId.entries.firstOrNull { (_, codes) ->
-                    codes.any { it.barcode.trim().equals(clean.barcode, ignoreCase = true) }
-                }?.key
-                if (barcodeOwner != null) {
-                    val owner = snapshot.productsById[barcodeOwner]?.name ?: "another product"
-                    throw IllegalStateException("$owner already has this barcode.")
-                }
-                ManualProduct.nameRefusal(clean.name, snapshot.productsById.values.map { it.name }, settings.duplicateNames)
-                    ?.let { throw IllegalStateException(it) }
-                val locationId = resolveGrocyLocationId(snapshot, clean.locationId, null)
-                val unitId = clean.unitId?.takeIf { id -> snapshot.quantityUnits.any { it.id == id } }
-                    ?: resolveQuantityUnitId("", null, snapshot.quantityUnits)
-                val groupId = clean.groupId?.takeIf { id -> snapshot.productGroups.any { it.id == id } }
-                val preferGrocy4 = snapshot.productsById.isEmpty() ||
-                    snapshot.productsById.values.any { it.quIdConsume != null || it.quIdPrice != null }
-                val id = withContext(Dispatchers.IO) {
-                    createProductWithFallback(
-                        api = api,
-                        name = clean.name,
-                        description = null,
-                        locationId = locationId,
-                        productGroupId = groupId,
-                        quantityUnitId = unitId,
-                        // No minimum: a scanned product only warns about low stock once someone sets one
-                        minStockAmount = 0,
-                        preferGrocy4Units = preferGrocy4,
-                        brand = clean.brand.takeIf { settings.productBrand },
-                    )
-                }
-                try {
-                    withContext(Dispatchers.IO) {
-                        api.createProductBarcode(GrocyCreateBarcodeRequest(productId = id, barcode = clean.barcode, amount = 1.0))
-                    }
-                } catch (e: Exception) {
-                    // A product the scan can't find again is no use: take it back out
-                    if (e is CancellationException) throw e
-                    withContext(Dispatchers.IO) { runCatching { api.deleteProduct(id) } }
-                    throw e
-                }
+                val id = createProductLocked(api, settings, snapshot, clean)
                 fetchAndStoreSnapshotLocked(api, settings)
                 id
             }
@@ -552,6 +519,163 @@ class GrocyInventoryDataSource(
         } catch (e: Exception) {
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
         }
+    }
+
+    /**
+     * New product, with no barcode (a roast for the freezer, meat from the butcher): [draft]'s
+     * product, made as Create product makes one, then with [stock] its amount added at its
+     * location, due [NewProductStock.dueDays] from today, and with [print] a label: the new
+     * stock entry's, which is what gets scanned later, or with no stock the product's. Stock
+     * that can't be added takes the product back out, so trying again doesn't make two. A
+     * label that won't print doesn't undo anything; the outcome says so.
+     */
+    suspend fun createNewProduct(draft: ManualProductDraft, stock: NewProductStock?, print: Boolean): Result<NewProductOutcome> {
+        return try {
+            val clean = ManualProduct.clean(draft.copy(barcode = ""))
+            ManualProduct.nameError(clean.name)?.let { throw IllegalArgumentException(it) }
+            stock?.let { require(it.amount > 0.0) { "The amount has to be more than 0." } }
+            val settings = settingsStore.getCurrentSettings()
+            val api = createConfiguredClient(settings)
+            val outcome = syncMutex.withLock {
+                val snapshot = fetchAndStoreSnapshotLocked(api, settings)
+                val productId = createProductLocked(api, settings, snapshot, clean)
+                val locationId = resolveGrocyLocationId(snapshot, clean.locationId, null)
+                val due = stock?.let { NewProduct.dueDate(LocalDate.now(), it.dueDays) }
+                withContext(Dispatchers.IO) {
+                    // Its own due days become the product's, for the next one bought
+                    stock?.dueDays?.let { days ->
+                        runCatching {
+                            api.updateProductRaw(productId, jsonFields(mapOf("default_best_before_days" to days), keepNulls = false)).isSuccessful
+                        }
+                    }
+                    var entryId: Int? = null
+                    if (stock != null) {
+                        val added = readWriteOutcome(
+                            api.addStock(
+                                productId,
+                                GrocyStockAddRequest(
+                                    amount = stock.amount,
+                                    bestBeforeDate = (due ?: NewProduct.NEVER_DUE).toString(),
+                                    transactionType = "purchase",
+                                    locationId = locationId,
+                                ),
+                            ),
+                        )
+                        if (!added.isSuccessful) {
+                            runCatching { api.deleteProduct(productId).isSuccessful }
+                            ensureWriteSuccess(added, "Couldn't add it to stock")
+                        }
+                        entryId = runCatching { api.getProductStockEntries(productId).firstOrNull()?.id }.getOrNull()
+                    }
+                    val printed = if (!print) null else runCatching {
+                        val reply = when (NewProduct.printTarget(addToStock = stock != null, printsLabels = true)) {
+                            NewProduct.LabelTarget.STOCK_ENTRY -> entryId?.let { api.printStockEntryLabel(it) }
+                            NewProduct.LabelTarget.PRODUCT -> api.printProductLabel(productId)
+                            NewProduct.LabelTarget.NONE -> null
+                        }
+                        reply?.let { readWriteOutcome(it).isSuccessful } ?: false
+                    }.getOrDefault(false)
+                    NewProductOutcome(
+                        productId = productId,
+                        name = clean.name,
+                        added = stock?.amount,
+                        locationName = snapshot.locations.firstOrNull { it.id == locationId }?.name,
+                        due = due,
+                        labelPrinted = printed,
+                    )
+                }.also { fetchAndStoreSnapshotLocked(api, settings) }
+            }
+            Result.success(outcome)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    /** What the New product sheet picks from, from Grocy as last read (read now if it never was). */
+    suspend fun newProductOptions(): Result<NewProductOptions> {
+        return try {
+            val settings = settingsStore.getCurrentSettings()
+            val api = createConfiguredClient(settings)
+            val snapshot = syncMutex.withLock { lastSnapshot ?: fetchAndStoreSnapshotLocked(api, settings) }
+            // For the weight helper; without them it falls back to the standard factors
+            val conversions = withContext(Dispatchers.IO) { runCatching { api.getUnitConversions() }.getOrDefault(emptyList()) }
+                .mapNotNull { c -> c.factor?.let { com.basil.grocyscanner.domain.model.WeightConversion(c.productId, c.fromQuId, c.toQuId, it) } }
+            Result.success(
+                NewProductOptions(
+                    groups = ManualProduct.sorted(snapshot.productGroups.map { NewProductChoice(it.id, it.name) }),
+                    locations = ManualProduct.sorted(snapshot.locations.map { NewProductChoice(it.id, it.name) }),
+                    units = ManualProduct.sorted(snapshot.quantityUnits.map { NewProductChoice(it.id, it.name, it.namePlural) }),
+                    conversions = conversions,
+                    rules = ManualProductRules(
+                        brand = settings.productBrand,
+                        duplicateNames = settings.duplicateNames,
+                        existingNames = snapshot.productsById.values.map { it.name },
+                    ),
+                ),
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    /**
+     * Makes [clean]'s product, under [syncMutex] with a fresh [snapshot], and its barcode when it
+     * has one. A location or unit the server no longer has falls back as a looked-up product's
+     * does; a group it no longer has is left off. Refused, in words, when another product has the
+     * barcode, or the name where the server wants names unique (grocy; Basil Server before
+     * duplicate_names). Its brand is saved where the server has brands. Gives the product's id.
+     */
+    private suspend fun createProductLocked(api: GrocyApi, settings: BasilSettings, snapshot: GrocySnapshot, clean: ManualProductDraft): Int {
+        if (clean.barcode.isNotEmpty()) {
+            val barcodeOwner = snapshot.barcodesByProductId.entries.firstOrNull { (_, codes) ->
+                codes.any { it.barcode.trim().equals(clean.barcode, ignoreCase = true) }
+            }?.key
+            if (barcodeOwner != null) {
+                val owner = snapshot.productsById[barcodeOwner]?.name ?: "another product"
+                throw IllegalStateException("$owner already has this barcode.")
+            }
+        }
+        ManualProduct.nameRefusal(clean.name, snapshot.productsById.values.map { it.name }, settings.duplicateNames)
+            ?.let { throw IllegalStateException(it) }
+        val locationId = resolveGrocyLocationId(snapshot, clean.locationId, null)
+        val unitId = clean.unitId?.takeIf { id -> snapshot.quantityUnits.any { it.id == id } }
+            ?: resolveQuantityUnitId("", null, snapshot.quantityUnits)
+        val groupId = clean.groupId?.takeIf { id -> snapshot.productGroups.any { it.id == id } }
+        val preferGrocy4 = snapshot.productsById.isEmpty() ||
+            snapshot.productsById.values.any { it.quIdConsume != null || it.quIdPrice != null }
+        val id = withContext(Dispatchers.IO) {
+            createProductWithFallback(
+                api = api,
+                name = clean.name,
+                description = null,
+                locationId = locationId,
+                productGroupId = groupId,
+                quantityUnitId = unitId,
+                // No minimum: a product made by hand only warns about low stock once someone sets one
+                minStockAmount = 0,
+                preferGrocy4Units = preferGrocy4,
+                brand = clean.brand.takeIf { settings.productBrand },
+            )
+        }
+        if (clean.barcode.isNotEmpty()) {
+            try {
+                withContext(Dispatchers.IO) {
+                    api.createProductBarcode(GrocyCreateBarcodeRequest(productId = id, barcode = clean.barcode, amount = 1.0))
+                }
+            } catch (e: Exception) {
+                // A product the scan can't find again is no use: take it back out
+                if (e is CancellationException) throw e
+                withContext(Dispatchers.IO) { runCatching { api.deleteProduct(id) } }
+                throw e
+            }
+        }
+        return id
     }
 
     /** The Create product sheet's rules on this server, with the product names as last read. */
