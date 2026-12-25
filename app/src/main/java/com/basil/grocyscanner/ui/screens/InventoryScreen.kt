@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Inventory2
@@ -105,6 +106,8 @@ fun InventoryScreen(
     onSelectCategory: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleLowStockOnly: () -> Unit,
+    // Only what's due soon or overdue, as web's Due soon chip
+    onToggleDueSoonOnly: () -> Unit = {},
     onToggleShowOutOfStock: () -> Unit,
     // Clears every filter and the search, out of stock included
     onShowAllItems: () -> Unit = onToggleShowOutOfStock,
@@ -186,6 +189,27 @@ fun InventoryScreen(
                                 Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
                             modifier = Modifier.testTag("inventory_show_all_toggle"),
+                        )
+
+                        FilterChip(
+                            selected = uiState.showDueSoonOnly,
+                            onClick = onToggleDueSoonOnly,
+                            label = {
+                                Text("Due Soon (${uiState.dueSoonCount})")
+                            },
+                            leadingIcon = {
+                                // Web's "clock" icon is Material's Event, as on the shopping list's Expiring Soon
+                                Icon(
+                                    Icons.Default.Event,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                            modifier = Modifier.testTag("filter_due_soon_chip"),
                         )
 
                         FilterChip(
