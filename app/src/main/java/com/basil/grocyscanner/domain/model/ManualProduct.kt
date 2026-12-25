@@ -1,7 +1,7 @@
 package com.basil.grocyscanner.domain.model
 
 /** One of the server's product groups, locations or units, as the Create product sheet lists it. */
-data class NewProductChoice(val id: Int, val name: String)
+data class NewProductChoice(val id: Int, val name: String, val plural: String? = null)
 
 /** What the Create product sheet picks from: the server's groups, locations and units, by name. */
 data class NewProductOptions(
@@ -9,6 +9,8 @@ data class NewProductOptions(
     val locations: List<NewProductChoice>,
     val units: List<NewProductChoice>,
     val rules: ManualProductRules = ManualProductRules(),
+    // The server's unit conversions, for New product's weight helper (lb typed for an oz product)
+    val conversions: List<WeightConversion> = emptyList(),
 )
 
 /**

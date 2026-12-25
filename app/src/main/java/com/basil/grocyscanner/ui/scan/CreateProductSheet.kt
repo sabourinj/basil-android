@@ -66,6 +66,8 @@ import com.basil.grocyscanner.domain.model.NewProduct
 import com.basil.grocyscanner.domain.model.NewProductChoice
 import com.basil.grocyscanner.domain.model.NewProductOptions
 import com.basil.grocyscanner.domain.model.NewProductStock
+import com.basil.grocyscanner.domain.model.WeightConversion
+import com.basil.grocyscanner.domain.model.Weights
 import com.basil.grocyscanner.ui.components.ChoiceChip
 import com.basil.grocyscanner.ui.components.ChoiceChips
 import com.basil.grocyscanner.ui.components.PinnedFooterBox
@@ -285,6 +287,9 @@ fun ProductFormSheet(
                             daysText = daysText,
                             onDays = { daysText = it.filter(Char::isDigit).take(4) },
                             enabled = !saving,
+                            unit = options.units.firstOrNull { it.id == unitId },
+                            units = options.units,
+                            conversions = options.conversions,
                         )
                         val noGroup = if (aiFillsIn) "Let Gemini choose" else "None"
                         FoldedChoice(
@@ -339,7 +344,12 @@ private fun StockFields(
     daysText: String,
     onDays: (String) -> Unit,
     enabled: Boolean,
+    // The stock unit picked: a weight (Ounce, Pound...) asks for the weight, with a helper in its companion unit
+    unit: NewProductChoice? = null,
+    units: List<NewProductChoice> = emptyList(),
+    conversions: List<WeightConversion> = emptyList(),
 ) {
+    val weight = unit?.let { Weights.unitOf(it.name, it.plural) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Add to stock", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -355,7 +365,7 @@ private fun StockFields(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = onAmount,
-                label = { Text("Amount") },
+                label = { Text(if (weight != null) "Weight (${weight.short})" else "Amount") },
                 singleLine = true,
                 enabled = enabled,
                 isError = amountError != null,
@@ -373,6 +383,31 @@ private fun StockFields(
                 isError = daysError != null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                 modifier = Modifier.weight(1f).testTag("new_product_due_days"),
+            )
+        }
+        // Typed in the other unit (1.2 lb for an ounce product), the weight fills in, by the server's
+        // conversion when it has one, else the standard factor; the amount stored is in the stock unit
+        if (addToStock && weight != null && unit != null) {
+            val other = weight.companion
+            val otherChoice = units.firstOrNull { Weights.unitOf(it.name, it.plural) == other }
+            val factor = remember(unit.id, otherChoice?.id, conversions) {
+                otherChoice?.let { Weights.factor(it.id, unit.id, conversions, other, weight) } ?: (other.grams / weight.grams)
+            }
+            var otherText by rememberSaveable(unit.id) { mutableStateOf("") }
+            OutlinedTextField(
+                value = otherText,
+                onValueChange = { typed ->
+                    otherText = typed.take(8)
+                    typed.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { value ->
+                        onAmount(Weights.format(Weights.convert(value, factor)))
+                    }
+                },
+                label = { Text("Or in ${other.short}") },
+                singleLine = true,
+                enabled = enabled,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                supportingText = { Text("1 ${other.short} = ${Weights.format(Weights.convert(1.0, factor))} ${weight.short}") },
+                modifier = Modifier.fillMaxWidth().testTag("new_product_weight_helper"),
             )
         }
     }

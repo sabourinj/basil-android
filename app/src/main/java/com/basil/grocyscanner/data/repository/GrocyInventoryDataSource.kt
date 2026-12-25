@@ -601,11 +601,15 @@ class GrocyInventoryDataSource(
             val settings = settingsStore.getCurrentSettings()
             val api = createConfiguredClient(settings)
             val snapshot = syncMutex.withLock { lastSnapshot ?: fetchAndStoreSnapshotLocked(api, settings) }
+            // For the weight helper; without them it falls back to the standard factors
+            val conversions = withContext(Dispatchers.IO) { runCatching { api.getUnitConversions() }.getOrDefault(emptyList()) }
+                .mapNotNull { c -> c.factor?.let { com.basil.grocyscanner.domain.model.WeightConversion(c.productId, c.fromQuId, c.toQuId, it) } }
             Result.success(
                 NewProductOptions(
                     groups = ManualProduct.sorted(snapshot.productGroups.map { NewProductChoice(it.id, it.name) }),
                     locations = ManualProduct.sorted(snapshot.locations.map { NewProductChoice(it.id, it.name) }),
-                    units = ManualProduct.sorted(snapshot.quantityUnits.map { NewProductChoice(it.id, it.name) }),
+                    units = ManualProduct.sorted(snapshot.quantityUnits.map { NewProductChoice(it.id, it.name, it.namePlural) }),
+                    conversions = conversions,
                     rules = ManualProductRules(
                         brand = settings.productBrand,
                         duplicateNames = settings.duplicateNames,

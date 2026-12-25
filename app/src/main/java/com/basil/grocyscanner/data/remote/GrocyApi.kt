@@ -416,6 +416,8 @@ data class GrocyStockConsumeRequest(
     val spoiled: Boolean = false,
     @SerialName("location_id") val locationId: GrocyIntOrNull = null,
     @SerialName("allow_subproduct_substitution") val allowSubproductSubstitution: Boolean? = null,
+    // One stock entry, by its stock_id: the one a scanned stock entry label names
+    @SerialName("stock_entry_id") val stockEntryId: String? = null,
 )
 
 @Serializable

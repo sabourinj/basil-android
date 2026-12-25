@@ -147,7 +147,7 @@ class ManualProductTest {
             )
             val units = GrocyScanApi(server.url("/api/").toString(), "secret").getQuantityUnits()
             assertEquals("/api/objects/quantity_units", server.takeRequest().path)
-            assertEquals(listOf(NewProductChoice(3, "Piece"), NewProductChoice(4, "Pack")), units)
+            assertEquals(listOf(NewProductChoice(3, "Piece", "Pieces"), NewProductChoice(4, "Pack")), units)
         } finally {
             server.shutdown()
         }
