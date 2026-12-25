@@ -408,7 +408,7 @@ class GrocyHouseholdSource(
 
     suspend fun setActivitySources(picked: List<String>) = settingsStore.setActivitySources(picked)
 
-    // ------------------------------------------------------------------ Needs a look
+    // ------------------------------------------------------------------ To review
 
     /** The products waiting to be looked over, newest first, and how many (Basil Server's product_review). */
     suspend fun recentProducts(): Result<Pair<List<com.basil.grocyscanner.domain.model.RecentProduct>, Int>> = call { api ->
@@ -419,11 +419,11 @@ class GrocyHouseholdSource(
     /** How many products are waiting to be looked over. */
     suspend fun recentCount(): Result<Int> = call { api -> api.getRecentProductsCount().count }
 
-    /** Takes [ids] off Needs a look for everyone; gives how many are still waiting. */
+    /** Takes [ids] off To review for everyone; gives how many are still waiting. */
     suspend fun markReviewed(ids: List<Int>): Result<Int> = call { api -> api.markProductsReviewed(ids).count }
 
     /**
-     * Saves a fix from Needs a look: the product fields that changed ([changes], for PUT /objects/products)
+     * Saves a fix from To review: the product fields that changed ([changes], for PUT /objects/products)
      * and a new [picture] (a JPEG), then takes it off the list. Gives how many are still waiting.
      */
     suspend fun fixRecentProduct(productId: Int, changes: Map<String, Any?>, picture: ByteArray?): Result<Int> = call { api ->

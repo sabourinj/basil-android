@@ -9,7 +9,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /**
- * One product on Activity's Needs a look (Basil Server's /basil/products/recent): made since someone last looked
+ * One product on Activity's To review (Basil Server's /basil/products/recent): made since someone last looked
  * it over, with the fields the page can fix, and when, who and how it was made.
  */
 data class RecentProduct(
@@ -24,7 +24,7 @@ data class RecentProduct(
     val createdVia: String?,
 )
 
-/** A fix in progress on Needs a look: what the fields say now. Saving it takes the product off the list. */
+/** A fix in progress on To review: what the fields say now. Saving it takes the product off the list. */
 data class RecentFix(
     val productId: Int,
     val name: String,
@@ -41,7 +41,7 @@ data class RecentFix(
     override fun hashCode(): Int = listOf(productId, name, brand, productGroupId, locationId, picture?.contentHashCode()).hashCode()
 }
 
-/** Needs a look's words and rules, as Basil Web's activity.js has them. */
+/** To review's words and rules, as Basil Web's activity.js has them. */
 object RecentlyAdded {
 
     fun from(dto: RecentProductDto): RecentProduct = RecentProduct(

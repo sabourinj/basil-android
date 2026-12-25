@@ -57,9 +57,9 @@ import com.basil.grocyscanner.ui.components.StockIcons
  * Activity, as Basil Web's page has it: what's happened across the household, newest first under each day,
  * from stock, new products, shopping, recipes, the meal plan, chores and custom entities, and for an admin
  * people, keys, devices and sign-ins, each with who did it and how they were connected. The server shows each
- * module to the people who manage it. Chips at the top pick the sources (kept on this device); Needs a look
+ * module to the people who manage it. Chips at the top pick the sources (kept on this device); To review
  * opens the new products no one has looked over yet in place of the timeline. On a server before 0.8.32
- * ([feed] false) the page is Needs a look alone.
+ * ([feed] false) the page is To review alone.
  */
 @Composable
 fun ActivityScreen(
@@ -170,7 +170,7 @@ private fun iconForSource(id: String, entityIcon: (String) -> ImageVector?): Ima
     else -> entityIcon(id) ?: ListIconVectors.PLAIN.filled
 }
 
-/** The chips at the top: Needs a look, then All and each source this user may see. */
+/** The chips at the top: To review, then All and each source this user may see. */
 @Composable
 private fun ActivityFilters(
     state: ActivityUiState,
@@ -239,10 +239,10 @@ private fun ActivityRow(entry: ActivityEntry, icon: ImageVector, reviews: Boolea
                 if (entry.undone) Pill("Undone", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
                 if (entry.needsReview && reviews) {
                     Pill(
-                        "Needs a look",
+                        "To review",
                         MaterialTheme.colorScheme.tertiaryContainer,
                         MaterialTheme.colorScheme.onTertiaryContainer,
-                        Modifier.clickable(onClickLabel = "Open Needs a look") { onReview() }.testTag("activity_needs_look_${entry.id}"),
+                        Modifier.clickable(onClickLabel = "Open To review") { onReview() }.testTag("activity_needs_look_${entry.id}"),
                     )
                 }
             }

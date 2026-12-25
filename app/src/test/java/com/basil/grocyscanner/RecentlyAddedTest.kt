@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
 
-/** Basil Server's Needs a look, on Activity (feature "product_review"): new products waiting to be looked over. */
+/** Basil Server's To review, on Activity (feature "product_review"): new products waiting to be looked over. */
 class RecentlyAddedTest {
 
     // What Basil Server sends: one made by Sam on a Capture, one from before the server kept who
