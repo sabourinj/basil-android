@@ -242,15 +242,15 @@ object GrocyMapper {
                 }
                 .toMap()
 
+        // As on web: archived products aren't listed, and a product counts only its own stock. A
+        // product its children point at, but not flagged as a parent, would otherwise be "in stock"
+        // with its children's amount_aggregated, and those children counted twice
         return products
+            .filter { product -> product.isActive }
             .filterNot { product -> product.isFlagged(ProductFlag.PARENT_PRODUCT) }
             .flatMap { product ->
             val stockEntry = stockByProductId[product.id]
-            val summaryRawAmount = when {
-                (stockEntry?.amount ?: 0.0) > 0.0 -> stockEntry?.amount ?: 0.0
-                (stockEntry?.amountAggregated ?: 0.0) > 0.0 -> stockEntry?.amountAggregated ?: 0.0
-                else -> 0.0
-            }
+            val summaryRawAmount = (stockEntry?.amount ?: 0.0).coerceAtLeast(0.0)
             val summaryBestBefore = ExpirationHelper.normalizeIsoDate(
                 stockEntry?.bestBeforeDate,
             )

@@ -273,12 +273,17 @@ data class GrocyProductDto(
     @SerialName("qu_factor_purchase_to_stock") val quFactorPurchaseToStock: GrocyDoubleOrNull = null,
     @SerialName("default_price") val defaultPrice: GrocyDoubleOrNull = null,
     @SerialName("is_parent") val isParent: GrocyIntOrNull = null,
+    // 0 when archived in Grocy; absent counts as active
+    val active: GrocyIntOrNull = null,
     // Basil Server's own columns (grocy has none of them, and kept the flags in userfields)
     val brand: String? = null,
     @SerialName("leftover") val leftoverColumn: GrocyIntOrNull = null,
     @SerialName("do_not_buy") val doNotBuyColumn: GrocyIntOrNull = null,
     @SerialName("parent_product") val parentProductColumn: GrocyIntOrNull = null,
 ) {
+    /** Not archived in Grocy (active = 0). */
+    val isActive: Boolean get() = active != 0
+
     /** Whether the server keeps Leftover and Do Not Buy in columns of their own (Basil Server). */
     val hasFlagColumns: Boolean get() = leftoverColumn != null || doNotBuyColumn != null
 
