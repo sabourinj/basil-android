@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -113,7 +114,8 @@ fun InventoryScreen(
     onShowAllItems: () -> Unit = onToggleShowOutOfStock,
     onOpenProduct: (StockGroup) -> Unit,
     onOpenScanner: () -> Unit,
-    onAddManualItem: (String?) -> Unit,
+    // New product, its name filled in with the search; null without Stock edit access
+    onNewProduct: ((String) -> Unit)? = null,
     onRefreshBackend: () -> Unit,
     // Opens the camera to search by barcode; null on hardware scanner devices, where a scan searches
     onScanSearch: (() -> Unit)? = null,
@@ -309,6 +311,8 @@ fun InventoryScreen(
                         showingOutOfStock = uiState.showOutOfStock,
                         outOfStockCount = uiState.outOfStockCount,
                         onShowAll = onShowAllItems,
+                        onNewProduct = onNewProduct?.let { add -> { add(uiState.searchQuery) } },
+                        searchQuery = uiState.searchQuery,
                         // Like the search field's scanner: drop what was searched, then scan
                         // for a product already in stock
                         onScan = {
@@ -791,6 +795,8 @@ private fun InventoryEmptyCard(
     outOfStockCount: Int,
     onShowAll: () -> Unit,
     onScan: () -> Unit,
+    onNewProduct: (() -> Unit)? = null,
+    searchQuery: String = "",
 ) {
     Card(
         shape = RoundedCornerShape(22.dp),
@@ -826,7 +832,7 @@ private fun InventoryEmptyCard(
             )
             // Clear and Scan side by side. With products in Grocy, a filter or the search hid
             // them all: undoing that is the likely next step, so Clear is the highlighted one.
-            // Adding by hand is the + button's job.
+            // New product, under them, makes what was searched for when it isn't in Grocy at all.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -857,6 +863,13 @@ private fun InventoryEmptyCard(
                     OutlinedButton(onClick = onScan, modifier = scanModifier, content = scanContent)
                 } else {
                     Button(onClick = onScan, modifier = scanModifier, content = scanContent)
+                }
+            }
+            if (onNewProduct != null) {
+                TextButton(onClick = onNewProduct, modifier = Modifier.testTag("empty_new_product_button")) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (searchQuery.isNotBlank()) "New product \u201c${searchQuery.trim()}\u201d" else "New product")
                 }
             }
         }

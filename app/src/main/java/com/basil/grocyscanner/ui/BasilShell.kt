@@ -42,6 +42,7 @@ import com.basil.grocyscanner.ui.more.RecipeSheet
 import com.basil.grocyscanner.ui.more.RecipesScreen
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TakeoutDining
+import androidx.compose.material.icons.outlined.AddBox
 import com.basil.grocyscanner.ui.components.LeftoverSheet
 import androidx.compose.material3.AlertDialog
 import com.basil.grocyscanner.ui.more.AddRecipeDialog
@@ -639,6 +640,12 @@ fun BasilShell(
                                 Icon(Icons.Outlined.TakeoutDining, contentDescription = "Add leftovers")
                             }
                         }
+                        // A product with no barcode (a roast for the freezer): made, put in stock, labelled
+                        val newProductAction: @Composable RowScope.() -> Unit = {
+                            IconButton(onClick = { edit(stockEdit, "Stock") { viewModel.openNewProduct() } }, modifier = Modifier.testTag("header_new_product")) {
+                                Icon(Icons.Outlined.AddBox, contentDescription = "New product")
+                            }
+                        }
                         val auditAction: @Composable RowScope.() -> Unit = {
                             IconButton(
                                 onClick = {
@@ -674,11 +681,15 @@ fun BasilShell(
                                 }
                                 when (selectedTab) {
                                     // Stock, Shop and Plan refresh with a pull down, so no sync button
-                                    BasilTab.INVENTORY -> if (stockEdit) auditAction()
+                                    BasilTab.INVENTORY -> if (stockEdit) {
+                                        newProductAction()
+                                        auditAction()
+                                    }
                                     // Leftovers sit beside the gear, where Plan has them
                                     BasilTab.SCAN -> {
                                         scanActions()
                                         transferAction()
+                                        if (stockEdit) newProductAction()
                                         leftoverAction()
                                     }
                                     // Leftovers from the meal just eaten, where the meals are
@@ -721,7 +732,8 @@ fun BasilShell(
                                 },
                                 onScanSearch = if (cameraSearch) openSearchCamera else null,
                                 onOpenScanner = { onSelectTab(BasilTab.SCAN) },
-                                onAddManualItem = { edit(stockEdit, "Stock") { viewModel.openBlankNewItemSheet(it) } },
+                                // Nothing matched the search: New product, with the search as its name
+                                onNewProduct = if (stockEdit) ({ name -> edit(stockEdit, "Stock") { viewModel.openNewProduct(name) } }) else null,
                                 onRefreshBackend = { viewModel.refreshBackend() },
                             ) }
 
@@ -1260,6 +1272,23 @@ fun BasilShell(
                 deviceSettings.onStartBatchMove(id, name)
             },
             onDismiss = { showTransferPicker = false },
+        )
+    }
+
+    val newProduct by viewModel.newProduct.collectAsState()
+    newProduct?.let { sheet ->
+        val prints = features.labelPrinter
+        com.basil.grocyscanner.ui.scan.ProductFormSheet(
+            barcode = null,
+            options = sheet.options,
+            start = sheet.draft,
+            saving = sheet.saving,
+            error = sheet.error,
+            aiFillsIn = remember { viewModel.aiFillsNewProducts() },
+            newProduct = com.basil.grocyscanner.ui.scan.NewProductMode(printsLabels = prints),
+            onSubmit = { draft, stock, photo -> viewModel.saveNewProduct(draft, stock, photo, print = prints) },
+            onRetry = viewModel::retryNewProductOptions,
+            onDismiss = viewModel::closeNewProduct,
         )
     }
 

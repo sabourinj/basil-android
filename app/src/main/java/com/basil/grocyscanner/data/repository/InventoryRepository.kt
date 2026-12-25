@@ -385,4 +385,14 @@ class InventoryRepository(
 
     override suspend fun manualProductRules(): com.basil.grocyscanner.domain.model.ManualProductRules =
         grocyDataSource.manualProductRules()
+
+    /** New product, with no barcode: made, added to stock and labelled as [stock] and [print] say. */
+    suspend fun createNewProduct(
+        draft: com.basil.grocyscanner.domain.model.ManualProductDraft,
+        stock: com.basil.grocyscanner.domain.model.NewProductStock?,
+        print: Boolean,
+    ): Result<com.basil.grocyscanner.domain.model.NewProductOutcome> = grocyDataSource.createNewProduct(draft, stock, print)
+
+    suspend fun newProductOptions(): Result<com.basil.grocyscanner.domain.model.NewProductOptions> =
+        grocyDataSource.newProductOptions()
 }

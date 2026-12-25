@@ -750,7 +750,7 @@ class ScannerViewModel(
      * carries on with the purchase as for a product the lookup made: a photo asked for, Gemini's
      * shelf life (and group, when none was picked), then the stock added.
      */
-    fun createManualProduct(draft: ManualProductDraft) {
+    fun createManualProduct(draft: ManualProductDraft, photoPath: String? = null) {
         val creating = _state.value as? AppState.CreatingProduct ?: return
         if (creating.saving) return
         val maker = unknownProducts ?: return
@@ -778,9 +778,16 @@ class ScannerViewModel(
                 return@launch
             }
             var product = response.product
-            // Nothing to fetch a picture from: the photo prompt asks for one
+            // The photo taken in the sheet goes up; with none, the photo prompt asks for one
             lookupImageUrl = null
-            pictureForNewProduct(product)
+            val queue = enrichment
+            if (photoPath != null && queue != null) {
+                photoAskedFor.add(product.id)
+                queue.enqueueProductPicture(product.id, photoPath = photoPath)
+                _pendingPictures.value = _pendingPictures.value + (product.id to java.io.File(photoPath).toURI().toString())
+            } else {
+                pictureForNewProduct(product)
+            }
             if (geminiApiKey != null) {
                 _state.value = AppState.Loading("Analyzing product...", showGemini = true)
                 estimateNewProductDetails(

@@ -2072,6 +2072,118 @@ class BasilViewModel(
         }
     }
 
+    // ---- New product: no barcode, added to stock and labelled ----
+
+    /**
+     * The New product sheet while it's open: [options] once the server's groups, locations and
+     * units are in, [draft] to start from, [saving] while it's made, and [error] when it wasn't.
+     */
+    data class NewProductSheet(
+        val name: String = "",
+        val options: com.basil.grocyscanner.domain.model.NewProductOptions? = null,
+        val draft: com.basil.grocyscanner.domain.model.ManualProductDraft? = null,
+        val saving: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _newProduct = MutableStateFlow<NewProductSheet?>(null)
+    val newProduct: StateFlow<NewProductSheet?> = _newProduct.asStateFlow()
+
+    /** Gemini fills in a new product's shelf life, and its group when none is picked. */
+    fun aiFillsNewProducts(): Boolean = GeminiAccess.resolve(SecurePrefs.get(appContext)) != null
+
+    /** Opens New product, its name filled in with [name] (Stock's search, when nothing matched). */
+    fun openNewProduct(name: String = "") {
+        if (needsServer("Adding products")) return
+        _newProduct.value = NewProductSheet(name = name)
+        loadNewProductOptions()
+    }
+
+    fun retryNewProductOptions() {
+        val sheet = _newProduct.value ?: return
+        if (sheet.options != null) return
+        _newProduct.value = sheet.copy(error = null)
+        loadNewProductOptions()
+    }
+
+    private fun loadNewProductOptions() {
+        viewModelScope.launch {
+            repository.newProductOptions()
+                .onSuccess { options ->
+                    _newProduct.update { sheet ->
+                        sheet?.copy(
+                            options = options,
+                            // The Stock tab's location filter, when one is picked, is where it likely goes
+                            draft = com.basil.grocyscanner.domain.model.NewProduct.startingDraft(
+                                sheet.name, options, uiState.value.selectedLocationId?.toIntOrNull(),
+                            ),
+                            error = null,
+                        )
+                    }
+                }
+                .onFailure { e -> _newProduct.update { it?.copy(error = e.localizedMessage ?: "Couldn't read the server's locations and units.") } }
+        }
+    }
+
+    fun closeNewProduct() {
+        if (_newProduct.value?.saving == true) return
+        _newProduct.value = null
+    }
+
+    /**
+     * New product's save: makes [draft], adds [stock] when given, prints a label when [print]
+     * (where label printing is set up), sends [photoPath] up and lets Gemini fill in the rest,
+     * then says what happened, the label included.
+     */
+    fun saveNewProduct(
+        draft: com.basil.grocyscanner.domain.model.ManualProductDraft,
+        stock: com.basil.grocyscanner.domain.model.NewProductStock?,
+        photoPath: String?,
+        print: Boolean,
+    ) {
+        val sheet = _newProduct.value ?: return
+        if (sheet.saving) return
+        com.basil.grocyscanner.domain.model.ManualProduct.nameError(draft.name)?.let { problem ->
+            _newProduct.value = sheet.copy(error = problem)
+            return
+        }
+        if (!Connectivity.isOnline) {
+            _newProduct.value = sheet.copy(error = offlineMessage("Adding products"))
+            return
+        }
+        _newProduct.value = sheet.copy(saving = true, error = null)
+        viewModelScope.launch {
+            repository.createNewProduct(draft, stock, print)
+                .onSuccess { made ->
+                    photoPath?.let { pictureQueue.enqueueProductPicture(made.productId, photoPath = it) }
+                    fillNewProductWithGemini(made.productId, keepGroup = draft.groupId != null, keepShelfLife = stock?.dueDays != null)
+                    val dayName = java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.getDefault())
+                    val message = com.basil.grocyscanner.domain.model.NewProduct.message(made) { it.format(dayName) }
+                    sheetState.update { it.copy(snackbarMessage = message) }
+                    _newProduct.value = null
+                }
+                .onFailure { error ->
+                    _newProduct.update { it?.copy(saving = false, error = error.localizedMessage ?: "Couldn't add the product.") }
+                }
+        }
+    }
+
+    // In the background, after the message: nothing waits on Gemini
+    private fun fillNewProductWithGemini(productId: Int, keepGroup: Boolean, keepShelfLife: Boolean) {
+        val prefs = SecurePrefs.get(appContext)
+        val access = GeminiAccess.resolve(prefs) ?: return
+        val url = prefs.getString("API_URL", null)?.takeIf { it.isNotBlank() } ?: return
+        val token = prefs.getString("API_TOKEN", null)?.takeIf { it.isNotBlank() } ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                com.basil.grocyscanner.data.NewProductGemini.fill(
+                    com.basil.grocyscanner.data.GrocyScanApi(url, token), access,
+                    com.basil.grocyscanner.data.GeminiConfig.model(prefs), productId, keepGroup, keepShelfLife,
+                )
+            }.onFailure { Log.w("BasilViewModel", "Gemini couldn't fill in the new product: ${it.message}") }
+        }
+    }
+
     // The meal's picture when it downloads, else the takeout box; it goes up in the background
     private fun giveLeftoverPicture(productId: Int, pictureUrl: String?) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
