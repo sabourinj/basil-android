@@ -309,6 +309,8 @@ class InventoryRepository(
 
     suspend fun deleteProductBarcode(id: Int) = grocyDataSource.deleteProductBarcode(id)
 
+    suspend fun deleteImpact(productId: Int) = grocyDataSource.deleteImpact(productId)
+
     suspend fun saveProductDueRules(productId: Int, rules: com.basil.grocyscanner.domain.model.ProductDueRules) =
         grocyDataSource.saveProductDueRules(productId, rules)
 

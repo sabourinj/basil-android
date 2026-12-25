@@ -954,6 +954,9 @@ class BasilViewModel(
         }
     }
 
+    /** What deleting [item]'s product takes with it, for the warning; null when it can't be read. */
+    suspend fun deleteImpact(item: InventoryItem) = item.productKey.toIntOrNull()?.let { repository.deleteImpact(it) }
+
     fun deleteItem(item: InventoryItem) {
         if (needsServer("Deleting products")) return
         if (sheetState.value.isSavingItem) return
