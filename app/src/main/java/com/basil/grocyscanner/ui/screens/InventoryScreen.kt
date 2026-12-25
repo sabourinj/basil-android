@@ -216,7 +216,7 @@ fun InventoryScreen(
                             selected = uiState.showLowStockOnly,
                             onClick = onToggleLowStockOnly,
                             label = {
-                                Text("Low Stock (${uiState.lowStockItems.size})")
+                                Text("Low Stock (${uiState.lowStockCount})")
                             },
                             leadingIcon = {
                                 Icon(

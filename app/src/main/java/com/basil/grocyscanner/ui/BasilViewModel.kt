@@ -103,8 +103,9 @@ data class BasilUiState(
     val searchQuery: String = "",
     val showLowStockOnly: Boolean = false,
     val showDueSoonOnly: Boolean = false,
-    // Products due soon or overdue, for the Due soon chip
+    // Products due soon or overdue, and low, that the search, location and group leave (the chips' counts)
     val dueSoonCount: Int = 0,
+    val lowStockCount: Int = 0,
     val showOutOfStock: Boolean = false,
     val outOfStockCount: Int = 0,
     val visibleScopeCount: Int = 0,
@@ -395,14 +396,16 @@ class BasilViewModel(
         val selectedLocationOption = activeLocationId?.let { id ->
             enrichedLocations.firstOrNull { it.id == id }
         }
-        val locationScopedVisibleItems = if (activeLocationId == null) {
-            visibleScopeItems
-        } else {
-            visibleScopeItems.filter { itemLocationKey(it) == activeLocationId }
-        }
+        // What the location and the search leave, for the group cards: as on web, they recount (and
+        // a group with nothing left drops out) as you search
+        val inActiveLocation: (InventoryItem) -> Boolean = { activeLocationId == null || itemLocationKey(it) == activeLocationId }
+        val locationScopedVisibleItems = visibleScopeItems.filter { inActiveLocation(it) && matchesQuery(it) }
 
         // Low products at the picked location, for the group cards' "low" counts
-        val locationScopedLowItems = allItems.filter { it.isLowStock && (activeLocationId == null || itemLocationKey(it) == activeLocationId) }
+        val locationScopedLowItems = allItems.filter { it.isLowStock && inActiveLocation(it) && matchesQuery(it) }
+
+        // What the search, location and group leave, for the Due Soon and Low Stock chips' counts (as on web)
+        val toggleScopeItems = allItems.filter { matchesQuery(it) && inActiveLocation(it) && inPickedCategory(it) }
         fun productCount(items: List<InventoryItem>) = items.distinctBy { it.productKey }.size
         val enrichedCategories = if (isGrocy) {
             // A leftover counts under Leftovers (first, since it needs eating soon), not its product group
@@ -461,7 +464,8 @@ class BasilViewModel(
             searchQuery = filters.query,
             showLowStockOnly = filters.lowStockOnly,
             showDueSoonOnly = filters.dueSoonOnly,
-            dueSoonCount = expiringSoonItems.distinctBy { it.productKey }.size,
+            dueSoonCount = productCount(toggleScopeItems.filter { ExpirationHelper.isExpiringSoon(it, core.settings.expiringSoonDays) }),
+            lowStockCount = productCount(toggleScopeItems.filter { it.isLowStock }),
             showOutOfStock = filters.showOutOfStock,
             outOfStockCount = allItems.count { it.quantity <= 0 },
             // Products, not location rows: a product in two places is one
