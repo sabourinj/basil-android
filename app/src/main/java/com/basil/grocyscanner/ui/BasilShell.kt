@@ -708,6 +708,7 @@ fun BasilShell(
                                 onSelectCategory = viewModel::setCategoryFilter,
                                 onSearchQueryChange = viewModel::setSearchQuery,
                                 onToggleLowStockOnly = viewModel::toggleLowStockOnly,
+                                onToggleDueSoonOnly = viewModel::toggleDueSoonOnly,
                                 onToggleShowOutOfStock = viewModel::toggleShowOutOfStock,
                                 onShowAllItems = viewModel::showAllItems,
                                 onOpenProduct = { group ->

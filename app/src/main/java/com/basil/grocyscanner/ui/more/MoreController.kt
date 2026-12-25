@@ -92,7 +92,7 @@ data class DashboardUiState(
 
 /**
  * Activity's timeline (Basil Server 0.8.32): what's happened across the household, newest first, from the
- * sources picked at the top ([chosen], this device's; none for all). [reviewing] shows Needs a look instead.
+ * sources picked at the top ([chosen], this device's; none for all). [reviewing] shows To review instead.
  */
 data class ActivityUiState(
     val sources: List<com.basil.grocyscanner.domain.model.ActivitySource> = emptyList(),
@@ -110,7 +110,7 @@ data class ActivityUiState(
 }
 
 /**
- * Needs a look (Basil Server): the products waiting to be looked over, the ones ticked to dismiss,
+ * To review (Basil Server): the products waiting to be looked over, the ones ticked to dismiss,
  * and the fix open on one of them. [count] is how many are waiting, for the menu, read even when the list isn't.
  */
 data class RecentUiState(
@@ -285,7 +285,7 @@ class MoreController(
         // Chores' view and My turn as kept (and synced from Basil Server, which may change them)
         scope.launch { source.choresViews().collect { (byPerson, mine) -> _chores.update { it.copy(byPerson = byPerson, onlyMine = mine) } } }
         // Activity's sources as this device keeps them
-        scope.launch { source.activitySources().collect { chosen -> _activity.update { it.copy(chosen = chosen) } } }
+        scope.launch { source.activitySources().collect { chosen -> _activity.update { it.copy(chosen = com.basil.grocyscanner.domain.model.Activity.saved(chosen)) } } }
     }
 
     /** Grocy's feature flags, and what's due among the chores for the More tab's badge. */
@@ -308,7 +308,7 @@ class MoreController(
     private var activityJob: Job? = null
 
     /**
-     * What Activity shows: the timeline from the sources picked, or Needs a look while it's open (and alone,
+     * What Activity shows: the timeline from the sources picked, or To review while it's open (and alone,
      * on a server before 0.8.32). [announce] says so once it's in (a pull to refresh).
      */
     fun loadActivity(announce: Boolean = false) {
@@ -319,11 +319,11 @@ class MoreController(
         activityJob?.cancel()
         _activity.update { it.copy(isLoading = true, error = null) }
         activityJob = scope.launch {
-            val chosen = source.activitySources().first()
+            val chosen = com.basil.grocyscanner.domain.model.Activity.saved(source.activitySources().first())
             source.activity(chosen)
                 .onSuccess { page ->
                     _activity.update {
-                        it.copy(sources = page.sources, items = page.items, next = page.next, loaded = true, isLoading = false, loadingMore = false, chosen = chosen)
+                        it.copy(sources = com.basil.grocyscanner.domain.model.Activity.chipSources(page.sources), items = page.items, next = page.next, loaded = true, isLoading = false, loadingMore = false, chosen = chosen)
                     }
                     page.waiting?.let { n -> _recent.update { it.copy(count = n) } }
                     if (announce) message("Activity synced")
@@ -364,7 +364,7 @@ class MoreController(
         }
     }
 
-    /** Needs a look's chip: the new products in place of the timeline, or back. */
+    /** To review's chip: the new products in place of the timeline, or back. */
     fun toggleNeedsALook() {
         val reviewing = !_activity.value.reviewing
         _activity.update { it.copy(reviewing = reviewing) }
@@ -376,7 +376,7 @@ class MoreController(
         s.copy(items = s.items.map { e -> if (e.needsReview && e.productId in ids) e.copy(needsReview = false) else e })
     }
 
-    // ------------------------------------------------------------------ Needs a look
+    // ------------------------------------------------------------------ To review
 
     private var recentJob: Job? = null
 

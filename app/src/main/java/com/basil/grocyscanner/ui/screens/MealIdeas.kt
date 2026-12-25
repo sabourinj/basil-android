@@ -120,7 +120,10 @@ fun MealIdeasCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
+            // The sparkle is Gemini's: without AI, a card of recipes you can make has none (as on web and iOS)
+            if (aiAvailable || cookable.isEmpty()) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text("What can I make?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 if (cookable.isEmpty()) Text(

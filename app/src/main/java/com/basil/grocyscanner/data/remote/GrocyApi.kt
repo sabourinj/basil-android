@@ -115,7 +115,7 @@ data class GrocySystemInfoDto(
     /** A shopping list note can have a product group and a store (shopping_list.product_group_id and shopping_location_id). */
     val shoppingNoteDetails: Boolean get() = server?.features.orEmpty().contains("shopping_note_details")
 
-    /** Needs a look: new products waiting to be looked over (Basil Server's /basil/products/recent). */
+    /** To review: new products waiting to be looked over (Basil Server's /basil/products/recent). */
     val productReview: Boolean get() = server?.features.orEmpty().contains("product_review")
 
     /** Activity: what's happened across the household (Basil Server's /basil/activity, 0.8.32). */
@@ -841,7 +841,7 @@ data class ActivityDto(
     val items: List<ActivityItemDto> = emptyList(),
     // Pass as before for the page after this one; null on the last
     val next: String? = null,
-    // How many new products wait on Needs a look, for someone with Manage on Stock; null for anyone else
+    // How many new products wait on To review, for someone with Manage on Stock; null for anyone else
     val waiting: Int? = null,
 )
 
@@ -869,7 +869,7 @@ data class ActivityItemDto(
     @SerialName("recipe_id") val recipeId: Int? = null,
 )
 
-/** Basil Server's /api/basil/products/recent: Needs a look, the products waiting to be looked over. */
+/** Basil Server's /api/basil/products/recent: To review, the products waiting to be looked over. */
 @Serializable
 data class RecentProductsDto(val count: Int = 0, val items: List<RecentProductDto> = emptyList())
 
@@ -1486,13 +1486,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
             query = listOfNotNull(sources.takeIf { it.isNotEmpty() }?.let { "sources" to it.joinToString(",") }, before?.let { "before" to it }),
         ).orThrow().decode()
 
-    /** Needs a look: the products waiting to be looked over, newest first (Basil Server's product_review). */
+    /** To review: the products waiting to be looked over, newest first (Basil Server's product_review). */
     suspend fun getRecentProducts(): RecentProductsDto = get("basil/products/recent")
 
     /** How many products are waiting to be looked over, for the menu. */
     suspend fun getRecentProductsCount(): RecentCountDto = get("basil/products/recent/count")
 
-    /** Takes [productIds] off Needs a look, for everyone. */
+    /** Takes [productIds] off To review, for everyone. */
     suspend fun markProductsReviewed(productIds: List<Int>): ProductsReviewedDto =
         send(HttpMethod.Post, "basil/products/recent/reviewed", json(ProductsReviewedRequest(productIds))).orThrow().decode()
 

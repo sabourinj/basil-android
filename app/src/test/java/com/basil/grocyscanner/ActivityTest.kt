@@ -72,19 +72,27 @@ class ActivityTest {
         assertEquals(listOf("stock"), Activity.toggle(listOf("stock", "chores"), "chores", sources, reviewing = false))
         assertEquals(emptyList<String>(), Activity.toggle(listOf("stock", "chores"), "admin", sources, reviewing = false))
         assertEquals(emptyList<String>(), Activity.toggle(listOf("stock"), null, sources, reviewing = false))
-        // From Needs a look a source opens on its own
+        // From To review a source opens on its own
         assertEquals(listOf("admin"), Activity.toggle(listOf("stock", "chores"), "admin", sources, reviewing = true))
         // One kept from before that this user can no longer see drops out
         assertEquals(listOf("stock"), Activity.picked(listOf("stock", "recipes"), sources))
     }
 
     @Test
-    fun `More's subtitle and the Needs a look chip`() {
-        assertEquals("1 new product needs a look", Activity.subtitle(1))
-        assertEquals("3 new products need a look", Activity.subtitle(3))
+    fun `New products gets no chip, and a saved pick of it is dropped`() {
+        val sources = listOf(ActivitySource("products", "New products"), ActivitySource("stock", "Stock"))
+        assertEquals(listOf("stock"), Activity.chipSources(sources).map { it.id })
+        assertEquals(listOf("stock"), Activity.saved(listOf("products", "stock")))
+        assertEquals(emptyList<String>(), Activity.saved(listOf("products")))
+    }
+
+    @Test
+    fun `More's subtitle and the To review chip`() {
+        assertEquals("1 new product to review", Activity.subtitle(1))
+        assertEquals("3 new products to review", Activity.subtitle(3))
         assertEquals("What’s happened across the household", Activity.subtitle(0))
-        assertEquals("Needs a look (3)", Activity.reviewLabel(3))
-        assertEquals("Needs a look", Activity.reviewLabel(0))
+        assertEquals("To review (3)", Activity.reviewLabel(3))
+        assertEquals("To review", Activity.reviewLabel(0))
     }
 
     @Test
@@ -98,7 +106,7 @@ class ActivityTest {
         val edits = GrocyFeatures(activity = true, productReview = true, admin = false, modules = mapOf("stock" to "edit", "chores" to "edit"))
         assertFalse(edits.activityPage)
         assertTrue(GrocyFeatures(activity = true, admin = true, modules = mapOf("stock" to "view")).activityFeed)
-        // Before 0.8.32: Needs a look alone, for whoever manages Stock
+        // Before 0.8.32: To review alone, for whoever manages Stock
         val older = GrocyFeatures(productReview = true, admin = false, modules = mapOf("stock" to "manage"))
         assertFalse(older.activityFeed)
         assertTrue(older.activityPage)

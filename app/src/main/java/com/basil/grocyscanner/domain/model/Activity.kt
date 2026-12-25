@@ -22,12 +22,12 @@ data class ActivityEntry(
     val userName: String?,
     val via: String?,
     val undone: Boolean,
-    // A new product still waiting on Needs a look
+    // A new product still waiting on To review
     val needsReview: Boolean,
     val productId: Int?,
 )
 
-/** A page of Activity: the sources this user may see, newest first, the cursor for older ones and Needs a look's count. */
+/** A page of Activity: the sources this user may see, newest first, the cursor for older ones and To review's count. */
 data class ActivityPage(
     val sources: List<ActivitySource>,
     val items: List<ActivityEntry>,
@@ -85,11 +85,23 @@ object Activity {
         return days
     }
 
+    /**
+     * New products has no chip of its own: To review is where new products are looked at. Its entries
+     * still show under All, and a pick of it saved before is dropped. As on web and iOS.
+     */
+    const val HIDDEN_SOURCE = "products"
+
+    /** The sources that get a chip. */
+    fun chipSources(sources: List<ActivitySource>): List<ActivitySource> = sources.filterNot { it.id == HIDDEN_SOURCE }
+
+    /** The saved picks, less New products. */
+    fun saved(chosen: List<String>): List<String> = chosen.filterNot { it == HIDDEN_SOURCE }
+
     /** The sources picked of the ones this user may see; none picked is all of them. */
     fun picked(saved: List<String>, sources: List<ActivitySource>): List<String> = saved.filter { id -> sources.any { it.id == id } }
 
     /**
-     * The sources picked once [id]'s chip is tapped (null for All). From Needs a look a source opens on its own;
+     * The sources picked once [id]'s chip is tapped (null for All). From To review a source opens on its own;
      * otherwise it's added or taken away. Picking every one is All.
      */
     fun toggle(picked: List<String>, id: String?, sources: List<ActivitySource>, reviewing: Boolean): List<String> {
@@ -102,13 +114,13 @@ object Activity {
         return if (chosen.size == sources.size) emptyList() else chosen
     }
 
-    /** The Needs a look chip. */
-    fun reviewLabel(count: Int): String = if (count > 0) "Needs a look ($count)" else "Needs a look"
+    /** The To review chip. */
+    fun reviewLabel(count: Int): String = if (count > 0) "To review ($count)" else "To review"
 
     /** More's subtitle for the page. */
     fun subtitle(count: Int): String = when {
-        count == 1 -> "1 new product needs a look"
-        count > 1 -> "$count new products need a look"
+        count == 1 -> "1 new product to review"
+        count > 1 -> "$count new products to review"
         else -> "What’s happened across the household"
     }
 }

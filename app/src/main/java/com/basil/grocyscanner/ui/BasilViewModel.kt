@@ -102,6 +102,10 @@ data class BasilUiState(
     val selectedCategoryId: String? = null,
     val searchQuery: String = "",
     val showLowStockOnly: Boolean = false,
+    val showDueSoonOnly: Boolean = false,
+    // Products due soon or overdue, and low, that the search, location and group leave (the chips' counts)
+    val dueSoonCount: Int = 0,
+    val lowStockCount: Int = 0,
     val showOutOfStock: Boolean = false,
     val outOfStockCount: Int = 0,
     val visibleScopeCount: Int = 0,
@@ -136,6 +140,8 @@ private data class FilterState(
     val selectedCategoryId: String? = null,
     val query: String = "",
     val lowStockOnly: Boolean = false,
+    // Only what's due within the expiring-soon window, or overdue (web's Due soon chip)
+    val dueSoonOnly: Boolean = false,
     val showOutOfStock: Boolean = false,
     val scanMode: ScanMode = ScanMode.ADD,
 )
@@ -390,14 +396,16 @@ class BasilViewModel(
         val selectedLocationOption = activeLocationId?.let { id ->
             enrichedLocations.firstOrNull { it.id == id }
         }
-        val locationScopedVisibleItems = if (activeLocationId == null) {
-            visibleScopeItems
-        } else {
-            visibleScopeItems.filter { itemLocationKey(it) == activeLocationId }
-        }
+        // What the location and the search leave, for the group cards: as on web, they recount (and
+        // a group with nothing left drops out) as you search
+        val inActiveLocation: (InventoryItem) -> Boolean = { activeLocationId == null || itemLocationKey(it) == activeLocationId }
+        val locationScopedVisibleItems = visibleScopeItems.filter { inActiveLocation(it) && matchesQuery(it) }
 
         // Low products at the picked location, for the group cards' "low" counts
-        val locationScopedLowItems = allItems.filter { it.isLowStock && (activeLocationId == null || itemLocationKey(it) == activeLocationId) }
+        val locationScopedLowItems = allItems.filter { it.isLowStock && inActiveLocation(it) && matchesQuery(it) }
+
+        // What the search, location and group leave, for the Due Soon and Low Stock chips' counts (as on web)
+        val toggleScopeItems = allItems.filter { matchesQuery(it) && inActiveLocation(it) && inPickedCategory(it) }
         fun productCount(items: List<InventoryItem>) = items.distinctBy { it.productKey }.size
         val enrichedCategories = if (isGrocy) {
             // A leftover counts under Leftovers (first, since it needs eating soon), not its product group
@@ -432,8 +440,9 @@ class BasilViewModel(
                 item.category.name == activeCategoryId
             }
             val matchesLow = !filters.lowStockOnly || item.isLowStock
+            val matchesDue = !filters.dueSoonOnly || ExpirationHelper.isExpiringSoon(item, core.settings.expiringSoonDays)
             val matchesInStock = filters.showOutOfStock || filters.lowStockOnly || item.quantity > 0
-            matchesLocation && matchesCategory && matchesLow && matchesInStock && matchesQuery(item)
+            matchesLocation && matchesCategory && matchesLow && matchesDue && matchesInStock && matchesQuery(item)
         }
 
         BasilUiState(
@@ -454,6 +463,9 @@ class BasilViewModel(
             selectedCategoryId = activeCategoryId,
             searchQuery = filters.query,
             showLowStockOnly = filters.lowStockOnly,
+            showDueSoonOnly = filters.dueSoonOnly,
+            dueSoonCount = productCount(toggleScopeItems.filter { ExpirationHelper.isExpiringSoon(it, core.settings.expiringSoonDays) }),
+            lowStockCount = productCount(toggleScopeItems.filter { it.isLowStock }),
             showOutOfStock = filters.showOutOfStock,
             outOfStockCount = allItems.count { it.quantity <= 0 },
             // Products, not location rows: a product in two places is one
@@ -497,9 +509,13 @@ class BasilViewModel(
         filterState.update { it.copy(lowStockOnly = !it.lowStockOnly) }
     }
 
+    fun toggleDueSoonOnly() {
+        filterState.update { it.copy(dueSoonOnly = !it.dueSoonOnly) }
+    }
+
     /** Stock with nothing hidden: no location, group, low-stock or search filter, out of stock shown. */
     fun showAllItems() {
-        filterState.update { it.copy(selectedLocationId = null, selectedCategoryId = null, query = "", lowStockOnly = false, showOutOfStock = true) }
+        filterState.update { it.copy(selectedLocationId = null, selectedCategoryId = null, query = "", lowStockOnly = false, dueSoonOnly = false, showOutOfStock = true) }
     }
 
     fun toggleShowOutOfStock() {
@@ -1910,6 +1926,7 @@ class BasilViewModel(
             state.selectedLocationFilter?.name,
             state.selectedCategoryId?.let { id -> state.categories.firstOrNull { it.id == id }?.name },
             state.searchQuery.trim().takeIf { it.isNotEmpty() }?.let { "\u201C$it\u201D" },
+            "Due soon".takeIf { state.showDueSoonOnly },
             "Low stock".takeIf { state.showLowStockOnly },
         ).joinToString(" · ").ifEmpty { null }
         _audit.value = StockAuditUiState(session = StockAudit(deck = StockAudit.deal(state.filteredItems)), scope = scope)
