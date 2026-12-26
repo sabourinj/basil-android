@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.basil.grocyscanner.domain.model.ManualProduct
+import com.basil.grocyscanner.ui.components.BrandField
 import com.basil.grocyscanner.domain.model.ManualProductDraft
 import com.basil.grocyscanner.domain.model.NewProduct
 import com.basil.grocyscanner.domain.model.NewProductChoice
@@ -219,7 +220,8 @@ fun ProductFormSheet(
                     .padding(bottom = 16.dp + footerSpace),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                // The name beside the photo, where the sheet's title was
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     PhotoTile(
                         path = photoPath,
                         name = name,
@@ -227,38 +229,38 @@ fun ProductFormSheet(
                         onPhoto = { photoPath = it },
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (newProduct == null) "Create product" else "New product", style = MaterialTheme.typography.headlineSmall)
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it.take(ManualProduct.NAME_MAX) },
+                            label = { Text("Name") },
+                            placeholder = { Text(if (newProduct == null) "Oat milk" else "Beef roast") },
+                            singleLine = true,
+                            enabled = !saving,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            // Where two products may share a name: a note, not a refusal
+                            supportingText = options?.let { ManualProduct.nameHint(name, it.rules) }?.let { hint -> { Text(hint) } },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focus)
+                                .testTag("create_product_name"),
+                        )
                         Text(
                             if (barcode != null) "Barcode $barcode" else "No barcode: its label is what gets scanned",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(ManualProduct.NAME_MAX) },
-                    label = { Text("Name") },
-                    placeholder = { Text(if (newProduct == null) "Oat milk" else "Beef roast") },
-                    singleLine = true,
-                    enabled = !saving,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    // Where two products may share a name: a note, not a refusal
-                    supportingText = options?.let { ManualProduct.nameHint(name, it.rules) }?.let { hint -> { Text(hint) } },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focus)
-                        .testTag("create_product_name"),
-                )
-                if (options?.rules?.brand == true) OutlinedTextField(
+                if (options?.rules?.brand == true) BrandField(
                     value = brand,
                     onValueChange = { brand = it.take(ManualProduct.BRAND_MAX) },
-                    label = { Text("Brand (optional)") },
-                    singleLine = true,
+                    brands = options.rules.existingBrands,
+                    label = "Brand (optional)",
                     enabled = !saving,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Words,

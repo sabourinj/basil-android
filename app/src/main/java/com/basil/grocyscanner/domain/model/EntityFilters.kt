@@ -39,6 +39,9 @@ enum class DatePreset(val key: String, val label: String) {
  */
 object EntityFilters {
 
+    /** A list's None: items with nothing picked. No real choice is blank. Basil Web keeps it the same. */
+    const val NONE = ""
+
     private val TYPES = setOf(UserField.PRESET, UserField.CHECKLIST, UserField.PEOPLE, UserField.CHECKBOX, UserField.DATE, UserField.DATETIME)
 
     /** Whether [field] can filter its list. */
@@ -67,7 +70,10 @@ object EntityFilters {
     fun passes(filter: EntityFilter, value: String?, today: LocalDate = LocalDate.now()): Boolean {
         val text = value?.trim().orEmpty()
         return when (filter) {
-            is EntityFilter.Choices -> text.split(',').map { it.trim() }.any { it in filter.values }
+            is EntityFilter.Choices -> {
+                val got = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                if (got.isEmpty()) NONE in filter.values else got.any { it in filter.values }
+            }
             is EntityFilter.YesNo -> EntityValues.truthy(text) == filter.yes
             is EntityFilter.Dates -> {
                 val day = EntityValues.parseDate(text) ?: return false
@@ -91,7 +97,7 @@ object EntityFilters {
 
     /** What a filter reads as on its chip: "Costco, Amazon +1", "Yes", "Next 30 days", "From Jan 1, 2027". */
     fun summary(filter: EntityFilter, locale: Locale = Locale.getDefault(), field: UserField? = null): String = when (filter) {
-        is EntityFilter.Choices -> filter.values.map { field?.choiceLabel(it) ?: it }.let { if (it.size > 2) it.take(2).joinToString(", ") + " +${it.size - 2}" else it.joinToString(", ") }
+        is EntityFilter.Choices -> filter.values.map { if (it == NONE) "None" else field?.choiceLabel(it) ?: it }.let { if (it.size > 2) it.take(2).joinToString(", ") + " +${it.size - 2}" else it.joinToString(", ") }
         is EntityFilter.YesNo -> if (filter.yes) "Yes" else "No"
         is EntityFilter.Dates -> if (filter.preset != DatePreset.RANGE) filter.preset.label else {
             val (from, to) = bounds(filter, LocalDate.now())
@@ -133,7 +139,8 @@ object EntityFilters {
     }
 
     private fun fromJson(v: JsonElement): EntityFilter? = when (v) {
-        is JsonArray -> v.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        // A blank is None
+        is JsonArray -> v.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
             .toSet().takeIf { it.isNotEmpty() }?.let { EntityFilter.Choices(it) }
         is JsonPrimitive -> when (v.contentOrNull) {
             "yes" -> EntityFilter.YesNo(true)

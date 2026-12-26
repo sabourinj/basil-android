@@ -1435,6 +1435,8 @@ private fun EntryCard(
                         color = if (entry.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     )
                     val chips = buildList {
+                        // A leftover already says so, as Done does
+                        if (leftover) add(Chip("LEFTOVER", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant))
                         // A school meal is done on its own once it's eaten: the struck-through name says so
                         if (entry.done) { if (!entry.school) add(Chip("DONE", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)) }
                         else when {

@@ -145,6 +145,8 @@ fun NewItemDraftSheet(
     // Products have a brand on Basil Server; grocy has none, so the field is hidden there
     showBrand: Boolean = false,
     onBrandChange: (String) -> Unit = {},
+    // The brands other products have, suggested as one is typed
+    brands: List<String> = emptyList(),
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showLocationPicker by remember { mutableStateOf(false) }
@@ -272,11 +274,10 @@ fun NewItemDraftSheet(
                 )
 
                 if (showBrand) {
-                    OutlinedTextField(
+                    BrandField(
                         value = draft.brand,
                         onValueChange = onBrandChange,
-                        label = { Text("Brand") },
-                        singleLine = true,
+                        brands = brands,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("draft_brand_input"),
@@ -620,6 +621,8 @@ fun EditItemSheet(
     onPhotoTaken: ((productId: Int, path: String) -> Unit)? = null,
     // Products have a brand on Basil Server; grocy has none, so the field is hidden there
     showBrand: Boolean = false,
+    // The brands other products have, suggested as one is typed
+    brands: List<String> = emptyList(),
     // Reads and changes the product's barcodes; null hides the Barcodes section
     barcodeActions: ProductBarcodeActions? = null,
 ) {
@@ -780,13 +783,7 @@ fun EditItemSheet(
                 )
 
                 if (showBrand) {
-                    OutlinedTextField(
-                        value = brand,
-                        onValueChange = { brand = it },
-                        label = { Text("Brand") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    BrandField(value = brand, onValueChange = { brand = it }, brands = brands)
                 }
 
                 if (isGrocyMode && availableLocations.isNotEmpty()) {

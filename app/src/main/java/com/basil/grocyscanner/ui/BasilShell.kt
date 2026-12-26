@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui
 
+import com.basil.grocyscanner.domain.model.ManualProduct
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1218,6 +1219,9 @@ fun BasilShell(
         )
     }
 
+    // The brands products have, suggested in a Brand field as one is typed
+    val productBrands = remember(uiState.allItems) { ManualProduct.brands(uiState.allItems.map { it.brand }) }
+
     uiState.activeDraft?.let { draft ->
         NewItemDraftSheet(
             draft = draft,
@@ -1235,6 +1239,7 @@ fun BasilShell(
             onDismiss = viewModel::dismissDraft,
             showBrand = uiState.settings.productBrand,
             onBrandChange = viewModel::updateDraftBrand,
+            brands = productBrands,
         )
     }
 
@@ -1254,6 +1259,7 @@ fun BasilShell(
             onDismiss = viewModel::dismissEditItem,
             onPhotoTaken = viewModel::addProductPhoto,
             showBrand = uiState.settings.productBrand,
+            brands = productBrands,
             barcodeActions = remember(viewModel) {
                 ProductBarcodeActions(
                     load = viewModel::productBarcodes,

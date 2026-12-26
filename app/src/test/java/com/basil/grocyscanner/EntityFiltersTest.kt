@@ -54,6 +54,19 @@ class EntityFiltersTest {
     }
 
     @Test
+    fun `None keeps items with nothing picked, alone or with choices`() {
+        val none = EntityFilters.NONE
+        assertEquals(listOf(4), ids(mapOf("store" to EntityFilter.Choices(setOf(none)))))
+        assertEquals(listOf(3, 4), ids(mapOf("tags" to EntityFilter.Choices(setOf(none)))))
+        assertEquals(listOf(2, 3, 4), ids(mapOf("tags" to EntityFilter.Choices(setOf(none, "Office")))))
+        assertEquals("None, Costco", EntityFilters.summary(EntityFilter.Choices(linkedSetOf(none, "Costco"))))
+        // Kept as a blank, as Basil Web keeps it
+        val saved = EntityFilters.encode(mapOf(1 to mapOf("store" to EntityFilter.Choices(setOf(none)))))
+        assertEquals("""{"1":{"store":[""]}}""", saved)
+        assertEquals(mapOf(1 to mapOf("store" to EntityFilter.Choices(setOf(none)))), EntityFilters.decode(saved))
+    }
+
+    @Test
     fun `yes or no counts an empty value as no`() {
         assertEquals(listOf(1, 2), ids(mapOf("registered" to EntityFilter.YesNo(true))))
         assertEquals(listOf(3, 4), ids(mapOf("registered" to EntityFilter.YesNo(false))))
