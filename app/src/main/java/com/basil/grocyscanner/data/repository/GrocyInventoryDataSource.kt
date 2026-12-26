@@ -540,13 +540,18 @@ class GrocyInventoryDataSource(
                 val snapshot = fetchAndStoreSnapshotLocked(api, settings)
                 val productId = createProductLocked(api, settings, snapshot, clean)
                 val locationId = resolveGrocyLocationId(snapshot, clean.locationId, null)
-                val due = stock?.let { NewProduct.dueDate(LocalDate.now(), it.dueDays) }
+                val freezer = snapshot.locations.firstOrNull { it.id == locationId }?.isFreezer == 1
+                // Never booked without a date: the server would take the new product's shelf life of 0 as today
+                val planned = stock?.let { NewProduct.due(it, LocalDate.now(), freezer) }
+                if (stock != null && planned == null) {
+                    runCatching { withContext(Dispatchers.IO) { api.deleteProduct(productId).isSuccessful } }
+                    throw IllegalArgumentException("Pick a due date for it first.")
+                }
+                val due = planned?.date?.takeIf { it != NewProduct.NEVER_DUE }
                 withContext(Dispatchers.IO) {
-                    // Its own due days become the product's, for the next one bought
-                    stock?.dueDays?.let { days ->
-                        runCatching {
-                            api.updateProductRaw(productId, jsonFields(mapOf("default_best_before_days" to days), keepNulls = false)).isSuccessful
-                        }
+                    // Its shelf life becomes the product's, for the next one bought
+                    planned?.productFields?.takeIf { it.isNotEmpty() }?.let { fields ->
+                        runCatching { api.updateProductRaw(productId, jsonFields(fields, keepNulls = false)).isSuccessful }
                     }
                     var entryId: Int? = null
                     if (stock != null) {
@@ -555,7 +560,7 @@ class GrocyInventoryDataSource(
                                 productId,
                                 GrocyStockAddRequest(
                                     amount = stock.amount,
-                                    bestBeforeDate = (due ?: NewProduct.NEVER_DUE).toString(),
+                                    bestBeforeDate = (planned?.date ?: NewProduct.NEVER_DUE).toString(),
                                     transactionType = "purchase",
                                     locationId = locationId,
                                 ),
@@ -582,6 +587,7 @@ class GrocyInventoryDataSource(
                         locationName = snapshot.locations.firstOrNull { it.id == locationId }?.name,
                         due = due,
                         labelPrinted = printed,
+                        savedFields = planned?.productFields?.keys.orEmpty(),
                     )
                 }.also { fetchAndStoreSnapshotLocked(api, settings) }
             }
@@ -606,8 +612,8 @@ class GrocyInventoryDataSource(
                 .mapNotNull { c -> c.factor?.let { com.basil.grocyscanner.domain.model.WeightConversion(c.productId, c.fromQuId, c.toQuId, it) } }
             Result.success(
                 NewProductOptions(
-                    groups = ManualProduct.sorted(snapshot.productGroups.map { NewProductChoice(it.id, it.name) }),
-                    locations = ManualProduct.sorted(snapshot.locations.map { NewProductChoice(it.id, it.name) }),
+                    groups = ManualProduct.sorted(snapshot.productGroups.map { NewProductChoice(it.id, it.name, strategy = it.expirationStrategy) }),
+                    locations = ManualProduct.sorted(snapshot.locations.map { NewProductChoice(it.id, it.name, freezer = it.isFreezer == 1) }),
                     units = ManualProduct.sorted(snapshot.quantityUnits.map { NewProductChoice(it.id, it.name, it.namePlural) }),
                     conversions = conversions,
                     rules = ManualProductRules(

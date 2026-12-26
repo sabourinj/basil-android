@@ -2084,6 +2084,16 @@ class BasilViewModel(
         val draft: com.basil.grocyscanner.domain.model.ManualProductDraft? = null,
         val saving: Boolean = false,
         val error: String? = null,
+        // Waiting on the date prompt before anything is made
+        val askDate: PendingNewProduct? = null,
+    )
+
+    /** A New product save held for its due date, which the group's rule says to ask for. */
+    data class PendingNewProduct(
+        val draft: com.basil.grocyscanner.domain.model.ManualProductDraft,
+        val stock: com.basil.grocyscanner.domain.model.NewProductStock,
+        val photoPath: String?,
+        val print: Boolean,
     )
 
     private val _newProduct = MutableStateFlow<NewProductSheet?>(null)
@@ -2151,25 +2161,80 @@ class BasilViewModel(
             _newProduct.value = sheet.copy(error = offlineMessage("Adding products"))
             return
         }
-        _newProduct.value = sheet.copy(saving = true, error = null)
+        // Due after left blank: the group's rule, as a Purchase scan follows it
+        val strategy = sheet.options?.groups?.firstOrNull { it.id == draft.groupId }?.strategy
+        var ready = stock?.let {
+            it.copy(rule = com.basil.grocyscanner.domain.model.NewProduct.dueRule(it.dueDays, strategy, aiFillsNewProducts()))
+        }
+        _newProduct.value = sheet.copy(saving = true, error = null, askDate = null)
         viewModelScope.launch {
-            repository.createNewProduct(draft, stock, print)
-                .onSuccess { made ->
-                    photoPath?.let { pictureQueue.enqueueProductPicture(made.productId, photoPath = it) }
-                    fillNewProductWithGemini(made.productId, keepGroup = draft.groupId != null, keepShelfLife = stock?.dueDays != null)
-                    val dayName = java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.getDefault())
-                    val message = com.basil.grocyscanner.domain.model.NewProduct.message(made) { it.format(dayName) }
-                    sheetState.update { it.copy(snackbarMessage = message) }
-                    _newProduct.value = null
-                }
-                .onFailure { error ->
-                    _newProduct.update { it?.copy(saving = false, error = error.localizedMessage ?: "Couldn't add the product.") }
-                }
+            if (ready?.rule == com.basil.grocyscanner.domain.model.NewProduct.DueRule.GEMINI) {
+                val estimate = estimateNewProductShelfLife(draft.name)
+                // No estimate: ask, as without Gemini
+                ready = ready?.copy(
+                    estimate = estimate,
+                    rule = if (estimate != null) com.basil.grocyscanner.domain.model.NewProduct.DueRule.GEMINI
+                        else com.basil.grocyscanner.domain.model.NewProduct.DueRule.ASK,
+                )
+            }
+            val held = ready
+            if (held != null && held.rule == com.basil.grocyscanner.domain.model.NewProduct.DueRule.ASK && held.askedDate == null) {
+                _newProduct.update { it?.copy(saving = false, askDate = PendingNewProduct(draft, held, photoPath, print)) }
+                return@launch
+            }
+            createNewProductNow(draft, held, photoPath, print)
         }
     }
 
+    /** The date picked in the prompt (yyyy-MM-dd): the held save goes ahead with it. */
+    fun confirmNewProductDate(date: String) {
+        val sheet = _newProduct.value ?: return
+        val pending = sheet.askDate ?: return
+        val picked = runCatching { LocalDate.parse(date) }.getOrNull() ?: return
+        _newProduct.value = sheet.copy(saving = true, error = null, askDate = null)
+        viewModelScope.launch {
+            createNewProductNow(pending.draft, pending.stock.copy(askedDate = picked), pending.photoPath, pending.print)
+        }
+    }
+
+    /** The prompt cancelled: nothing was made, and the sheet stays as it was. */
+    fun cancelNewProductDate() {
+        _newProduct.update { it?.copy(askDate = null, saving = false) }
+    }
+
+    // Gemini's shelf life before booking; null when it's off or gives none
+    private suspend fun estimateNewProductShelfLife(name: String): com.basil.grocyscanner.domain.model.NewProductShelfLife? {
+        val prefs = SecurePrefs.get(appContext)
+        val access = GeminiAccess.resolve(prefs) ?: return null
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                com.basil.grocyscanner.data.NewProductGemini.shelfLife(access, com.basil.grocyscanner.data.GeminiConfig.model(prefs), name)
+            }.onFailure { Log.w("BasilViewModel", "Gemini couldn't estimate the shelf life: ${it.message}") }.getOrNull()
+        }
+    }
+
+    private suspend fun createNewProductNow(
+        draft: com.basil.grocyscanner.domain.model.ManualProductDraft,
+        stock: com.basil.grocyscanner.domain.model.NewProductStock?,
+        photoPath: String?,
+        print: Boolean,
+    ) {
+        repository.createNewProduct(draft, stock, print)
+            .onSuccess { made ->
+                photoPath?.let { pictureQueue.enqueueProductPicture(made.productId, photoPath = it) }
+                fillNewProductWithGemini(made.productId, keepGroup = draft.groupId != null, keep = made.savedFields)
+                val dayName = java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.getDefault())
+                val message = com.basil.grocyscanner.domain.model.NewProduct.message(made) { it.format(dayName) }
+                sheetState.update { it.copy(snackbarMessage = message) }
+                _newProduct.value = null
+            }
+            .onFailure { error ->
+                _newProduct.update { it?.copy(saving = false, error = error.localizedMessage ?: "Couldn't add the product.") }
+            }
+    }
+
     // In the background, after the message: nothing waits on Gemini
-    private fun fillNewProductWithGemini(productId: Int, keepGroup: Boolean, keepShelfLife: Boolean) {
+    private fun fillNewProductWithGemini(productId: Int, keepGroup: Boolean, keep: Set<String>) {
         val prefs = SecurePrefs.get(appContext)
         val access = GeminiAccess.resolve(prefs) ?: return
         val url = prefs.getString("API_URL", null)?.takeIf { it.isNotBlank() } ?: return
@@ -2178,7 +2243,7 @@ class BasilViewModel(
             runCatching {
                 com.basil.grocyscanner.data.NewProductGemini.fill(
                     com.basil.grocyscanner.data.GrocyScanApi(url, token), access,
-                    com.basil.grocyscanner.data.GeminiConfig.model(prefs), productId, keepGroup, keepShelfLife,
+                    com.basil.grocyscanner.data.GeminiConfig.model(prefs), productId, keepGroup, keep,
                 )
             }.onFailure { Log.w("BasilViewModel", "Gemini couldn't fill in the new product: ${it.message}") }
         }
