@@ -917,8 +917,40 @@ class BasilViewModel(
     fun productDueRules(item: InventoryItem): ProductDueRules? =
         item.productKey.toIntOrNull()?.let(repository::productDueRules)
 
-    /** Saves the edited product, and its due date [rules] when they changed. */
-    fun saveEditedItem(item: InventoryItem, rules: ProductDueRules? = null) {
+    /**
+     * Edit product's More settings for [productId]: the fields its product has on the server, the units,
+     * conversions, stores and products they pick from, and whether price tracking and labels are on.
+     */
+    suspend fun productMoreSettings(productId: Int): Result<com.basil.grocyscanner.domain.model.MoreSettingsData> {
+        val settings = repository.productMoreSettings(productId).getOrElse { return Result.failure(it) }
+        val lists = repository.serverLists.load(basilServer = false).getOrElse { return Result.failure(it) }
+        val features = more.features.value
+        return Result.success(
+            com.basil.grocyscanner.domain.model.MoreSettingsData(
+                settings = settings,
+                units = lists.sortedUnits,
+                conversions = lists.conversions,
+                stores = lists.stores.sortedBy { it.name.lowercase() },
+                products = repository.productChoices(),
+                priceTracking = features.priceTracking,
+                labelPrinter = features.labelPrinter,
+            ),
+        )
+    }
+
+    /** Adds ([id] null) or changes a unit conversion of a product's own, from its More settings; saved at once. */
+    suspend fun saveProductConversion(id: Int?, fields: Map<String, Any?>): Result<Unit> =
+        repository.writeGrocyObject(GrocyEntity.QUANTITY_UNIT_CONVERSIONS, id, fields)
+
+    suspend fun deleteProductConversion(id: Int): Result<Unit> =
+        repository.writeGrocyObject(GrocyEntity.QUANTITY_UNIT_CONVERSIONS, id, null)
+
+    /**
+     * Saves the edited product, its due date [rules] when they changed, and the More settings that
+     * changed ([more], only those). More settings go last: saving the product itself names its unit,
+     * which would put back a Kept in changed before it.
+     */
+    fun saveEditedItem(item: InventoryItem, rules: ProductDueRules? = null, more: Map<String, Any?> = emptyMap()) {
         if (needsServer("Editing products")) return
         if (sheetState.value.isSavingItem) return
         viewModelScope.launch {
@@ -948,7 +980,10 @@ class BasilViewModel(
                 locationId = item.locationId,
                 productGroupId = item.productGroupId ?: UNGROUPED_CATEGORY_ID,
                 brand = item.brand,
-            )
+            ).mapCatching {
+                if (more.isNotEmpty() && productId != null) repository.saveProductFields(productId, more).getOrThrow()
+                it
+            }
             result.onSuccess {
                 sheetState.update {
                     it.copy(
