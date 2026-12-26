@@ -1290,6 +1290,16 @@ fun BasilShell(
             onRetry = viewModel::retryNewProductOptions,
             onDismiss = viewModel::closeNewProduct,
         )
+        // The group asks for a date (User entry, or AI estimate without Gemini): the Purchase scan's prompt
+        sheet.askDate?.let { asking ->
+            com.basil.grocyscanner.ui.ExpirationDatePrompt(
+                product = com.basil.grocyscanner.data.ProductDetails(id = 0, name = asking.draft.name),
+                estimatedPrice = null,
+                defaultDays = 0,
+                onSubmit = viewModel::confirmNewProductDate,
+                onCancel = viewModel::cancelNewProductDate,
+            )
+        }
     }
 
     if (showLeftover) {

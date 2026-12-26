@@ -5,6 +5,8 @@ import com.basil.grocyscanner.domain.model.NewProduct
 import com.basil.grocyscanner.domain.model.NewProductChoice
 import com.basil.grocyscanner.domain.model.NewProductOptions
 import com.basil.grocyscanner.domain.model.NewProductOutcome
+import com.basil.grocyscanner.domain.model.NewProductShelfLife
+import com.basil.grocyscanner.domain.model.NewProductStock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -96,10 +98,93 @@ class NewProductTest {
     @Test
     fun `Gemini keeps the shelf life typed, and fills in the rest`() {
         val gemini = mapOf<String, Any>("default_best_before_days" to 4, "default_best_before_days_after_freezing" to 180, "product_group_id" to 3)
-        assertEquals(gemini, NewProductGemini.update(gemini, keepShelfLife = false))
+        assertEquals(gemini, NewProductGemini.update(gemini, keep = emptySet()))
         assertEquals(
             mapOf<String, Any>("default_best_before_days_after_freezing" to 180, "product_group_id" to 3),
-            NewProductGemini.update(gemini, keepShelfLife = true),
+            NewProductGemini.update(gemini, keep = setOf("default_best_before_days")),
+        )
+        assertEquals(
+            mapOf<String, Any>("product_group_id" to 3),
+            NewProductGemini.update(gemini, keep = setOf("default_best_before_days", "default_best_before_days_after_freezing")),
+        )
+    }
+
+    @Test
+    fun `days typed win, and a blank Due after follows the group's rule`() {
+        assertEquals(NewProduct.DueRule.TYPED, NewProduct.dueRule(5, "user_entry", geminiOn = true))
+        assertEquals(NewProduct.DueRule.TYPED, NewProduct.dueRule(0, "not_required", geminiOn = false))
+        assertEquals(NewProduct.DueRule.ASK, NewProduct.dueRule(null, "user_entry", geminiOn = true))
+        assertEquals(NewProduct.DueRule.GEMINI, NewProduct.dueRule(null, "ai_estimate", geminiOn = true))
+        assertEquals(NewProduct.DueRule.ASK, NewProduct.dueRule(null, "ai_estimate", geminiOn = false))
+        // No group, or a group with no rule set, is AI estimate, as for a Purchase scan
+        assertEquals(NewProduct.DueRule.GEMINI, NewProduct.dueRule(null, null, geminiOn = true))
+        assertEquals(NewProduct.DueRule.ASK, NewProduct.dueRule(null, null, geminiOn = false))
+        assertEquals(NewProduct.DueRule.NONE, NewProduct.dueRule(null, "not_required", geminiOn = true))
+        assertEquals(NewProduct.DueRule.NONE, NewProduct.dueRule(null, "", geminiOn = true))
+    }
+
+    @Test
+    fun `the hint says what a blank Due after does`() {
+        assertEquals("Ask when saving", NewProduct.dueHint("user_entry", geminiOn = true))
+        assertEquals("Gemini estimates", NewProduct.dueHint("ai_estimate", geminiOn = true))
+        assertEquals("Ask when saving", NewProduct.dueHint(null, geminiOn = false))
+        assertEquals("No due date", NewProduct.dueHint("not_required", geminiOn = true))
+    }
+
+    @Test
+    fun `days typed are booked and saved, in a freezer as the frozen shelf life too`() {
+        val today = LocalDate.of(2026, 12, 25)
+        val stock = NewProductStock(1.0, 30, NewProduct.DueRule.TYPED)
+        val fridge = NewProduct.due(stock, today, freezer = false)!!
+        assertEquals(LocalDate.of(2027, 1, 24), fridge.date)
+        assertEquals(mapOf("default_best_before_days" to 30), fridge.productFields)
+        val freezer = NewProduct.due(stock, today, freezer = true)!!
+        assertEquals(
+            mapOf("default_best_before_days" to 30, "default_best_before_days_after_freezing" to 30),
+            freezer.productFields,
+        )
+    }
+
+    @Test
+    fun `Gemini's estimate books the frozen shelf life in a freezer, and both are saved`() {
+        val today = LocalDate.of(2026, 12, 25)
+        val stock = NewProductStock(1.0, null, NewProduct.DueRule.GEMINI, estimate = NewProductShelfLife(4, 180))
+        val freezer = NewProduct.due(stock, today, freezer = true)!!
+        assertEquals(today.plusDays(180), freezer.date)
+        assertEquals(
+            mapOf("default_best_before_days" to 4, "default_best_before_days_after_freezing" to 180),
+            freezer.productFields,
+        )
+        assertEquals(today.plusDays(4), NewProduct.due(stock, today, freezer = false)!!.date)
+        // No frozen estimate: the freezer falls back to the normal one
+        val noFrozen = stock.copy(estimate = NewProductShelfLife(4, 0))
+        assertEquals(today.plusDays(4), NewProduct.due(noFrozen, today, freezer = true)!!.date)
+        assertEquals(mapOf("default_best_before_days" to 4), NewProduct.due(noFrozen, today, freezer = true)!!.productFields)
+    }
+
+    @Test
+    fun `Not required is never due, and a date asked for saves no shelf life`() {
+        val today = LocalDate.of(2026, 12, 25)
+        val none = NewProduct.due(NewProductStock(1.0, null, NewProduct.DueRule.NONE), today, freezer = false)!!
+        assertEquals(NewProduct.NEVER_DUE, none.date)
+        assertEquals(mapOf("default_best_before_days" to -1), none.productFields)
+        val asked = NewProduct.due(NewProductStock(1.0, null, NewProduct.DueRule.ASK, askedDate = LocalDate.of(2027, 2, 1)), today, freezer = true)!!
+        assertEquals(LocalDate.of(2027, 2, 1), asked.date)
+        assertEquals(emptyMap<String, Int>(), asked.productFields)
+    }
+
+    @Test
+    fun `there's never a booking without a date`() {
+        val today = LocalDate.of(2026, 12, 25)
+        // Not asked yet, or Gemini gave nothing: no date, so the save asks instead of booking today
+        assertNull(NewProduct.due(NewProductStock(1.0, null, NewProduct.DueRule.ASK), today, freezer = false))
+        assertNull(NewProduct.due(NewProductStock(1.0, null, NewProduct.DueRule.GEMINI), today, freezer = false))
+        assertNull(
+            NewProduct.due(
+                NewProductStock(1.0, null, NewProduct.DueRule.GEMINI, estimate = NewProductShelfLife(0, 0)),
+                today,
+                freezer = true,
+            ),
         )
     }
 }

@@ -1,7 +1,17 @@
 package com.basil.grocyscanner.domain.model
 
-/** One of the server's product groups, locations or units, as the Create product sheet lists it. */
-data class NewProductChoice(val id: Int, val name: String, val plural: String? = null)
+/**
+ * One of the server's product groups, locations or units, as the Create product sheet lists it:
+ * a group with its due date rule when scanned in ([strategy]: ai_estimate, user_entry,
+ * not_required; null when unset), a location with whether it's a [freezer].
+ */
+data class NewProductChoice(
+    val id: Int,
+    val name: String,
+    val plural: String? = null,
+    val strategy: String? = null,
+    val freezer: Boolean = false,
+)
 
 /** What the Create product sheet picks from: the server's groups, locations and units, by name. */
 data class NewProductOptions(
@@ -135,7 +145,22 @@ object ManualProduct {
 }
 
 /** New product's stock: [amount] of it, due [dueDays] from today (null: never due). */
-data class NewProductStock(val amount: Double, val dueDays: Int?)
+data class NewProductStock(
+    val amount: Double,
+    val dueDays: Int?,
+    // How the due date is settled when no days were typed (see NewProduct.dueRule)
+    val rule: NewProduct.DueRule = if (dueDays != null) NewProduct.DueRule.TYPED else NewProduct.DueRule.NONE,
+    // The date asked for (DueRule.ASK)
+    val askedDate: java.time.LocalDate? = null,
+    // Gemini's shelf life (DueRule.GEMINI)
+    val estimate: NewProductShelfLife? = null,
+)
+
+/** A shelf life Gemini estimated: [days] as bought, [frozenDays] once frozen (0 when it gave none). */
+data class NewProductShelfLife(val days: Int, val frozenDays: Int = 0)
+
+/** A save's due date, and the product's shelf lives it writes (field to days). */
+data class NewProductDue(val date: java.time.LocalDate, val productFields: Map<String, Int>)
 
 /**
  * What New product did: the product made, [added] of it in stock at [locationName] (null when
@@ -148,6 +173,8 @@ data class NewProductOutcome(
     val locationName: String? = null,
     val due: java.time.LocalDate? = null,
     val labelPrinted: Boolean? = null,
+    // The shelf lives the save wrote on the product, which Gemini's fill afterwards leaves alone
+    val savedFields: Set<String> = emptySet(),
 )
 
 /**
@@ -199,6 +226,58 @@ object NewProduct {
     /** What's wrong with the days typed; null when they'll do, blank included. */
     fun daysError(text: String): String? =
         if (text.isNotBlank() && parseDays(text) == null) "Enter days from 0 to $MAX_DUE_DAYS, or leave it blank." else null
+
+    /**
+     * How a save settles the due date. Days typed win ([TYPED]). Left blank, the group's rule
+     * decides, as for a Purchase scan: User entry asks for a date before anything is made
+     * ([ASK]); AI estimate, the rule when none is set, has Gemini estimate the shelf life
+     * ([GEMINI]), or asks without Gemini; Not required is never due ([NONE]). Stock is never
+     * booked without a date, which the server would take as due today.
+     */
+    enum class DueRule { TYPED, ASK, GEMINI, NONE }
+
+    fun dueRule(typedDays: Int?, strategy: String?, geminiOn: Boolean): DueRule = when {
+        typedDays != null -> DueRule.TYPED
+        strategy == "user_entry" -> DueRule.ASK
+        strategy == "not_required" || strategy == "" -> DueRule.NONE
+        geminiOn -> DueRule.GEMINI
+        else -> DueRule.ASK
+    }
+
+    /** Due after's hint when it's left blank: what happens on save for the chosen group. */
+    fun dueHint(strategy: String?, geminiOn: Boolean): String = when (dueRule(null, strategy, geminiOn)) {
+        DueRule.ASK -> "Ask when saving"
+        DueRule.GEMINI -> "Gemini estimates"
+        else -> "No due date"
+    }
+
+    /** The days Gemini's [estimate] books for: the frozen shelf life in a freezer when it gave one. */
+    fun estimatedDays(estimate: NewProductShelfLife, freezer: Boolean): Int? =
+        (if (freezer) estimate.frozenDays.takeIf { it > 0 } else null) ?: estimate.days.takeIf { it > 0 }
+
+    /**
+     * The due date [stock] books on [today], at a location that's a [freezer] or not, and the
+     * shelf lives it saves on the product: days typed, also as the frozen shelf life in a
+     * freezer; Gemini's estimate; for Not required -1 (never due) and 2999-12-31. A date asked
+     * for saves nothing. Null when there's no date to book (ask instead).
+     */
+    fun due(stock: NewProductStock, today: java.time.LocalDate, freezer: Boolean): NewProductDue? = when (stock.rule) {
+        DueRule.TYPED -> stock.dueDays?.let { days ->
+            val fields = mutableMapOf("default_best_before_days" to days)
+            if (freezer) fields["default_best_before_days_after_freezing"] = days
+            NewProductDue(today.plusDays(days.toLong()), fields)
+        }
+        DueRule.ASK -> stock.askedDate?.let { NewProductDue(it, emptyMap()) }
+        DueRule.GEMINI -> stock.estimate?.let { estimate ->
+            estimatedDays(estimate, freezer)?.let { days ->
+                val fields = mutableMapOf<String, Int>()
+                if (estimate.days > 0) fields["default_best_before_days"] = estimate.days
+                if (estimate.frozenDays > 0) fields["default_best_before_days_after_freezing"] = estimate.frozenDays
+                NewProductDue(today.plusDays(days.toLong()), fields)
+            }
+        }
+        DueRule.NONE -> NewProductDue(NEVER_DUE, mapOf("default_best_before_days" to -1))
+    }
 
     /** The due date [days] from [today]; null for never due. */
     fun dueDate(today: java.time.LocalDate, days: Int?): java.time.LocalDate? = days?.let { today.plusDays(it.toLong()) }

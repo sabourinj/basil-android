@@ -1,12 +1,13 @@
 package com.basil.grocyscanner.data
 
+import com.basil.grocyscanner.domain.model.NewProductShelfLife
 import com.basil.grocyscanner.work.EnrichmentWorker
 
 /**
  * Gemini's part in New product, once the product is made: its shelf life, as for a scanned
  * product, and its group when none was picked ([keepGroup] false). The location picked always
- * stays, and with [keepShelfLife] (days typed for Due after) the shelf life typed does too; the
- * other shelf lives (opened, frozen, thawed) are still Gemini's.
+ * stays, and so do the shelf lives the save already wrote ([keep]: days typed for Due after,
+ * Gemini's own estimate, Not required's -1); the others (opened, thawed...) are still Gemini's.
  */
 object NewProductGemini {
     suspend fun fill(
@@ -15,7 +16,7 @@ object NewProductGemini {
         model: String,
         productId: Int,
         keepGroup: Boolean,
-        keepShelfLife: Boolean,
+        keep: Set<String>,
     ) {
         val product = api.getProductById(productId).product
         val groups = api.getProductGroups()
@@ -32,10 +33,31 @@ object NewProductGemini {
         )
         val json = EnrichmentWorker.askGemini(access, model, prompt)
         val groupId = if (keepGroup) null else groups.find { it.name.equals(json.optString("group"), ignoreCase = true) }?.id
-        api.updateProduct(productId, update(EnrichmentWorker.productDetailsUpdate(json, locationId = null, groupId = groupId), keepShelfLife))
+        api.updateProduct(productId, update(EnrichmentWorker.productDetailsUpdate(json, locationId = null, groupId = groupId), keep))
     }
 
-    /** Gemini's product update, without the shelf life when the one typed stays. */
-    fun update(gemini: Map<String, Any>, keepShelfLife: Boolean): Map<String, Any> =
-        if (keepShelfLife) gemini - "default_best_before_days" else gemini
+    /** Gemini's product update, without the fields the save already wrote. */
+    fun update(gemini: Map<String, Any>, keep: Set<String>): Map<String, Any> = gemini - keep
+
+    /**
+     * Gemini's shelf life for a product named [name], before it's booked (AI estimate with Due
+     * after blank): as bought, and once frozen. Null when it gave none, so the save asks instead.
+     */
+    suspend fun shelfLife(access: GeminiAccess, model: String, name: String): NewProductShelfLife? {
+        val prompt = EnrichmentWorker.buildPrompt(
+            productName = name,
+            parent = false,
+            placement = false,
+            shelfLife = true,
+            price = false,
+            locationNames = emptyList(),
+            groupNames = emptyList(),
+            existingParents = emptyList(),
+        )
+        val json = EnrichmentWorker.askGemini(access, model, prompt)
+        return NewProductShelfLife(
+            days = json.optInt("default_best_before_days", 0),
+            frozenDays = json.optInt("default_best_before_days_after_freezing", 0),
+        ).takeIf { it.days > 0 || it.frozenDays > 0 }
+    }
 }

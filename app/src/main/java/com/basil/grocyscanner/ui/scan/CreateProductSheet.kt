@@ -290,6 +290,8 @@ fun ProductFormSheet(
                             unit = options.units.firstOrNull { it.id == unitId },
                             units = options.units,
                             conversions = options.conversions,
+                            // Left blank, the group's rule decides (no group: Gemini estimates, as for a scan)
+                            dueHint = NewProduct.dueHint(options.groups.firstOrNull { it.id == groupId }?.strategy, aiFillsIn),
                         )
                         val noGroup = if (aiFillsIn) "Let Gemini choose" else "None"
                         FoldedChoice(
@@ -348,6 +350,8 @@ private fun StockFields(
     unit: NewProductChoice? = null,
     units: List<NewProductChoice> = emptyList(),
     conversions: List<WeightConversion> = emptyList(),
+    // What a blank Due after does for the group picked: "Ask when saving", "Gemini estimates", "No due date"
+    dueHint: String = "No due date",
 ) {
     val weight = unit?.let { Weights.unitOf(it.name, it.plural) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -377,7 +381,8 @@ private fun StockFields(
                 value = daysText,
                 onValueChange = onDays,
                 label = { Text("Due after (days)") },
-                placeholder = { Text("Never") },
+                placeholder = { Text(dueHint, maxLines = 1) },
+                supportingText = if (daysText.isBlank() && daysError == null) ({ Text(dueHint) }) else null,
                 singleLine = true,
                 enabled = enabled,
                 isError = daysError != null,
