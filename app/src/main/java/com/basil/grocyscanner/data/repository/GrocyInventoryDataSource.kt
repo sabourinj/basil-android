@@ -1887,9 +1887,9 @@ class GrocyInventoryDataSource(
     /**
      * Plans a meal idea on [day], in [sectionId] (null: no section), as a note titled
      * [title]. Its [instructions] and [picture] (a JPEG) go in the meal plan's Instructions
-     * and Picture userfields, and [aiGenerated] ticks AI Generated, all of which Basil
-     * creates when it connects. On a Grocy without
-     * them the instructions go in the note instead and the picture is dropped.
+     * and Picture, and [aiGenerated] ticks AI Generated: Basil Server's columns, else the
+     * userfields Basil creates on grocy when it connects. On a Grocy without them the
+     * instructions go in the note instead and the picture is dropped.
      */
     suspend fun addMealPlanIdea(
         day: LocalDate,
@@ -1903,6 +1903,24 @@ class GrocyInventoryDataSource(
             val settings = settingsStore.getCurrentSettings()
             val api = createConfiguredClient(settings)
             val outcome = withContext(Dispatchers.IO) {
+                if (settings.mealFields) {
+                    // Basil Server: all of it in the entry's own columns, in one request
+                    val pictureName = picture?.let { uploadUserfileNamed(api, it, "jpg") }
+                    val created = readWriteOutcome(
+                        api.createMealPlanEntry(
+                            GrocyMealPlanNoteRequest(
+                                day = day.toString(),
+                                note = title,
+                                sectionId = sectionId,
+                                instructions = instructions.takeIf { it.isNotBlank() },
+                                aiGenerated = if (aiGenerated) 1 else null,
+                                pictureFileName = pictureName,
+                            ),
+                        ),
+                    )
+                    ensureWriteSuccess(created, "Failed to add to the meal plan")
+                    return@withContext MealPlanIdeaOutcome(instructionsSaved = true, pictureSaved = pictureName != null)
+                }
                 val fields = runCatching {
                     api.getUserfieldDefinitions(listOf("entity=meal_plan")).map { it.name }.toSet()
                 }.getOrElse { emptySet() }
@@ -2008,20 +2026,26 @@ class GrocyInventoryDataSource(
      * "+", which would break the file's URL. Null if the upload fails.
      */
     private suspend fun uploadUserfile(api: GrocyApi, bytes: ByteArray, extension: String, originalName: String): String? {
-        val encoder = java.util.Base64.getEncoder()
-        fun b64(text: String) = encoder.encodeToString(text.toByteArray(Charsets.UTF_8))
+        val storedName = uploadUserfileNamed(api, bytes, extension) ?: return null
+        val cleanOriginal = originalName.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().ifEmpty { storedName }
+        return b64Utf8(storedName) + "_" + b64Utf8(cleanOriginal)
+    }
+
+    /** Uploads [bytes] to the userfiles group under a new name, which it returns; null if it failed. */
+    private suspend fun uploadUserfileNamed(api: GrocyApi, bytes: ByteArray, extension: String): String? {
         var storedName: String
         do {
             storedName = "basil-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12) + "." + extension
-        } while (b64(storedName).any { it == '/' || it == '+' })
-        val cleanOriginal = originalName.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().ifEmpty { storedName }
-        val upload = readWriteOutcome(api.uploadFile("userfiles", b64(storedName), bytes))
+        } while (b64Utf8(storedName).any { it == '/' || it == '+' })
+        val upload = readWriteOutcome(api.uploadFile("userfiles", b64Utf8(storedName), bytes))
         if (!upload.isSuccessful) {
             Log.w(TAG, "Picture upload failed: ${upload.errorMessage}")
             return null
         }
-        return b64(storedName) + "_" + b64(cleanOriginal)
+        return storedName
     }
+
+    private fun b64Utf8(text: String): String = java.util.Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
 
     /**
      * The stock audit's removals: each row's stock at its location is consumed in Grocy,
