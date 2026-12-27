@@ -87,7 +87,9 @@ object MealPlanMapper {
     ): MealPlanEntry? {
         val done = row.done == 1
         val day = runCatching { LocalDate.parse(row.day.take(10)) }.getOrNull()
-        val aiGenerated = GrocyMapper.parseBooleanUserfield(row.userfields, GrocyMapper.USERFIELD_MEAL_AI_GENERATED)
+        // Basil Server's column, else the userfield grocy keeps it in
+        val aiGenerated = row.aiGeneratedColumn?.let { it != 0 }
+            ?: GrocyMapper.parseBooleanUserfield(row.userfields, GrocyMapper.USERFIELD_MEAL_AI_GENERATED)
         return when (row.type?.lowercase()) {
             "recipe" -> {
                 val recipe = row.recipeId?.let(recipesById::get) ?: return null
@@ -148,17 +150,17 @@ object MealPlanMapper {
                     title = note,
                     // A school meal says so with its icon
                     detail = null,
-                    // Its own picture, else its leftover's, as Stock shows it
-                    imageUrl = GrocyMapper.buildUserfilePictureUrl(
-                        serverUrl,
-                        userfields[GrocyMapper.USERFIELD_MEAL_PICTURE]?.toString(),
-                    ) ?: leftover?.let { GrocyMapper.buildProductPictureUrl(serverUrl, it.pictureFileName) },
+                    // Its own picture (Basil Server's column, else grocy's userfield), else its leftover's, as Stock shows it
+                    imageUrl = GrocyMapper.buildMealPictureUrl(serverUrl, row.pictureFileName)
+                        ?: GrocyMapper.buildUserfilePictureUrl(serverUrl, userfields[GrocyMapper.USERFIELD_MEAL_PICTURE]?.toString())
+                        ?: leftover?.let { GrocyMapper.buildProductPictureUrl(serverUrl, it.pictureFileName) },
                     missingCount = null,
                     done = done,
                     aiGenerated = aiGenerated,
                     day = day,
                     sectionId = row.sectionId,
-                    instructions = userfields[GrocyMapper.USERFIELD_MEAL_INSTRUCTIONS]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+                    instructions = (row.instructions ?: userfields[GrocyMapper.USERFIELD_MEAL_INSTRUCTIONS]?.toString())
+                        ?.trim()?.takeIf { it.isNotEmpty() },
                     school = school,
                     kids = row.basilSchoolKids.orEmpty().map {
                         com.basil.grocyscanner.domain.model.SchoolKid(it.id, it.name, it.on)

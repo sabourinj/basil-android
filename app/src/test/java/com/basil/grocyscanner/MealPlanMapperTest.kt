@@ -126,6 +126,29 @@ class MealPlanMapperTest {
     }
 
     @Test
+    fun `Basil Server's meal plan columns carry the steps, AI mark and picture`() {
+        val result = week(listOf(
+            GrocyMealPlanEntryDto(
+                id = 1, day = "2026-12-07", type = "note", note = "Chili",
+                instructions = " Brown the beef. ", aiGeneratedColumn = 1, pictureFileName = "basil-chili.jpg",
+            ),
+            // The column says no, whatever an old userfield still holds
+            GrocyMealPlanEntryDto(
+                id = 2, day = "2026-12-07", type = "note", note = "Tacos", aiGeneratedColumn = 0,
+                userfields = mapOf("ai_generated" to "1"),
+            ),
+        ))
+        val byTitle = result.days[0].sections.single().entries.associateBy { it.title }
+        val chili = byTitle.getValue("Chili")
+        assertTrue(chili.aiGenerated)
+        assertEquals("Brown the beef.", chili.instructions)
+        // The plain name, base64-encoded, in the userfiles group
+        assertTrue(chili.imageUrl!!.contains("api/files/userfiles/YmFzaWwtY2hpbGkuanBn"))
+        assertFalse(byTitle.getValue("Tacos").aiGenerated)
+        assertNull(byTitle.getValue("Tacos").imageUrl)
+    }
+
+    @Test
     fun `amounts drop needless decimals`() {
         assertEquals("1", MealPlanMapper.formatAmount(1.0))
         assertEquals("0.5", MealPlanMapper.formatAmount(0.5))

@@ -961,6 +961,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
                     (application as BasilApplication).settingsStore.setDuplicateNames(info.duplicateNames)
+                    (application as BasilApplication).settingsStore.setMealFields(info.mealFields)
                     loadUserOptions(url, token, info.userOptions, prefs)
                     // Acting as someone else names nothing of theirs
                     if (info.keyNames && !ActAs.acting) nameKey(url, token, prefs)
@@ -978,6 +979,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     grocyApi,
                     flagColumns = systemInfo.getOrNull()?.productFlags == true,
                     fieldColumns = systemInfo.getOrNull()?.productFields == true,
+                    mealColumns = systemInfo.getOrNull()?.mealFields == true,
                 )
             } catch (e: Exception) {
                 Log.e("BasilDebug", "Schema setup failed, but continuing: ${e.message}")
@@ -1002,8 +1004,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
 
     // flagColumns: the server keeps Leftover and Do Not Buy in product columns (Basil Server),
     // so their userfields aren't made. fieldColumns: the same for Parent Product, a group's
-    // Expiration Strategy and a barcode's Auto Print Label.
-    private suspend fun runInitialSetup(api: GrocyScanApi, flagColumns: Boolean, fieldColumns: Boolean) {
+    // Expiration Strategy and a barcode's Auto Print Label. mealColumns: the same for a meal
+    // plan entry's Instructions, AI Generated and Picture.
+    private suspend fun runInitialSetup(api: GrocyScanApi, flagColumns: Boolean, fieldColumns: Boolean, mealColumns: Boolean) {
         val existingFields = api.getUserfieldDefinitions()
 
         // 1. Expiration Strategy for Product Groups
@@ -1073,8 +1076,9 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         }
 
         // 5. Meal plan entries: instructions and a picture, for the meal ideas Basil plans.
-        // Grocy shows both on the entry, and Basil's Plan tab reads them back.
-        if (existingFields.none { it.name == "instructions" && it.entity == "meal_plan" }) {
+        // Grocy shows both on the entry, and Basil's Plan tab reads them back. Basil Server
+        // has columns for them, and for AI Generated.
+        if (!mealColumns && existingFields.none { it.name == "instructions" && it.entity == "meal_plan" }) {
             Log.d("BasilDebug", "Injecting meal_plan instructions field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "instructions",
@@ -1085,7 +1089,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
             ))
         }
         // And whether Basil's meal ideas (Gemini) came up with the entry
-        if (existingFields.none { it.name == "ai_generated" && it.entity == "meal_plan" }) {
+        if (!mealColumns && existingFields.none { it.name == "ai_generated" && it.entity == "meal_plan" }) {
             Log.d("BasilDebug", "Injecting meal_plan ai_generated field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "ai_generated",
@@ -1095,7 +1099,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 config = null
             ))
         }
-        if (existingFields.none { it.name == "picture" && it.entity == "meal_plan" }) {
+        if (!mealColumns && existingFields.none { it.name == "picture" && it.entity == "meal_plan" }) {
             Log.d("BasilDebug", "Injecting meal_plan picture field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "picture",

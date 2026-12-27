@@ -52,6 +52,12 @@ data class GrocySystemInfoDto(
      */
     val productFields: Boolean get() = server?.features.orEmpty().contains("product_fields")
 
+    /**
+     * A meal plan entry's Instructions, AI Generated and Picture are columns (Basil Server 0.8.42),
+     * not userfields as on grocy.
+     */
+    val mealFields: Boolean get() = server?.features.orEmpty().contains("meal_fields")
+
     /** Basil Server says what an admin set for this user (/basil/me): scan-only, AI allowed. */
     val userOptions: Boolean get() = server?.features.orEmpty().contains("user_options")
 
@@ -497,6 +503,11 @@ data class GrocyMealPlanEntryDto(
     val done: GrocyIntOrNull = null,
     // Grocy adds the entry's userfields, e.g. Basil's instructions and picture
     val userfields: GrocyFieldsOrNull = null,
+    // Basil Server's own columns for those (null on grocy, which keeps them in the userfields)
+    val instructions: String? = null,
+    @SerialName("ai_generated") val aiGeneratedColumn: GrocyIntOrNull = null,
+    // A file in the userfiles group, by its plain name
+    @SerialName("picture_file_name") val pictureFileName: String? = null,
     // Basil Server's: a meal from the school's menu, which stays on its day (null on grocy)
     @SerialName("basil_school") val basilSchool: Boolean? = null,
     // Basil Server's: a school meal's school's users, and whether each is having it
@@ -634,6 +645,10 @@ data class GrocyMealPlanNoteRequest(
     @SerialName("section_id") val sectionId: GrocyIntOrNull = null,
     // A planned leftover's product: its picture, and Basil Server marks the meal done when it's eaten
     @SerialName("product_id") val productId: GrocyIntOrNull = null,
+    // Basil Server's columns for a meal idea's steps, AI mark and picture; left out (null) for grocy
+    val instructions: String? = null,
+    @SerialName("ai_generated") val aiGenerated: GrocyIntOrNull = null,
+    @SerialName("picture_file_name") val pictureFileName: String? = null,
 )
 
 // A userfield's definition: which entity it's on and its name there

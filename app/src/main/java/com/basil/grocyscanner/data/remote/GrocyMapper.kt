@@ -90,6 +90,10 @@ object GrocyMapper {
             .toString()
     }
 
+    /** A meal plan entry's picture on Basil Server: a file in the userfiles group, by its plain name. */
+    fun buildMealPictureUrl(baseServerUrl: String, pictureFileName: String?): String? =
+        buildPictureUrl(baseServerUrl, "userfiles", pictureFileName)
+
     private fun buildPictureUrl(baseServerUrl: String, group: String, pictureFileName: String?): String? {
         val cleanFileName = pictureFileName?.trim()?.takeIf { it.isNotBlank() } ?: return null
         val validated = GrocyUrlValidator.validateAndNormalize(baseServerUrl)
