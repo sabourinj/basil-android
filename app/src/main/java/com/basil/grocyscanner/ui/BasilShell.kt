@@ -854,6 +854,7 @@ fun BasilShell(
                                         onSource = viewModel.more::pickActivitySource,
                                         onReview = viewModel.more::toggleNeedsALook,
                                         onOlder = viewModel.more::loadOlderActivity,
+                                        onUndo = if (stockEdit) viewModel.more::undoActivity else null,
                                         recent = recent,
                                         groups = uiState.categories,
                                         locations = uiState.locations,

@@ -25,7 +25,12 @@ data class ActivityEntry(
     // A new product still waiting on To review
     val needsReview: Boolean,
     val productId: Int?,
-)
+    // Stock only (Basil Server 0.8.45): the transaction Undo takes back
+    val transactionId: String? = null,
+) {
+    /** The stock_log row a stock entry is named by ("stock_log:812"), for Undo where it has no transaction. */
+    val bookingId: Int? get() = id.removePrefix("stock_log:").takeIf { it != id }?.toIntOrNull()
+}
 
 /** A page of Activity: the sources this user may see, newest first, the cursor for older ones and To review's count. */
 data class ActivityPage(
@@ -56,6 +61,7 @@ object Activity {
         undone = dto.undone,
         needsReview = dto.needsReview == true,
         productId = dto.productId,
+        transactionId = dto.transactionId?.takeIf { it.isNotBlank() },
     )
 
     /** A day's heading: "Today", "Yesterday", "Mon, Dec 22", with the year once it isn't this one. */
@@ -113,6 +119,10 @@ object Activity {
         }
         return if (chosen.size == sources.size) emptyList() else chosen
     }
+
+    /** Whether Undo shows on [entry]: a stock change that stands (sabourinj/Basil#20), for someone with Edit on Stock. */
+    fun undoable(entry: ActivityEntry, canEditStock: Boolean): Boolean =
+        canEditStock && entry.source == "stock" && !entry.undone && (entry.transactionId != null || entry.bookingId != null)
 
     /** The To review chip. */
     fun reviewLabel(count: Int): String = if (count > 0) "To review ($count)" else "To review"

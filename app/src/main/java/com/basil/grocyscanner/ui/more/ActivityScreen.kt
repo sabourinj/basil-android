@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.NewReleases
@@ -72,6 +74,8 @@ fun ActivityScreen(
     onSource: (String?) -> Unit,
     onReview: () -> Unit,
     onOlder: () -> Unit,
+    // Undo on a stock change that stands; null where this user can't change stock
+    onUndo: ((ActivityEntry) -> Unit)?,
     recent: RecentUiState,
     groups: List<InventoryCategoryOption>,
     locations: List<InventoryLocationOption>,
@@ -141,7 +145,7 @@ fun ActivityScreen(
                         ) {
                             entries.forEachIndexed { j, entry ->
                                 if (j > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                                ActivityRow(entry, iconOf(entry.source), reviews, onReview)
+                                ActivityRow(entry, iconOf(entry.source), reviews, onReview, onUndo?.takeIf { Activity.undoable(entry, true) })
                             }
                         }
                     }
@@ -215,7 +219,7 @@ private fun ActivityFilters(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActivityRow(entry: ActivityEntry, icon: ImageVector, reviews: Boolean, onReview: () -> Unit) {
+private fun ActivityRow(entry: ActivityEntry, icon: ImageVector, reviews: Boolean, onReview: () -> Unit, onUndo: ((ActivityEntry) -> Unit)?) {
     val faded = if (entry.undone) 0.6f else 1f
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("activity_item_${entry.id}"),
@@ -251,6 +255,11 @@ private fun ActivityRow(entry: ActivityEntry, icon: ImageVector, reviews: Boolea
             }
             Activity.meta(entry).takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f * faded))
+            }
+        }
+        if (onUndo != null) {
+            IconButton(onClick = { onUndo(entry) }, modifier = Modifier.align(Alignment.CenterVertically).testTag("activity_undo_${entry.id}")) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo ${entry.text}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
