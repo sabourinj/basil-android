@@ -17,6 +17,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -133,10 +134,19 @@ private fun FilterDialog(field: UserField, current: EntityFilter?, onDismiss: ()
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // None, for items with nothing picked, set apart from the choices
+                        val none = EntityFilters.NONE
+                        FilterChip(
+                            selected = none in picked,
+                            onClick = { picked = if (none in picked) picked - none else picked + none },
+                            label = { Text("None") },
+                            modifier = Modifier.testTag("entity_filter_none"),
+                        )
+                        HorizontalDivider()
                         // Choices the field no longer offers stay while they're picked, so they can be unpicked
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             val offered = field.choices
-                            (offered + picked.filter { p -> offered.none { it.first == p } }.map { it to field.choiceLabel(it) }).forEach { (c, shown) ->
+                            (offered + picked.filter { p -> p != none && offered.none { it.first == p } }.map { it to field.choiceLabel(it) }).forEach { (c, shown) ->
                                 FilterChip(
                                     selected = c in picked,
                                     onClick = { picked = if (c in picked) picked - c else picked + c },

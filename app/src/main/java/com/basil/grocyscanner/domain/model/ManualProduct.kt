@@ -47,6 +47,8 @@ data class ManualProductRules(
     val brand: Boolean = false,
     val duplicateNames: Boolean = false,
     val existingNames: List<String> = emptyList(),
+    // The brands products have, for suggestions as one is typed (ManualProduct.brands)
+    val existingBrands: List<String> = emptyList(),
 )
 
 /**
@@ -70,6 +72,30 @@ object ManualProduct {
      */
     fun offered(purchasing: Boolean, mayAddProducts: Boolean, canCreate: Boolean): Boolean =
         purchasing && mayAddProducts && canCreate
+
+    /**
+     * The brands products already have, each once however it's cased (as first seen), the most
+     * used first. Basil Web suggests the same list.
+     */
+    fun brands(all: List<String?>): List<String> =
+        all.mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+            .groupBy { it.lowercase() }
+            .values
+            .sortedWith(compareByDescending<List<String>> { it.size }.thenBy { it.first().lowercase() })
+            .map { it.first() }
+
+    /**
+     * The brands to suggest for what's typed in a Brand field: those holding it, the ones starting
+     * with it first. Nothing until something's typed, nor once it's typed in full.
+     */
+    fun brandSuggestions(typed: String, brands: List<String>, max: Int = 6): List<String> {
+        val t = typed.trim().lowercase()
+        if (t.isEmpty()) return emptyList()
+        return brands
+            .filter { it.lowercase().contains(t) && it.lowercase() != t }
+            .sortedBy { if (it.lowercase().startsWith(t)) 0 else 1 }
+            .take(max)
+    }
 
     /** What's wrong with [name] as a new product's name; null when it'll do. */
     fun nameError(name: String): String? = when {

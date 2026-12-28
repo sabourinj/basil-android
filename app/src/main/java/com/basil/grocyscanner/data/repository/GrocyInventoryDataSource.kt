@@ -620,6 +620,7 @@ class GrocyInventoryDataSource(
                         brand = settings.productBrand,
                         duplicateNames = settings.duplicateNames,
                         existingNames = snapshot.productsById.values.map { it.name },
+                        existingBrands = ManualProduct.brands(snapshot.productsById.values.map { it.brand }),
                     ),
                 ),
             )
@@ -691,6 +692,7 @@ class GrocyInventoryDataSource(
             brand = settings.productBrand,
             duplicateNames = settings.duplicateNames,
             existingNames = lastSnapshot?.productsById?.values?.map { it.name }.orEmpty(),
+            existingBrands = ManualProduct.brands(lastSnapshot?.productsById?.values?.map { it.brand }.orEmpty()),
         )
     }
 

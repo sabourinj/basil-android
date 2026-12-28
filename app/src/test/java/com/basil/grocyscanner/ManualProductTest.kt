@@ -152,4 +152,13 @@ class ManualProductTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun `brands are suggested as they're typed`() {
+        val brands = ManualProduct.brands(listOf("Oatly", " oatly", "Silk", null, "", "Califia", "Oatly", "Silk", "Pacific Oats"))
+        assertEquals(listOf("Oatly", "Silk", "Califia", "Pacific Oats"), brands)
+        assertEquals(listOf("Oatly", "Pacific Oats"), ManualProduct.brandSuggestions("oat", brands))
+        assertEquals(emptyList<String>(), ManualProduct.brandSuggestions(" ", brands))
+        assertEquals(emptyList<String>(), ManualProduct.brandSuggestions("silk", brands))
+    }
 }
