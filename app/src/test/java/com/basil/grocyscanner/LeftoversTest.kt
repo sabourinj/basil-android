@@ -56,6 +56,11 @@ class LeftoversTest {
     }
 
     @Test
+    fun `a taken name stays as is where the server allows duplicates`() {
+        assertEquals("Pizza", Leftovers.uniqueName("Pizza", listOf("Pizza"), today, duplicateNames = true))
+    }
+
+    @Test
     fun `a taken dated name gets a number`() {
         assertEquals(
             "Chili (Dec 11) 3",

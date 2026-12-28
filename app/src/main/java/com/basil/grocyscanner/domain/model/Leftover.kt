@@ -42,10 +42,6 @@ object Leftovers {
     const val STOCK_NOTE = "Leftover"
 
     /**
-     * [wanted], or with the date (then a number) after it when a product already has that
-     * name: Grocy's product names are unique.
-     */
-    /**
      * Leftovers in stock that are still good on [day] (no date counts as good), one per
      * product, soonest due first, leaving out any whose name is in [planned].
      */
@@ -74,7 +70,13 @@ object Leftovers {
     fun dueDate(item: InventoryItem): LocalDate? =
         ExpirationHelper.normalizeIsoDate(item.bestBeforeDate)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
-    fun uniqueName(wanted: String, taken: Collection<String>, today: LocalDate): String {
+    /**
+     * [wanted], or with the date (then a number) after it when a product already has that
+     * name and names must be unique (grocy). Where the server allows products to share a
+     * name ([duplicateNames], Basil Server's duplicate_names), always [wanted].
+     */
+    fun uniqueName(wanted: String, taken: Collection<String>, today: LocalDate, duplicateNames: Boolean = false): String {
+        if (duplicateNames) return wanted
         val names = taken.map { it.trim().lowercase() }.toSet()
         if (wanted.lowercase() !in names) return wanted
         val dated = "$wanted (${today.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))})"
