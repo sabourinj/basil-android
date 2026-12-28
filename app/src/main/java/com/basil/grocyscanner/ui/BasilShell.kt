@@ -724,6 +724,7 @@ fun BasilShell(
                                 onToggleDueSoonOnly = viewModel::toggleDueSoonOnly,
                                 onToggleShowOutOfStock = viewModel::toggleShowOutOfStock,
                                 onShowAllItems = viewModel::showAllItems,
+                                onStockViewChange = viewModel::setStockView,
                                 onOpenProduct = { group ->
                                     val productId = group.productKey.toIntOrNull()
                                     if (productId != null) {
@@ -1028,6 +1029,7 @@ fun BasilShell(
             onChangeExpiringSoonDays = viewModel::setExpiringSoonDays,
             onPlanDaysChange = viewModel::setPlanDays,
             onStockSortChange = viewModel::setStockSort,
+            onStockViewChange = viewModel::setStockView,
             onChoresByPersonChange = if (features.chores) viewModel.more::setByPerson else null,
             onChoreAlertsChange = if (features.chores) viewModel::setChoreAlerts else null,
             mealSections = mealPlan.week?.sections.orEmpty(),

@@ -332,9 +332,17 @@ private fun FieldsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** List, Grid or Tiles: three icons side by side, the one in use lit. Settings shows it for the list on screen. */
+/**
+ * List, Grid or Tiles: three icons side by side, the one in use lit. Settings shows it for the list on
+ * screen, and Stock beside its chips; each gets its own [tagPrefix], so two on screen never share a test tag.
+ */
 @Composable
-internal fun EntityViewSwitcher(view: EntityView, onChange: (EntityView) -> Unit, modifier: Modifier = Modifier) {
+internal fun EntityViewSwitcher(
+    view: EntityView,
+    onChange: (EntityView) -> Unit,
+    modifier: Modifier = Modifier,
+    tagPrefix: String = "entity_view",
+) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -342,7 +350,7 @@ internal fun EntityViewSwitcher(view: EntityView, onChange: (EntityView) -> Unit
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
             .padding(3.dp)
             .selectableGroup()
-            .testTag("entity_views"),
+            .testTag("${tagPrefix}s"),
     ) {
         EntityView.entries.forEach { option ->
             val on = option == view
@@ -353,7 +361,7 @@ internal fun EntityViewSwitcher(view: EntityView, onChange: (EntityView) -> Unit
                     .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                     .selectable(selected = on, role = Role.RadioButton, onClick = { onChange(option) })
                     .semantics { contentDescription = option.label }
-                    .testTag("entity_view_${option.name.lowercase()}"),
+                    .testTag("${tagPrefix}_${option.name.lowercase()}"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

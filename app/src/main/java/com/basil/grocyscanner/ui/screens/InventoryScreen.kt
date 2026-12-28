@@ -56,12 +56,10 @@ import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -77,19 +75,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.basil.grocyscanner.ui.components.ZoomablePhoto
 import com.basil.grocyscanner.ui.components.largerPicture
-import com.basil.grocyscanner.R
 import com.basil.grocyscanner.data.local.DatabaseBackendMode
-import com.basil.grocyscanner.domain.model.ExpirationHelper
 import com.basil.grocyscanner.domain.model.InventoryCategoryOption
 import com.basil.grocyscanner.domain.model.LEFTOVERS_CATEGORY_ID
-import com.basil.grocyscanner.domain.model.LEFTOVERS_LABEL
 import com.basil.grocyscanner.domain.model.InventoryItem
 import com.basil.grocyscanner.domain.model.StockGroup
 import com.basil.grocyscanner.domain.model.LifespanState
@@ -99,6 +93,32 @@ import com.basil.grocyscanner.ui.components.bleedHorizontally
 import com.basil.grocyscanner.ui.components.trimVertically
 import com.basil.grocyscanner.ui.theme.LocalBasilPalette
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TooltipState
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.basil.grocyscanner.domain.model.EntityView
+import com.basil.grocyscanner.domain.model.StockCards
+import com.basil.grocyscanner.domain.model.StockStatus
+import com.basil.grocyscanner.domain.model.StockTone
+import com.basil.grocyscanner.ui.more.EntityViewSwitcher
+import kotlinx.coroutines.launch
 
 @Composable
 fun InventoryScreen(
@@ -119,6 +139,8 @@ fun InventoryScreen(
     onRefreshBackend: () -> Unit,
     // Opens the camera to search by barcode; null on hardware scanner devices, where a scan searches
     onScanSearch: (() -> Unit)? = null,
+    // List, Grid or Tiles, from the switcher beside the chips; Settings › Stock has it too
+    onStockViewChange: (EntityView) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -144,31 +166,43 @@ fun InventoryScreen(
         val sortedGroups = remember(uiState.filteredItems, uiState.settings.stockSort, uiState.settings.expiringSoonDays) {
             uiState.settings.stockSort.arrange(StockGroup.of(uiState.filteredItems), uiState.settings.expiringSoonDays)
         }
+        // List, Grid or Tiles, and how many columns fit inside the list's 16dp sides
+        val view = uiState.settings.stockView
+        val columns = StockCards.columns(view, LocalConfiguration.current.screenWidthDp.coerceAtMost(720) - 32)
+        // Every gap down the screen is 12dp, the first one included. Each item keeps its own gap below
+        // rather than the list spacing them, so List's rows can sit together in one card
+        val gap = Modifier.padding(bottom = 12.dp)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            // Every gap down the screen is 12dp, the first one included
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header") {
                 // Product groups first, as the big cards; locations are the chips below
-                GroupCards(
-                    uiState = uiState,
-                    onSelectCategory = onSelectCategory,
-                )
+                Box(gap) {
+                    GroupCards(
+                        uiState = uiState,
+                        onSelectCategory = onSelectCategory,
+                    )
+                }
             }
 
             item(key = "filters") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // What's on hand or everything, low stock, and the locations
+                // What's on hand or everything, low stock, and the locations; they scroll, and the
+                // view switcher stays put at the end, as beside a custom list's chips
+                Row(
+                    modifier = gap
+                        .bleedHorizontally(16.dp)
+                        .padding(end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     // The chips' 8dp of touch padding above and below is trimmed from the layout
                     // (the touch target stays), so the gaps around this row match the others
                     Row(
                         modifier = Modifier
+                            .weight(1f)
                             .trimVertically(8.dp)
-                            .bleedHorizontally(16.dp)
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp),
+                            .padding(start = 16.dp, end = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         // Which stock the list shows: what's on hand, or everything Grocy knows
@@ -260,7 +294,7 @@ fun InventoryScreen(
                             )
                         }
                     }
-
+                    EntityViewSwitcher(view, onStockViewChange, tagPrefix = "stock_view")
                 }
             }
 
@@ -269,7 +303,7 @@ fun InventoryScreen(
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = gap.fillMaxWidth(),
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -306,33 +340,60 @@ fun InventoryScreen(
                 }
             } else if (uiState.filteredItems.isEmpty()) {
                 item(key = "empty_state") {
-                    InventoryEmptyCard(
-                        hasAnyItems = uiState.allItems.isNotEmpty(),
-                        showingOutOfStock = uiState.showOutOfStock,
-                        outOfStockCount = uiState.outOfStockCount,
-                        onShowAll = onShowAllItems,
-                        onNewProduct = onNewProduct?.let { add -> { add(uiState.searchQuery) } },
-                        searchQuery = uiState.searchQuery,
-                        // Like the search field's scanner: drop what was searched, then scan
-                        // for a product already in stock
-                        onScan = {
-                            onSearchQueryChange("")
-                            (onScanSearch ?: onOpenScanner)()
-                        },
-                    )
+                    Box(gap) {
+                        InventoryEmptyCard(
+                            hasAnyItems = uiState.allItems.isNotEmpty(),
+                            showingOutOfStock = uiState.showOutOfStock,
+                            outOfStockCount = uiState.outOfStockCount,
+                            onShowAll = onShowAllItems,
+                            onNewProduct = onNewProduct?.let { add -> { add(uiState.searchQuery) } },
+                            searchQuery = uiState.searchQuery,
+                            // Like the search field's scanner: drop what was searched, then scan
+                            // for a product already in stock
+                            onScan = {
+                                onSearchQueryChange("")
+                                (onScanSearch ?: onOpenScanner)()
+                            },
+                        )
+                    }
                 }
             } else {
+                val soonDays = uiState.settings.expiringSoonDays
                 // One card per product, however many locations hold it
-                items(
-                    items = sortedGroups,
-                    key = { it.productKey },
-                ) { group ->
-                    InventoryItemCard(
-                        group = group,
-                        isGrocyMode = uiState.settings.backendMode == DatabaseBackendMode.GROCY,
-                        expiringSoonDays = uiState.settings.expiringSoonDays,
-                        onClick = { onOpenProduct(group) },
-                    )
+                when (view) {
+                    // One card, its rows divided by lines, as a custom list's List
+                    EntityView.LIST -> itemsIndexed(sortedGroups, key = { _, group -> group.productKey }) { i, group ->
+                        val last = i == sortedGroups.lastIndex
+                        StockRow(
+                            group = group,
+                            expiringSoonDays = soonDays,
+                            first = i == 0,
+                            last = last,
+                            onClick = { onOpenProduct(group) },
+                            modifier = if (last) gap else Modifier,
+                        )
+                    }
+                    EntityView.GRID, EntityView.TILES -> items(
+                        items = sortedGroups.chunked(columns),
+                        key = { row -> "${view.name}_${row.first().productKey}" },
+                    ) { row ->
+                        Row(
+                            modifier = gap.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            row.forEach { group ->
+                                Box(Modifier.weight(1f)) {
+                                    if (view == EntityView.TILES) {
+                                        StockTile(group, soonDays, onClick = { onOpenProduct(group) })
+                                    } else {
+                                        StockCard(group, soonDays, onClick = { onOpenProduct(group) })
+                                    }
+                                }
+                            }
+                            // The last row keeps its columns' widths
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
                 }
                 item(key = "bottom_spacer") {
                     Spacer(modifier = Modifier.height(72.dp))
@@ -531,267 +592,469 @@ private fun ZoneSummaryCard(
     }
 }
 
+// What every view works out for a product: its statuses, most urgent first, and its lifespan
+private class StockFacts(val statuses: List<StockStatus>, val lifespan: LifespanState?)
+
 @Composable
-private fun InventoryItemCard(
-    group: StockGroup,
-    isGrocyMode: Boolean,
-    expiringSoonDays: Int,
-    onClick: () -> Unit,
-) {
-    val item = group.primary
+private fun rememberStockFacts(group: StockGroup, expiringSoonDays: Int): StockFacts {
     // Due date and lifespan come from whichever location's stock is due soonest
-    val due = group.soonestDue ?: item
-    val badgeTint = MaterialTheme.colorScheme.primary
-    val lifespan = remember(due.purchasedDate, due.bestBeforeDate, expiringSoonDays) {
-        LifespanState.compute(
-            purchasedDate = due.purchasedDate,
-            dueDate = due.bestBeforeDate,
-            warningDays = expiringSoonDays,
+    val due = group.soonestDue ?: group.primary
+    return remember(group, expiringSoonDays) {
+        StockFacts(
+            statuses = StockCards.statuses(group, expiringSoonDays),
+            lifespan = LifespanState.compute(
+                purchasedDate = due.purchasedDate,
+                dueDate = due.bestBeforeDate,
+                warningDays = expiringSoonDays,
+            ),
         )
     }
-    val borderColor = when {
-        group.doNotBuy -> MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
-        group.isOutOfStock -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
-        group.isLowStock -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
-        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    }
+}
 
+// As today's card: red for do not buy or out of stock, amber when low, else the light outline
+@Composable
+private fun stockBorder(group: StockGroup): Color = when {
+    group.doNotBuy -> MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+    group.isOutOfStock -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+    group.isLowStock -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+}
+
+/**
+ * The whole card opens the product; a long press shows the full name, which the card cuts to fit.
+ * Returns the modifier for the card and the tip's state, for [FullNameTip] around the name.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.stockClick(onClick: () -> Unit, tip: TooltipState): Modifier {
+    val scope = rememberCoroutineScope()
+    return combinedClickable(onClick = onClick, onLongClick = { scope.launch { tip.show() } })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FullNameTip(name: String, tip: TooltipState, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(name) } },
+        state = tip,
+        // The card's long press opens it, not the name's own
+        enableUserInput = false,
+        content = content,
+    )
+}
+
+/** The product's photo, or the box icon on a tint when it has none (or it doesn't load). */
+@Composable
+private fun StockPicture(item: InventoryItem, modifier: Modifier, iconSize: Dp = 26.dp) {
+    val tint = MaterialTheme.colorScheme.primary
+    val fallback: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Inventory2,
+                contentDescription = item.effectiveLocationName,
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+        if (item.imageUrl.isNullOrBlank()) {
+            fallback()
+        } else {
+            SubcomposeAsyncImage(
+                model = item.imageUrl,
+                contentDescription = item.name,
+                contentScale = ContentScale.Crop,
+                loading = { fallback() },
+                error = { fallback() },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** The lifespan as a thin track, always there so every card keeps its height; empty with no dates. */
+@Composable
+private fun LifespanTrack(lifespan: LifespanState?, productKey: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(2.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(3.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .testTag("item_lifespan_$productKey"),
+    ) {
+        if (lifespan != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth(lifespan.fraction)
+                    .fillMaxHeight()
+                    .clip(shape)
+                    .background(lifespanColor(lifespan.status)),
+            )
+        }
+    }
+}
+
+@Composable
+@ReadOnlyComposable
+private fun lifespanColor(status: LifespanStatus): Color = when (status) {
+    LifespanStatus.FRESH -> MaterialTheme.colorScheme.secondary
+    LifespanStatus.ENDING_SOON -> LifespanWarningAmber
+    LifespanStatus.DUE -> MaterialTheme.colorScheme.error
+}
+
+// A status's words in its colour, for rows and tiles
+@Composable
+@ReadOnlyComposable
+private fun toneInk(tone: StockTone?): Color {
+    val palette = LocalBasilPalette.current
+    return when (tone) {
+        StockTone.RED -> palette.dangerContent
+        StockTone.AMBER -> palette.warnContent
+        StockTone.GREEN -> palette.accent
+        StockTone.PLAIN, null -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
+/**
+ * One status as a small tag. [solid] for a tag over a picture, so it reads on any photo. Its test tag
+ * is the badge's the card had before, for the kinds that had one.
+ */
+@Composable
+private fun StatusChip(status: StockStatus, productKey: String, solid: Boolean = false, modifier: Modifier = Modifier) {
+    val palette = LocalBasilPalette.current
+    val surface = MaterialTheme.colorScheme.surface
+    val (container, content) = when (status.tone) {
+        StockTone.RED -> palette.dangerContainer to palette.dangerContent
+        StockTone.AMBER -> palette.warnContainer to palette.warnContent
+        StockTone.GREEN -> palette.accent.copy(alpha = 0.16f).let { if (solid) it.compositeOver(surface) else it } to palette.accent
+        StockTone.PLAIN -> (if (solid) surface.copy(alpha = 0.9f) else palette.sunken) to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val tag = when (status.kind) {
+        StockStatus.Kind.DO_NOT_BUY -> "item_do_not_buy_badge_$productKey"
+        StockStatus.Kind.OPENED -> "item_opened_badge_$productKey"
+        StockStatus.Kind.DUE, StockStatus.Kind.DUE_SOON -> "item_expiring_badge_$productKey"
+        else -> "item_status_badge_$productKey"
+    }
+    Surface(color = container, shape = RoundedCornerShape(6.dp), modifier = modifier.testTag(tag)) {
+        Text(
+            text = status.text.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = content,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+/** "+2": how many more statuses there are than the chip shows. */
+@Composable
+private fun MoreChip(text: String) {
+    Surface(color = LocalBasilPalette.current.sunken, shape = RoundedCornerShape(6.dp)) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+/** The brand brighter and bolder, then where it is: one line, or just the places with no brand. */
+@Composable
+private fun brandAndPlaces(brand: String?, places: String?): AnnotatedString {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val name = brand?.trim()?.takeIf { it.isNotEmpty() }
+    val where = places?.takeIf { it.isNotBlank() }
+    return buildAnnotatedString {
+        name?.let { withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(it) } }
+        if (name != null && where != null) append(" · ")
+        where?.let { append(it) }
+    }
+}
+
+/**
+ * Grid: a card the same height whatever the product has. One line each for the name, the brand and
+ * where it is, and the amount with one status (and "+N" for the rest); the lifespan track at the bottom.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StockCard(group: StockGroup, expiringSoonDays: Int, onClick: () -> Unit) {
+    val item = group.primary
+    val facts = rememberStockFacts(group, expiringSoonDays)
+    val tip = rememberTooltipState()
+    val shape = RoundedCornerShape(18.dp)
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = shape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, stockBorder(group)),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .height(104.dp)
+            .clip(shape)
+            .stockClick(onClick, tip)
             .testTag("inventory_item_card_${group.productKey}"),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            val photoModifier = Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(14.dp))
+            if (!item.imageUrl.isNullOrBlank()) {
+                // Tapping the photo shows it larger, as before
+                ZoomablePhoto(
+                    key = "stock_photo_${item.id}_${item.name}",
+                    model = item.imageUrl,
+                    fullModel = largerPicture(item.imageUrl),
+                    description = item.name,
+                    modifier = photoModifier,
+                ) { imageModifier ->
+                    StockPicture(item, imageModifier)
+                }
+            } else {
+                StockPicture(item, photoModifier)
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(bottom = 12.dp),
             ) {
-                // Product photo (from Grocy or catalog lookup) with a plain fallback badge
-                val fallbackBadge: @Composable () -> Unit = {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(badgeTint.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Inventory2,
-                            contentDescription = item.effectiveLocationName,
-                            tint = badgeTint,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
-
-                if (!item.imageUrl.isNullOrBlank()) {
-                    ZoomablePhoto(
-                        key = "stock_photo_${item.id}_${item.name}",
-                        model = item.imageUrl,
-                        fullModel = largerPicture(item.imageUrl),
-                        description = item.name,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                    ) { imageModifier ->
-                        SubcomposeAsyncImage(
-                            model = item.imageUrl,
-                            contentDescription = item.name,
-                            contentScale = ContentScale.Crop,
-                            loading = { fallbackBadge() },
-                            error = { fallbackBadge() },
-                            modifier = imageModifier,
-                        )
-                    }
-                } else {
-                    fallbackBadge()
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
+                FullNameTip(item.name, tip) {
                     Text(
                         text = item.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // The brand, quietly under the name (Basil Server products have one; grocy's don't)
-                    item.brand?.takeIf { it.isNotBlank() }?.let { brand ->
-                        Text(
-                            text = brand,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("inventory_item_brand_${group.productKey}"),
-                        )
-                    }
-                    val categoryLabel = when {
-                        item.leftover -> LEFTOVERS_LABEL
-                        !item.productGroupName.isNullOrBlank() -> item.productGroupName
-                        isGrocyMode -> "Ungrouped"
-                        else -> item.category.displayName
-                    }
-                    val subtitleParts = buildList {
-                        group.locationSummary?.let { add(it) }
-                        add(categoryLabel)
-                    }
-                    Text(
-                        text = subtitleParts.joinToString(" • "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // One line: the count, then the status chips together
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${group.quantity} ${group.unit}".trim(),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.testTag("item_qty_${group.productKey}"),
-                        )
-                        if (group.doNotBuy) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.testTag("item_do_not_buy_badge_${group.productKey}"),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.WarningAmber,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.do_not_buy_badge),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                    )
-                                }
-                            }
-                        }
-                        if (group.openedQuantity > 0) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.testTag("item_opened_badge_${group.productKey}"),
-                            ) {
-                                Text(
-                                    text = if (group.quantity > 1) "${group.openedQuantity} OPENED" else "OPENED",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                        if (group.isOutOfStock || group.isLowStock) {
-                            Surface(
-                                color = if (group.isOutOfStock) {
-                                    MaterialTheme.colorScheme.errorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                },
-                                shape = RoundedCornerShape(6.dp),
-                            ) {
-                                Text(
-                                    text = if (group.isOutOfStock) "OUT OF STOCK" else "LOW STOCK",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    color = if (group.isOutOfStock) {
-                                        MaterialTheme.colorScheme.onErrorContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    },
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                        // With a lifespan bar, the bar's own label carries the due date instead
-                        if (lifespan == null && ExpirationHelper.isExpiringSoon(due, expiringSoonDays)) {
-                            val expDays = ExpirationHelper.daysUntilExpiration(due.bestBeforeDate) ?: 0
-                            val isExpired = expDays < 0
-                            Surface(
-                                color = if (isExpired) {
-                                    MaterialTheme.colorScheme.errorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.tertiaryContainer
-                                },
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.testTag("item_expiring_badge_${group.productKey}"),
-                            ) {
-                                Text(
-                                    text = ExpirationHelper.formatExpirationLabel(expDays).uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    color = if (isExpired) {
-                                        MaterialTheme.colorScheme.onErrorContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onTertiaryContainer
-                                    },
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                    }
                 }
-            }
-
-            // Lifespan: how much of the time from purchase to due date has passed
-            if (lifespan != null) {
-                val lifespanColor = when (lifespan.status) {
-                    LifespanStatus.FRESH -> MaterialTheme.colorScheme.secondary
-                    LifespanStatus.ENDING_SOON -> LifespanWarningAmber
-                    LifespanStatus.DUE -> MaterialTheme.colorScheme.error
-                }
-                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = brandAndPlaces(item.brand, group.locationSummary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("inventory_item_brand_${group.productKey}"),
+                )
+                // The amount, then one status and how many more: one line that never wraps
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("item_lifespan_${group.productKey}"),
+                        .padding(top = 4.dp)
+                        .height(24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LinearProgressIndicator(
-                        progress = { lifespan.fraction },
-                        color = lifespanColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        // One continuous bar: no gap or end dot
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
+                    Text(
+                        text = "${group.quantity} ${group.unit}".trim(),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(4.dp)),
+                            .testTag("item_qty_${group.productKey}"),
                     )
+                    facts.statuses.firstOrNull()?.let { StatusChip(it, group.productKey) }
+                    StockCards.more(facts.statuses)?.let { MoreChip(it) }
+                }
+                Spacer(Modifier.weight(1f))
+                LifespanTrack(facts.lifespan, group.productKey)
+            }
+        }
+    }
+}
+
+/**
+ * Tiles: the picture first, cropped to fill, with the status and amount over it. Below, the brand
+ * (its line kept when there's none), the name in two lines however short, then where it is with the
+ * other statuses; the lifespan track at the bottom. Every tile the same size.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StockTile(group: StockGroup, expiringSoonDays: Int, onClick: () -> Unit) {
+    val item = group.primary
+    val facts = rememberStockFacts(group, expiringSoonDays)
+    val tip = rememberTooltipState()
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(272.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, stockBorder(group), shape)
+            .stockClick(onClick, tip)
+            .testTag("inventory_item_card_${group.productKey}"),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(140.dp),
+        ) {
+            StockPicture(item, Modifier.fillMaxSize())
+            facts.statuses.firstOrNull()?.let {
+                StatusChip(it, group.productKey, solid = true, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp),
+            ) {
+                Text(
+                    text = "${group.quantity} ${group.unit}".trim(),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .testTag("item_qty_${group.productKey}"),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
+        ) {
+            Text(
+                text = item.brand?.trim().orEmpty().uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                letterSpacing = 0.06.em,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("inventory_item_brand_${group.productKey}"),
+            )
+            FullNameTip(item.name, tip) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            Text(
+                text = StockCards.tileLine(group.locationSummary, facts.statuses),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            LifespanTrack(facts.lifespan, group.productKey)
+        }
+    }
+}
+
+/**
+ * List: a compact row in one card with the others, divided by lines, as a custom list's List. The name
+ * over the brand and places; on the right, the amount over the statuses in words. Every row the same height.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StockRow(
+    group: StockGroup,
+    expiringSoonDays: Int,
+    first: Boolean,
+    last: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val item = group.primary
+    val facts = rememberStockFacts(group, expiringSoonDays)
+    val laterDue = remember(group, expiringSoonDays) { StockCards.laterDue(group, expiringSoonDays) }
+    val tip = rememberTooltipState()
+    val shape = RoundedCornerShape(
+        topStart = if (first) 18.dp else 0.dp,
+        topEnd = if (first) 18.dp else 0.dp,
+        bottomStart = if (last) 18.dp else 0.dp,
+        bottomEnd = if (last) 18.dp else 0.dp,
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(top = if (first) 4.dp else 0.dp, bottom = if (last) 4.dp else 0.dp),
+    ) {
+        if (!first) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .stockClick(onClick, tip)
+                .padding(horizontal = 14.dp)
+                .testTag("inventory_item_card_${group.productKey}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StockPicture(
+                item,
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+                iconSize = 20.dp,
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                FullNameTip(item.name, tip) {
                     Text(
-                        text = lifespan.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = lifespanColor,
+                        text = item.name,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Text(
+                    text = brandAndPlaces(item.brand, group.locationSummary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("inventory_item_brand_${group.productKey}"),
+                )
+            }
+            Column(
+                modifier = Modifier.width(132.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "${group.quantity} ${group.unit}".trim(),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("item_qty_${group.productKey}"),
+                )
+                Text(
+                    text = StockCards.rowLine(facts.statuses, laterDue),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = toneInk(facts.statuses.firstOrNull()?.tone),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.testTag("item_status_words_${group.productKey}"),
+                )
             }
         }
     }

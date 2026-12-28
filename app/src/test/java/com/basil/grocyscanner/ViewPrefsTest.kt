@@ -86,6 +86,40 @@ class ViewPrefsTest {
     }
 
     @Test
+    fun stockViewFollowsTheUserWhereTheServerKeepsIt() {
+        val older = GrocyJson.decodeFromString<BasilViewsDto>("""{"stock_sort":"due","chores_view":null,"chores_mine":false,"plan_days":null,"entities":{}}""")
+        val unset = GrocyJson.decodeFromString<BasilViewsDto>("""{"stock_sort":"due","stock_view":null,"chores_view":null,"chores_mine":false,"plan_days":null,"entities":{}}""")
+        val tiles = GrocyJson.decodeFromString<BasilViewsDto>("""{"stock_sort":null,"stock_view":"tiles","chores_view":null,"chores_mine":false,"plan_days":null,"entities":{}}""")
+        // A server that leaves stock_view out (before 0.8.43) doesn't keep it; null is kept, as the default
+        assertFalse(ViewPrefs.keepsStockView(older))
+        assertTrue(ViewPrefs.keepsStockView(unset))
+        assertNull(ViewPrefs.fromServer(older).stockView)
+        assertNull(ViewPrefs.fromServer(unset).stockView)
+        assertEquals(EntityView.TILES, ViewPrefs.fromServer(tiles).stockView)
+        assertFalse(ViewPrefs.isEmpty(tiles))
+        // The same three names as a custom list's, both ways; anything else is the default
+        EntityView.entries.forEach { view ->
+            assertEquals("""{"stock_view":"${view.name.lowercase()}"}""", ViewPrefs.stockViewPatch(view).toString())
+            assertEquals(view, ViewPrefs.stockViewFromServer(view.name.lowercase()))
+        }
+        assertNull(ViewPrefs.stockViewFromServer("shelf"))
+        assertNull(ViewPrefs.stockViewFromServer(null))
+        assertNull(ViewPrefs.stockViewFromServer(ViewPrefs.VIEW_NOT_KEPT))
+
+        val listHere = LocalViews(stockSort = StockSort.DUE, stockView = EntityView.LIST)
+        // The server's first view comes from this device, once; with pending changes, those win
+        assertEquals("""{"stock_view":"list"}""", ViewPrefs.plan(unset, listHere, empty).toString())
+        assertEquals("""{"stock_view":"grid"}""", ViewPrefs.plan(unset, listHere, ViewPrefs.stockViewPatch(EntityView.GRID)).toString())
+        // Not to a server that doesn't keep it, nor over the server's own
+        assertNull(ViewPrefs.plan(older, listHere, empty))
+        assertNull(ViewPrefs.plan(tiles, listHere, empty))
+        // A server with nothing set takes everything, the view too
+        val blank = GrocyJson.decodeFromString<BasilViewsDto>("""{"stock_sort":null,"stock_view":null,"chores_view":null,"chores_mine":false,"plan_days":null,"entities":{}}""")
+        assertEquals("""{"stock_sort":"due","stock_view":"list"}""", ViewPrefs.plan(blank, listHere, empty).toString())
+        assertTrue(ViewPrefs.hasLocal(LocalViews(stockView = EntityView.GRID)))
+    }
+
+    @Test
     fun patchesNameOnlyWhatChanged() {
         assertEquals("""{"stock_sort":"name"}""", ViewPrefs.stockSortPatch(StockSort.NAME).toString())
         assertEquals("""{"chores_view":"when"}""", ViewPrefs.choresViewPatch(false).toString())

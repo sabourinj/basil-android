@@ -336,6 +336,8 @@ fun SettingsSheet(
     // Plan's Days to show, on this device
     onPlanDaysChange: (Int) -> Unit = {},
     onStockSortChange: (StockSort) -> Unit,
+    // Stock's List, Grid or Tiles
+    onStockViewChange: (com.basil.grocyscanner.domain.model.EntityView) -> Unit = {},
     // Chores' By when or By person; null where Chores is off
     onChoresByPersonChange: ((Boolean) -> Unit)?,
     // Overdue chore alerts; null where Chores is off
@@ -591,6 +593,10 @@ fun SettingsSheet(
         add(SettingBlock(SettingsSection.STOCK, "stock", "Stock", listOfNotNull(
             SettingRow("Sort order needs attention due date name") {
                 StockSortRow(uiState.settings.stockSort, onStockSortChange)
+            }.takeIf { can("stock", "view") },
+            // The same three views as a custom list's, with the same switcher
+            SettingRow("View list grid tiles layout cards rows") {
+                ListViewRow(uiState.settings.stockView, onStockViewChange, tagPrefix = "settings_stock_view")
             }.takeIf { can("stock", "view") },
             SettingRow("Theme light dark system appearance") {
                 ThemeRow(device.theme, device.onThemeChange)
@@ -1612,11 +1618,15 @@ private fun ChoreAlertsRow(
     }
 }
 
-/** A custom list's view: compact rows, cards, or tiles with the picture first, as the list's icons. Kept per list. */
+/**
+ * A custom list's view, or Stock's: compact rows, cards, or tiles with the picture first, as the list's
+ * icons. Kept per list.
+ */
 @Composable
 private fun ListViewRow(
     current: com.basil.grocyscanner.domain.model.EntityView,
     onChange: (com.basil.grocyscanner.domain.model.EntityView) -> Unit,
+    tagPrefix: String = "entity_view",
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1625,7 +1635,7 @@ private fun ListViewRow(
     ) {
         RowIcon(Icons.Default.Apps)
         RowText("View", current.label, modifier = Modifier.weight(1f))
-        com.basil.grocyscanner.ui.more.EntityViewSwitcher(current, onChange)
+        com.basil.grocyscanner.ui.more.EntityViewSwitcher(current, onChange, tagPrefix = tagPrefix)
     }
 }
 

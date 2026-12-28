@@ -899,7 +899,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         StartScreen.serverSave = { id -> runCatching { api.setMyStart(id).isSuccessful }.getOrDefault(false) }
     }
 
-    // Stock's sort, Chores' view and each list's view follow the user too (ViewPrefs). [offered] is the
+    // Stock's sort and view, Chores' view and each list's view follow the user too (ViewPrefs). [offered] is the
     // server's answer, or null when it couldn't be asked: then the last answer stands, so changes made
     // offline wait for it.
     private suspend fun attachViewPrefs(url: String, token: String, offered: Boolean?, prefs: android.content.SharedPreferences) {

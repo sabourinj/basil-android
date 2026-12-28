@@ -1356,6 +1356,11 @@ class BasilViewModel(
         viewModelScope.launch { repository.updateStockSort(sort) }
     }
 
+    /** Stock's view (List, Grid or Tiles); it follows the user on Basil Server 0.8.43 or later (ViewPrefs). */
+    fun setStockView(view: com.basil.grocyscanner.domain.model.EntityView) {
+        viewModelScope.launch { repository.updateStockView(view) }
+    }
+
     /** A custom entity's view (List, Grid or Tiles); it follows the user on Basil Server (ViewPrefs). */
     fun setEntityView(entityId: Int, view: com.basil.grocyscanner.domain.model.EntityView) {
         viewModelScope.launch { repository.updateEntityView(entityId, view) }
