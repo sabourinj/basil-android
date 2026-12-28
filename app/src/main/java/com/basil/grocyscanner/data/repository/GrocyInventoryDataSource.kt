@@ -1409,7 +1409,7 @@ class GrocyInventoryDataSource(
                 val snapshot = lastSnapshot ?: fetchAndStoreSnapshotLocked(api, settings)
                 val today = LocalDate.now()
                 val due = today.plusDays(days.toLong())
-                val productName = Leftovers.uniqueName(clean, snapshot.productsById.values.map { it.name }, today)
+                val productName = Leftovers.uniqueName(clean, snapshot.productsById.values.map { it.name }, today, settings.duplicateNames)
                 val locationId = snapshot.locations.firstOrNull {
                     it.name.contains("fridge", ignoreCase = true) || it.name.contains("refrigerator", ignoreCase = true)
                 }?.id ?: resolveGrocyLocationId(snapshot, null, null)
