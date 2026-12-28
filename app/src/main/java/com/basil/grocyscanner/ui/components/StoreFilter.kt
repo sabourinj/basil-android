@@ -4,11 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,7 +53,15 @@ fun StoreFilterChip(
             )
         },
         trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp)) },
-        modifier = modifier.testTag("shop_store_filter"),
+        // Lines up with the buttons it sits between in Shop's row (Notes, Clear done): their height,
+        // pill shape and outline, where a chip's own would sit it short and squarer (sabourinj/Basil#24)
+        shape = ButtonDefaults.outlinedShape,
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = picked.isNotEmpty(),
+            borderColor = MaterialTheme.colorScheme.outline,
+        ),
+        modifier = modifier.height(48.dp).testTag("shop_store_filter"),
     )
     if (open) {
         StoreFilterDialog(

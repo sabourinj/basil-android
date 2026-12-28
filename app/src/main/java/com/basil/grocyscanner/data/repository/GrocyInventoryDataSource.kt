@@ -682,6 +682,9 @@ class GrocyInventoryDataSource(
                 throw e
             }
         }
+        // Typed in by a person, so there's nothing for To review to catch: it starts looked over
+        // (Basil Server's product_review; grocy has no such call, and its refusal is let go)
+        withContext(Dispatchers.IO) { runCatching { api.markProductsReviewed(listOf(id)) } }
         return id
     }
 
