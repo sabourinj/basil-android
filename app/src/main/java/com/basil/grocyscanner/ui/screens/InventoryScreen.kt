@@ -623,6 +623,17 @@ private fun InventoryItemCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // The brand, quietly under the name (Basil Server products have one; grocy's don't)
+                    item.brand?.takeIf { it.isNotBlank() }?.let { brand ->
+                        Text(
+                            text = brand,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("inventory_item_brand_${group.productKey}"),
+                        )
+                    }
                     val categoryLabel = when {
                         item.leftover -> LEFTOVERS_LABEL
                         !item.productGroupName.isNullOrBlank() -> item.productGroupName
