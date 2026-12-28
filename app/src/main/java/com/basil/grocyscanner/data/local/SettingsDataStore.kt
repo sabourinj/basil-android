@@ -67,6 +67,9 @@ data class BasilSettings(
     val mealFields: Boolean = false,
     // The Stock list's order
     val stockSort: StockSort = StockSort.DEFAULT,
+    // How the Stock list shows: rows, cards or tiles, as a custom list's view. Follows the user on Basil
+    // Server 0.8.43 or later (ViewPrefs)
+    val stockView: EntityView = EntityView.DEFAULT,
     // How many days Plan shows at a time, and its arrows move by: 1, 3, 5 or 7, as in Basil Web. Follows the
     // user on Basil Server 0.8.15 or later (ViewPrefs)
     val planDays: Int = DEFAULT_PLAN_DAYS,
@@ -105,6 +108,7 @@ class SettingsDataStore(private val context: Context) {
         val DUPLICATE_NAMES = booleanPreferencesKey("duplicate_names")
         val MEAL_FIELDS = booleanPreferencesKey("meal_fields")
         val STOCK_SORT = stringPreferencesKey("stock_sort")
+        val STOCK_VIEW = stringPreferencesKey("stock_view")
         // "person" or "due", like Basil Web's choresView
         val CHORES_VIEW = stringPreferencesKey("chores_view")
         val CHORES_MINE = booleanPreferencesKey("chores_mine")
@@ -135,6 +139,7 @@ class SettingsDataStore(private val context: Context) {
             duplicateNames = prefs[Keys.DUPLICATE_NAMES] ?: false,
             mealFields = prefs[Keys.MEAL_FIELDS] ?: false,
             stockSort = StockSort.fromName(prefs[Keys.STOCK_SORT]),
+            stockView = EntityView.fromName(prefs[Keys.STOCK_VIEW]) ?: EntityView.DEFAULT,
             planDays = prefs[Keys.PLAN_DAYS]?.takeIf { it in PLAN_DAY_CHOICES } ?: DEFAULT_PLAN_DAYS,
             choresByPerson = prefs[Keys.CHORES_VIEW] == "person",
             choresMine = prefs[Keys.CHORES_MINE] ?: false,
@@ -196,6 +201,11 @@ class SettingsDataStore(private val context: Context) {
         saveView(ViewPrefs.stockSortPatch(sort))
     }
 
+    suspend fun setStockView(view: EntityView) {
+        context.basilSettingsStore.edit { it[Keys.STOCK_VIEW] = view.name }
+        saveView(ViewPrefs.stockViewPatch(view))
+    }
+
     suspend fun setChoresByPerson(on: Boolean) {
         context.basilSettingsStore.edit { it[Keys.CHORES_VIEW] = if (on) "person" else "due" }
         saveView(ViewPrefs.choresViewPatch(on))
@@ -249,6 +259,7 @@ class SettingsDataStore(private val context: Context) {
 
     private fun localViews(prefs: Preferences) = LocalViews(
         stockSort = prefs[Keys.STOCK_SORT]?.let { saved -> StockSort.entries.firstOrNull { it.name == saved } },
+        stockView = EntityView.fromName(prefs[Keys.STOCK_VIEW]),
         choresByPerson = prefs[Keys.CHORES_VIEW]?.let { it == "person" },
         choresMine = prefs[Keys.CHORES_MINE],
         entities = EntityView.decode(prefs[Keys.ENTITY_VIEWS]),
@@ -269,6 +280,8 @@ class SettingsDataStore(private val context: Context) {
         context.basilSettingsStore.edit {
             // A server that doesn't keep the days leaves this device's alone
             if (ViewPrefs.keepsPlanDays(answer)) views.planDays?.let { days -> it[Keys.PLAN_DAYS] = days } ?: it.remove(Keys.PLAN_DAYS)
+            // Stock's view the same way: an older server leaves this device's alone
+            if (ViewPrefs.keepsStockView(answer)) views.stockView?.let { view -> it[Keys.STOCK_VIEW] = view.name } ?: it.remove(Keys.STOCK_VIEW)
             if (body != null && it[Keys.VIEWS_PENDING] == prefs[Keys.VIEWS_PENDING]) it.remove(Keys.VIEWS_PENDING)
             views.stockSort?.let { sort -> it[Keys.STOCK_SORT] = sort.name } ?: it.remove(Keys.STOCK_SORT)
             views.choresByPerson?.let { on -> it[Keys.CHORES_VIEW] = if (on) "person" else "due" } ?: it.remove(Keys.CHORES_VIEW)
@@ -285,6 +298,7 @@ class SettingsDataStore(private val context: Context) {
         context.basilSettingsStore.edit {
             it.remove(Keys.VIEWS_PENDING)
             it.remove(Keys.STOCK_SORT)
+            it.remove(Keys.STOCK_VIEW)
             it.remove(Keys.CHORES_VIEW)
             it.remove(Keys.CHORES_MINE)
             it.remove(Keys.ENTITY_VIEWS)

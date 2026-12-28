@@ -363,6 +363,10 @@ class InventoryRepository(
         settingsStore.setStockSort(sort)
     }
 
+    suspend fun updateStockView(view: com.basil.grocyscanner.domain.model.EntityView) {
+        settingsStore.setStockView(view)
+    }
+
     suspend fun updateEntityView(entityId: Int, view: com.basil.grocyscanner.domain.model.EntityView) {
         settingsStore.setEntityView(entityId, view)
     }
