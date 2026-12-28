@@ -223,6 +223,18 @@ class BasilViewModel(
     private val filterState = MutableStateFlow(FilterState())
     private val sheetState = MutableStateFlow(SheetAndFeedbackState())
 
+    /**
+     * Taps on a stock row's − and + still waiting for the server, by row ([InventoryItem.id]): each books on
+     * its own, and the row shows their sum as a "+2 pending" chip until the answers are in.
+     */
+    private val _pendingSteps = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val pendingSteps: StateFlow<Map<String, Int>> = _pendingSteps
+
+    private fun holdPending(itemId: String, delta: Int) = _pendingSteps.update { held ->
+        val n = (held[itemId] ?: 0) + delta
+        if (n == 0) held - itemId else held + (itemId to n)
+    }
+
     /** Recipes and Chores, the pages under More. */
     val more = com.basil.grocyscanner.ui.more.MoreController(
         scope = viewModelScope,
@@ -1074,8 +1086,14 @@ class BasilViewModel(
         delta: Int,
         showScanBanner: Boolean,
     ) {
+        holdPending(targetItem.id, delta)
         viewModelScope.launch {
-            val result = repository.adjustQuantity(currentUserId, targetItem, delta)
+            // Answered (with the new amount in hand) or failed: the tap leaves the chip either way
+            val result = try {
+                repository.adjustQuantity(currentUserId, targetItem, delta)
+            } finally {
+                holdPending(targetItem.id, -delta)
+            }
             result.onSuccess { updated ->
                 if (showScanBanner && delta > 0) {
                     sheetState.update {

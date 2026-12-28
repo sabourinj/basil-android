@@ -8,6 +8,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.onFocusChanged
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -165,6 +167,11 @@ fun InventoryScreen(
         // One card per product, in the order picked in Settings
         val sortedGroups = remember(uiState.filteredItems, uiState.settings.stockSort, uiState.settings.expiringSoonDays) {
             uiState.settings.stockSort.arrange(StockGroup.of(uiState.filteredItems), uiState.settings.expiringSoonDays)
+        }
+        // Products with an item still to buy on any shopping list, for the cards' "On list" chip; ticking
+        // one off or adding one refreshes the list, and the chips with it
+        val listed = remember(uiState.shoppingListItems) {
+            uiState.shoppingListItems.filter { !it.isDone }.mapNotNull { it.productId?.toString() }.toSet()
         }
         // List, Grid or Tiles, and how many columns fit inside the list's 16dp sides
         val view = uiState.settings.stockView
@@ -369,6 +376,7 @@ fun InventoryScreen(
                             expiringSoonDays = soonDays,
                             first = i == 0,
                             last = last,
+                            onList = group.productKey in listed,
                             onClick = { onOpenProduct(group) },
                             modifier = if (last) gap else Modifier,
                         )
@@ -384,9 +392,9 @@ fun InventoryScreen(
                             row.forEach { group ->
                                 Box(Modifier.weight(1f)) {
                                     if (view == EntityView.TILES) {
-                                        StockTile(group, soonDays, onClick = { onOpenProduct(group) })
+                                        StockTile(group, soonDays, onList = group.productKey in listed, onClick = { onOpenProduct(group) })
                                     } else {
-                                        StockCard(group, soonDays, onClick = { onOpenProduct(group) })
+                                        StockCard(group, soonDays, onList = group.productKey in listed, onClick = { onOpenProduct(group) })
                                     }
                                 }
                             }
@@ -756,6 +764,42 @@ private fun StatusChip(status: StockStatus, productKey: String, solid: Boolean =
     }
 }
 
+/** "On list", with the cart: the product has an item still to buy on a shopping list. [solid] on a picture. */
+@Composable
+private fun OnListChip(productKey: String, solid: Boolean = false, modifier: Modifier = Modifier) {
+    val palette = LocalBasilPalette.current
+    val surface = MaterialTheme.colorScheme.surface
+    Surface(
+        color = palette.accent.copy(alpha = 0.16f).let { if (solid) it.compositeOver(surface) else it },
+        contentColor = palette.accent,
+        shape = RoundedCornerShape(6.dp),
+        modifier = modifier.testTag("item_on_list_badge_$productKey"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(Icons.Filled.ShoppingCart, contentDescription = null, modifier = Modifier.size(12.dp))
+            Text(text = "ON LIST", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/** The product's name on one line, and "On list" right after it when [onList]: the name gives way first. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NameLine(name: String, tip: TooltipState, style: TextStyle, onList: Boolean, productKey: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f, fill = false)) {
+            FullNameTip(name, tip) {
+                Text(text = name, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (onList) OnListChip(productKey, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
 /** "+2": how many more statuses there are than the chip shows. */
 @Composable
 private fun MoreChip(text: String) {
@@ -790,7 +834,7 @@ private fun brandAndPlaces(brand: String?, places: String?): AnnotatedString {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StockCard(group: StockGroup, expiringSoonDays: Int, onClick: () -> Unit) {
+private fun StockCard(group: StockGroup, expiringSoonDays: Int, onList: Boolean, onClick: () -> Unit) {
     val item = group.primary
     val facts = rememberStockFacts(group, expiringSoonDays)
     val tip = rememberTooltipState()
@@ -835,14 +879,7 @@ private fun StockCard(group: StockGroup, expiringSoonDays: Int, onClick: () -> U
                     .fillMaxHeight()
                     .padding(bottom = 12.dp),
             ) {
-                FullNameTip(item.name, tip) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                NameLine(item.name, tip, MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), onList, group.productKey)
                 Text(
                     text = brandAndPlaces(item.brand, group.locationSummary),
                     style = MaterialTheme.typography.bodySmall,
@@ -885,7 +922,7 @@ private fun StockCard(group: StockGroup, expiringSoonDays: Int, onClick: () -> U
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StockTile(group: StockGroup, expiringSoonDays: Int, onClick: () -> Unit) {
+private fun StockTile(group: StockGroup, expiringSoonDays: Int, onList: Boolean, onClick: () -> Unit) {
     val item = group.primary
     val facts = rememberStockFacts(group, expiringSoonDays)
     val tip = rememberTooltipState()
@@ -925,6 +962,10 @@ private fun StockTile(group: StockGroup, expiringSoonDays: Int, onClick: () -> U
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                         .testTag("item_qty_${group.productKey}"),
                 )
+            }
+            // Across from the amount
+            if (onList) {
+                OnListChip(group.productKey, solid = true, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
             }
         }
         Column(
@@ -978,6 +1019,7 @@ private fun StockRow(
     expiringSoonDays: Int,
     first: Boolean,
     last: Boolean,
+    onList: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1017,14 +1059,7 @@ private fun StockRow(
                 iconSize = 20.dp,
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                FullNameTip(item.name, tip) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                NameLine(item.name, tip, MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), onList, group.productKey)
                 Text(
                     text = brandAndPlaces(item.brand, group.locationSummary),
                     style = MaterialTheme.typography.bodySmall,

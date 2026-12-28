@@ -209,6 +209,7 @@ fun BasilShell(
     onOpenChoresHandled: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingSteps by viewModel.pendingSteps.collectAsStateWithLifecycle()
     var productTarget by remember { mutableStateOf<ProductTarget?>(null) }
     // A scanned barcode searches, and opens its product when Grocy knows it
     fun searchFromScan(code: String) {
@@ -963,6 +964,7 @@ fun BasilShell(
                     quantity = item.quantity,
                     unit = item.unit,
                     locationName = item.locationName,
+                    pending = pendingSteps[item.id] ?: 0,
                     onIncrement = { viewModel.adjustItemQuantity(item.id, 1) },
                     onDecrement = { viewModel.adjustItemQuantity(item.id, -1) },
                 )
