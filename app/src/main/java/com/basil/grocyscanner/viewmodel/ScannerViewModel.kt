@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.basil.grocyscanner.data.remote.GrocyHttpException
 import com.basil.grocyscanner.domain.model.FoundItem
@@ -1059,6 +1060,81 @@ class ScannerViewModel(
                 showError("HTTP ${e.code}: Couldn't change the stock entry", e)
             } catch (e: Exception) {
                 showError("Connection Error: Couldn't change the stock entry", e)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ History
+
+    /**
+     * A product's stock History (sabourinj/Basil#20): its bookings newest first, one line a transaction, with
+     * Undo while one stands. [unit] is the product's stock unit, its name and plural; [undoing] the line on its way.
+     */
+    data class StockHistoryState(
+        val productId: Int,
+        val productName: String,
+        val loading: Boolean = true,
+        val lines: List<com.basil.grocyscanner.domain.model.StockHistoryLine> = emptyList(),
+        val users: Map<Int, String> = emptyMap(),
+        val unit: Pair<String, String?>? = null,
+        val undoing: Int? = null,
+        val error: String? = null,
+    )
+
+    private val _history = MutableStateFlow<StockHistoryState?>(null)
+    val history: StateFlow<StockHistoryState?> = _history.asStateFlow()
+
+    fun openStockHistory(product: ProductDetails) {
+        if (offline("Showing stock history")) return
+        _history.value = StockHistoryState(product.id, product.name)
+        viewModelScope.launch {
+            try {
+                val (bookings, users, units) = coroutineScope {
+                    val bookings = async { api.stockBookings(product.id) }
+                    val users = async { api.userNames() }
+                    val units = async { runCatching { api.unitNames() }.getOrDefault(emptyMap()) }
+                    Triple(bookings.await(), users.await(), units.await())
+                }
+                _history.update {
+                    it?.takeIf { h -> h.productId == product.id }?.copy(
+                        loading = false,
+                        lines = com.basil.grocyscanner.domain.model.StockHistory.lines(bookings),
+                        users = users,
+                        unit = product.qu_id_stock?.let(units::get),
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w("ScannerViewModel", "Couldn't load the stock history of ${product.id}", e)
+                _history.update { it?.copy(loading = false, error = "Couldn't load the history from the server.") }
+            }
+        }
+    }
+
+    fun closeStockHistory() {
+        _history.value = null
+    }
+
+    /** Takes back [line]'s transaction, then reloads the history and the open sheet. [onDone] refreshes the lists. */
+    fun undoStockLine(line: com.basil.grocyscanner.domain.model.StockHistoryLine, onDone: () -> Unit = {}) {
+        val shown = _history.value ?: return
+        if (shown.undoing != null || offline("Changing stock")) return
+        _history.update { it?.copy(undoing = line.id, error = null) }
+        viewModelScope.launch {
+            try {
+                api.undoStock(line.transactionId, line.id)
+                playSound(ScanSound.UNDONE)
+                val lines = com.basil.grocyscanner.domain.model.StockHistory.lines(api.stockBookings(shown.productId))
+                _history.update { it?.copy(lines = lines, undoing = null) }
+                refreshProductStock(shown.productId)
+                onDone()
+            } catch (e: GrocyHttpException) {
+                val text = if (e.code == 400 && e.body.contains("undone", ignoreCase = true)) "Already undone"
+                    else com.basil.grocyscanner.data.remote.GrocyClientFactory.extractErrorMessage(e.body) ?: "HTTP ${e.code}: Undo failed"
+                _history.update { it?.copy(undoing = null, error = text) }
+                playSound(errorSoundFor(e))
+            } catch (e: Exception) {
+                _history.update { it?.copy(undoing = null, error = "Connection Error: Undo failed") }
+                playSound(errorSoundFor(e))
             }
         }
     }

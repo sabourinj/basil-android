@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledIconButton
@@ -119,6 +121,7 @@ fun ProductStockSheet(
     // The batch whose due date is being changed
     var dueChip by remember(target) { mutableStateOf<BatchChip?>(null) }
     val locations by scanner.locations.collectAsState()
+    val history by scanner.history.collectAsState()
     // When a count changes, reload the batches without the loading spinner
     val counts = stock.map { it.quantity }
     val firstCounts = remember(target) { counts }
@@ -135,6 +138,7 @@ fun ProductStockSheet(
         }
     }
     val close = {
+        scanner.closeStockHistory()
         scanner.resetState()
         onDismiss()
     }
@@ -196,13 +200,30 @@ fun ProductStockSheet(
                             modifier = Modifier.fillMaxWidth().testTag("sheet_parent_stock"),
                         )
                     }
-                    if (onEdit != null) {
-                        Spacer(modifier = Modifier.height(if (s.parentStock != null) 8.dp else 16.dp))
-                        FilledTonalButton(onClick = { scanner.resetState(); onEdit(s.product.id) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                            Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Edit product")
+                    // Edit product, and the product's stock History beside it (sabourinj/Basil#20), as on Basil Web
+                    Spacer(modifier = Modifier.height(if (s.parentStock != null) 8.dp else 16.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (onEdit != null) {
+                            FilledTonalButton(onClick = { scanner.resetState(); onEdit(s.product.id) }, modifier = Modifier.weight(1f).height(48.dp)) {
+                                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Edit product")
+                            }
                         }
+                        OutlinedButton(onClick = { scanner.openStockHistory(s.product) }, modifier = Modifier.weight(1f).height(48.dp).testTag("sheet_history")) {
+                            Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("History")
+                        }
+                    }
+                    history?.takeIf { it.productId == s.product.id }?.let { h ->
+                        StockHistoryDialog(
+                            state = h,
+                            canUndo = access.stock,
+                            locationName = { id -> locations.firstOrNull { it.id == id }?.name },
+                            onUndo = { line -> scanner.undoStockLine(line, onDone = onStockChanged) },
+                            onDismiss = scanner::closeStockHistory,
+                        )
                     }
                 }
                 is AppState.Error -> {

@@ -883,6 +883,8 @@ data class ActivityItemDto(
     val undone: Boolean = false,
     @SerialName("needs_review") val needsReview: Boolean? = null,
     @SerialName("product_id") val productId: Int? = null,
+    // Stock only (Basil Server 0.8.45): the transaction Undo takes back
+    @SerialName("transaction_id") val transactionId: String? = null,
     @SerialName("recipe_id") val recipeId: Int? = null,
 )
 
@@ -1347,6 +1349,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     // Reverts every booking in the transaction. Grocy answers 204 with no body.
     suspend fun undoTransaction(transactionId: String): GrocyReply =
         send(HttpMethod.Post, "stock/transactions/${transactionId.encodeURLPathPart()}/undo")
+
+    // One booking, for one grocy kept no transaction for. Grocy answers 204 with no body.
+    suspend fun undoBooking(bookingId: Int): GrocyReply = send(HttpMethod.Post, "stock/bookings/$bookingId/undo")
 
     // Grocy replaces the whole entry, so send every field, not just the changed ones
     suspend fun updateStockEntry(entryId: Int, body: JsonObject): GrocyReply =

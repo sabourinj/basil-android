@@ -100,6 +100,24 @@ class GrocyScanApi(private val api: GrocyApi) {
         api.undoTransaction(transactionId).orThrow()
     }
 
+    /** A product's stock_log, for its History (sabourinj/Basil#20). */
+    suspend fun stockBookings(productId: Int): List<com.basil.grocyscanner.domain.model.StockBooking> =
+        api.objectRows("stock_log", listOf("product_id=$productId")).mapNotNull(com.basil.grocyscanner.domain.model.StockHistory::booking)
+
+    /** Takes back a History line: its whole transaction, or the booking alone where grocy kept no transaction. */
+    suspend fun undoStock(transactionId: String?, bookingId: Int) {
+        if (!transactionId.isNullOrBlank()) api.undoTransaction(transactionId).orThrow()
+        else api.undoBooking(bookingId).orThrow()
+    }
+
+    /** The household's people by id, as History names who booked; empty where this user may not list them. */
+    suspend fun userNames(): Map<Int, String> =
+        runCatching { api.getUsers().associate { it.id to it.shownName } }.getOrDefault(emptyMap())
+
+    /** A unit's name for an amount: its plural for more than one, where it has one. */
+    suspend fun unitNames(): Map<Int, Pair<String, String?>> =
+        api.getQuantityUnits().associate { it.id to (it.name to it.namePlural) }
+
     // Grocy replaces the whole entry, so send every field, not just the changed ones
     suspend fun updateStockEntry(entryId: Int, data: Map<String, Any>) {
         api.updateStockEntry(entryId, jsonBody(data)).orThrow()

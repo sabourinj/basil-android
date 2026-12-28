@@ -886,6 +886,21 @@ class MoreController(
         _choreUndo.value = null
     }
 
+    /** A stock change undone from Activity (sabourinj/Basil#20); a leftover eaten and deleted since comes back. */
+    fun undoActivity(entry: com.basil.grocyscanner.domain.model.ActivityEntry) {
+        if (needsServer("Changing stock")) return
+        scope.launch {
+            source.undoStock(entry.transactionId, entry.bookingId)
+                .onSuccess {
+                    _activity.update { s -> s.copy(items = s.items.map { if (it.id == entry.id) it.copy(undone = true) else it }) }
+                    message("Undone")
+                    onStockChanged()
+                    loadActivity()
+                }
+                .onFailure { e -> message(if (e.message.orEmpty().contains("undone", ignoreCase = true)) "Already undone" else "Couldn't undo it: ${e.message}") }
+        }
+    }
+
     fun undoChore(logId: Int, choreId: Int) {
         if (needsServer("Chores")) return
         scope.launch {

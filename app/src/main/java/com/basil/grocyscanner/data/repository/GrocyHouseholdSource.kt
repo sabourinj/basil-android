@@ -287,6 +287,16 @@ class GrocyHouseholdSource(
 
     suspend fun undoChore(logId: Int): Result<Unit> = call { api -> api.undoChoreExecution(logId).orThrow(); Unit }
 
+    /** A stock change undone from Activity: its transaction, or the booking alone where grocy kept none. */
+    suspend fun undoStock(transactionId: String?, bookingId: Int?): Result<Unit> = call { api ->
+        when {
+            !transactionId.isNullOrBlank() -> api.undoTransaction(transactionId).orThrow()
+            bookingId != null -> api.undoBooking(bookingId).orThrow()
+            else -> error("Nothing to undo")
+        }
+        Unit
+    }
+
     /**
      * Pauses [choreId] from [from] (null: from now) through [until] (Basil Server's chore_pause); [until]
      * null takes the pause off.
