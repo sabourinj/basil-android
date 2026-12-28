@@ -73,14 +73,22 @@ sealed interface ProductTarget {
     ) : ProductTarget
 }
 
-/** A −/+ stepper for the product at one location. */
+/** A −/+ stepper for the product at one location; [pending] is the sum of its taps the server hasn't answered. */
 class SheetStock(
     val quantity: Int,
     val unit: String,
     val locationName: String?,
     val onIncrement: () -> Unit,
     val onDecrement: () -> Unit,
+    val pending: Int = 0,
 )
+
+/** "+2 pending" or "−1 pending" for taps still on their way, as on web and iOS; null when none are. */
+fun pendingStepsText(pending: Int): String? = when {
+    pending > 0 -> "+$pending pending"
+    pending < 0 -> "\u2212${-pending} pending"
+    else -> null
+}
 
 /**
  * What this user may do from the sheet, on Basil Server: [stock] is Edit on Stock (− and +, Open,
@@ -264,18 +272,40 @@ private fun QuantityStepperRow(stock: SheetStock, productName: String) {
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Where it is leads, large; how many sits between − and +, the buttons that change it
-        Text(
-            text = location ?: "Stock",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        // Where it is leads, large, with taps still on their way under it; how many sits between − and +,
+        // the buttons that change it
+        Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 12.dp)
-                .testTag("sheet_qty_location"),
-        )
+                .padding(end = 12.dp),
+        ) {
+            Text(
+                text = location ?: "Stock",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("sheet_qty_location"),
+            )
+            pendingStepsText(stock.pending)?.let { text ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = BasilInk.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .testTag("sheet_qty_pending"),
+                ) {
+                    Text(
+                        text = text.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
         val colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -285,7 +315,8 @@ private fun QuantityStepperRow(stock: SheetStock, productName: String) {
         val where = location?.let { " in $it" }.orEmpty()
         FilledIconButton(
             onClick = stock.onDecrement,
-            enabled = stock.quantity > 0,
+            // Stops at what's there, less the taps still on their way
+            enabled = stock.quantity + stock.pending > 0,
             colors = colors,
             modifier = Modifier.size(52.dp).testTag("sheet_qty_dec"),
         ) {
