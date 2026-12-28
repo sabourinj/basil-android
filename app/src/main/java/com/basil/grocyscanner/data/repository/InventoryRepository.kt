@@ -314,6 +314,12 @@ class InventoryRepository(
     suspend fun saveProductDueRules(productId: Int, rules: com.basil.grocyscanner.domain.model.ProductDueRules) =
         grocyDataSource.saveProductDueRules(productId, rules)
 
+    suspend fun productMoreSettings(productId: Int) = grocyDataSource.productMoreSettings(productId)
+
+    fun productChoices() = grocyDataSource.productChoices()
+
+    suspend fun saveProductFields(productId: Int, fields: Map<String, Any?>) = grocyDataSource.saveProductFields(productId, fields)
+
     suspend fun addMealPlanIdea(
         day: java.time.LocalDate,
         sectionId: Int?,

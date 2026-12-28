@@ -115,6 +115,7 @@ import com.basil.grocyscanner.R
 import com.basil.grocyscanner.ui.components.BasilHeader
 import com.basil.grocyscanner.ui.components.EditItemSheet
 import com.basil.grocyscanner.ui.components.ProductBarcodeActions
+import com.basil.grocyscanner.ui.components.ProductMoreActions
 import com.basil.grocyscanner.ui.components.NewItemDraftSheet
 import com.basil.grocyscanner.ui.screens.InventoryScreen
 import com.basil.grocyscanner.ui.screens.RestockScreen
@@ -1265,6 +1266,13 @@ fun BasilShell(
                     load = viewModel::productBarcodes,
                     save = viewModel::saveProductBarcode,
                     delete = viewModel::deleteProductBarcode,
+                )
+            },
+            moreActions = remember(viewModel) {
+                ProductMoreActions(
+                    load = viewModel::productMoreSettings,
+                    saveConversion = viewModel::saveProductConversion,
+                    deleteConversion = viewModel::deleteProductConversion,
                 )
             },
         )

@@ -1678,7 +1678,32 @@ class GrocyInventoryDataSource(
     }
 
     /** Saves [rules] on [productId] in Grocy, then re-reads Grocy so Basil has them. */
-    suspend fun saveProductDueRules(productId: Int, rules: ProductDueRules): Result<Unit> {
+    suspend fun saveProductDueRules(productId: Int, rules: ProductDueRules): Result<Unit> =
+        saveProductFields(productId, rules.toGrocyFields(), "Couldn't save the due date rules")
+
+    /** The product's More settings as the server has them: only the fields its product has. */
+    suspend fun productMoreSettings(productId: Int): Result<com.basil.grocyscanner.domain.model.ProductMoreSettings> = try {
+        val api = createConfiguredClient(settingsStore.getCurrentSettings())
+        val raw = withContext(Dispatchers.IO) { api.getProductObject(productId) }
+        Result.success(com.basil.grocyscanner.domain.model.ProductMoreSettings.fromProduct(raw))
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Result.failure(IllegalStateException(formatErrorMessage(e), e))
+    }
+
+    /** Every product from the last sync, for Parent product. */
+    fun productChoices(): List<com.basil.grocyscanner.domain.model.ProductChoice> =
+        lastSnapshot?.productsById?.values.orEmpty().map {
+            com.basil.grocyscanner.domain.model.ProductChoice(it.id, it.name, it.parentProductId?.takeIf { p -> p > 0 })
+        }
+
+    /** Writes [fields] on product [productId] in Grocy, then re-reads Grocy so Basil has them. */
+    suspend fun saveProductFields(
+        productId: Int,
+        fields: Map<String, Any?>,
+        failure: String = "Couldn't save the product's settings",
+    ): Result<Unit> {
         return try {
             val settings = settingsStore.getCurrentSettings()
             val api = createConfiguredClient(settings)
@@ -1686,11 +1711,11 @@ class GrocyInventoryDataSource(
                 readWriteOutcome(
                     api.updateProductRaw(
                         id = productId,
-                        body = jsonFields(rules.toGrocyFields(), keepNulls = true),
+                        body = jsonFields(fields, keepNulls = true),
                     ),
                 )
             }
-            ensureWriteSuccess(outcome, "Couldn't save the due date rules")
+            ensureWriteSuccess(outcome, failure)
             syncMutex.withLock { fetchAndStoreSnapshotLocked(api, settings) }
             Result.success(Unit)
         } catch (ce: CancellationException) {

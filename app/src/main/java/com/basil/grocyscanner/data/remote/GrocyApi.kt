@@ -1314,6 +1314,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     suspend fun getProduct(id: Int): GrocyProductDto = get("objects/products/$id")
 
+    // The product as the server sends it, every field it has: Edit product's More settings shows only those
+    suspend fun getProductObject(id: Int): kotlinx.serialization.json.JsonObject = get("objects/products/$id")
+
     /** Whether [flag] is set on product [id]; see [GrocyProductDto.isFlagged]. */
     suspend fun isProductFlagged(id: Int, flag: ProductFlag): Boolean = getProduct(id).isFlagged(flag)
 

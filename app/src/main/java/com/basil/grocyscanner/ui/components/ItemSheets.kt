@@ -1,7 +1,9 @@
 package com.basil.grocyscanner.ui.components
 
 import androidx.compose.material3.Switch
+import com.basil.grocyscanner.domain.model.MoreSettingsData
 import com.basil.grocyscanner.domain.model.ProductDueRules
+import com.basil.grocyscanner.domain.model.ProductMoreSettings
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberUpdatedState
@@ -610,8 +612,9 @@ fun EditItemSheet(
     errorMessage: String? = null,
     // The product's due date rules from Grocy; null hides them (not known yet)
     dueRules: ProductDueRules? = null,
-    // The edited product, and its rules as edited (null when they weren't shown)
-    onSave: (InventoryItem, ProductDueRules?) -> Unit,
+    // The edited product, its rules as edited (null when they weren't shown), and the More settings
+    // that changed (only those)
+    onSave: (InventoryItem, ProductDueRules?, Map<String, Any?>) -> Unit,
     // Null hides Delete: a user without Manage on Stock (Basil Server)
     onDelete: ((InventoryItem) -> Unit)?,
     // What deleting takes with it besides stock (recipes, history...), read when Delete is tapped
@@ -625,8 +628,27 @@ fun EditItemSheet(
     brands: List<String> = emptyList(),
     // Reads and changes the product's barcodes; null hides the Barcodes section
     barcodeActions: ProductBarcodeActions? = null,
+    // Reads the product's More settings and saves its conversions; null hides More settings
+    moreActions: ProductMoreActions? = null,
 ) {
     var rules by remember(item.id, dueRules) { mutableStateOf(dueRules) }
+    // More settings: as the server has them, and as edited; Save sends the difference
+    val moreProductId = item.productKey.toIntOrNull()
+    var moreData by remember(item.id) { mutableStateOf<MoreSettingsData?>(null) }
+    var moreEdited by remember(item.id) { mutableStateOf<ProductMoreSettings?>(null) }
+    var moreError by remember(item.id) { mutableStateOf<String?>(null) }
+    var moreReload by remember(item.id) { mutableIntStateOf(0) }
+    LaunchedEffect(item.id, moreReload) {
+        if (moreActions == null || moreProductId == null) return@LaunchedEffect
+        moreActions.load(moreProductId)
+            .onSuccess { loaded ->
+                moreData = loaded
+                // Reading again after a conversion keeps what's been changed so far
+                if (moreEdited == null) moreEdited = loaded.settings
+                moreError = null
+            }
+            .onFailure { moreError = it.message ?: "Couldn't load the product's settings" }
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember(item.id) { mutableStateOf(item.name) }
     var brand by remember(item.id) { mutableStateOf(item.brand.orEmpty()) }
@@ -700,6 +722,7 @@ fun EditItemSheet(
                                 brand = if (showBrand) brand.trim() else item.brand,
                             ),
                             rules?.forSave(locationId?.toIntOrNull()),
+                            moreData?.let { loaded -> moreEdited?.changesFrom(loaded.settings) }.orEmpty(),
                         )
                     },
                 )
@@ -971,6 +994,19 @@ fun EditItemSheet(
                 rules?.let { current -> DueRulesEditor(rules = current, onChange = { rules = it }) }
 
                 NotesSection(productId = item.id, notes = notes, onChange = { notes = it })
+
+                if (moreActions != null && moreProductId != null) {
+                    ProductMoreSettingsSection(
+                        productId = moreProductId,
+                        productName = name.ifBlank { item.name },
+                        data = moreData,
+                        loadError = moreError,
+                        settings = moreEdited,
+                        onChange = { moreEdited = it },
+                        actions = moreActions,
+                        onConversionsChanged = { moreReload++ },
+                    )
+                }
 
                 val barcodeProductId = item.productKey.toIntOrNull()
                 if (barcodeActions != null && barcodeProductId != null) {
