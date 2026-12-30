@@ -58,7 +58,7 @@ class InventoryRepository(
     val settingsFlow: Flow<BasilSettings> = settingsStore.settingsFlow
 
     /** Grocy's recipes and chores, for the pages under More. */
-    val household = GrocyHouseholdSource(settingsStore, GrocyCache(cacheDir))
+    val household = GrocyHouseholdSource(settingsStore, GrocyCache(cacheDir), pendingChanges, onTicksWaiting)
 
     /** Grocy's units, conversions, shopping lists and stores, and Basil Server's account and API keys, for Settings. */
     val serverLists = ServerListsSource(settingsStore)

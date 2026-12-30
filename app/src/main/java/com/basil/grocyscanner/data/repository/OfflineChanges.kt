@@ -154,6 +154,24 @@ sealed class PendingChange {
         val base: JsonObject = JsonObject(emptyMap()),
     ) : PendingChange()
 
+    /**
+     * A chore done (or [skipped]) at [trackedTime] (Grocy's "yyyy-MM-dd HH:mm:ss"; null: when
+     * it's sent). [baseLastTracked] is when the server last had it done, so a sync can tell
+     * whether another device did it meanwhile.
+     */
+    @Serializable
+    @SerialName("chore_done")
+    data class ChoreDone(
+        override val id: String,
+        override val serverUrl: String,
+        override val at: Long,
+        override val label: String,
+        val choreId: Int,
+        val trackedTime: String? = null,
+        val skipped: Boolean = false,
+        val baseLastTracked: String? = null,
+    ) : PendingChange()
+
     @Serializable
     @SerialName("meal_delete")
     data class MealDelete(
@@ -269,7 +287,7 @@ object OfflineChanges {
                 }
                 is PendingChange.ShoppingRemove -> shopping = shopping.filterNot { it.id == change.itemId }
                 is PendingChange.ShoppingClearDone -> shopping = shopping.filterNot { it.id in change.itemIds }
-                is PendingChange.MealEdit, is PendingChange.MealDelete -> Unit
+                is PendingChange.MealEdit, is PendingChange.MealDelete, is PendingChange.ChoreDone -> Unit
             }
         }
         return raw.copy(stock = stock, locationStockEntries = entries, shoppingListEntries = shopping)
@@ -434,6 +452,20 @@ object OfflineChanges {
         }
         return JsonObject(send) to kept
     }
+
+    /**
+     * Whether another device did the chore [done] is for since it was done offline: the server's
+     * last time done ([serverLastTracked]) is no longer the one it had then. Null when it can go;
+     * otherwise why not, and it's dropped so the chore isn't counted twice.
+     */
+    fun choreConflict(done: PendingChange.ChoreDone, serverLastTracked: String?): String? {
+        fun norm(t: String?) = t?.replace('T', ' ')?.take(16)?.takeIf { it.isNotBlank() }
+        return if (norm(serverLastTracked) != norm(done.baseLastTracked)) "it was already done on another device meanwhile" else null
+    }
+
+    /** The chores Basil should show as done but waiting to be sent, by chore id. */
+    fun choresWaiting(queue: List<PendingChange>, serverUrl: String): Map<Int, PendingChange.ChoreDone> =
+        queue.filterIsInstance<PendingChange.ChoreDone>().filter { it.serverUrl == serverUrl }.associateBy { it.choreId }
 
     private fun sameNumber(a: Double, b: Double) = kotlin.math.abs(a - b) < 1e-6
 

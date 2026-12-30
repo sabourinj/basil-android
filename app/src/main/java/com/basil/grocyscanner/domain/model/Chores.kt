@@ -39,6 +39,8 @@ data class Chore(
     // Grocy's reschedule, for the next time only: due on another day, or someone else's turn
     val rescheduled: Boolean = false,
     val reassigned: Boolean = false,
+    // Done (or skipped) offline, and not sent yet: the server works out when it's next due
+    val waiting: Boolean = false,
 )
 
 /** Someone chores can be assigned to. */
@@ -137,6 +139,7 @@ object ChoreSchedule {
 
     /** When [chore] is next due, as words, and which group it's in. */
     fun dueOf(chore: Chore, now: LocalDateTime, soonDays: Int, locale: Locale = Locale.getDefault()): ChoreDue {
+        if (chore.waiting) return ChoreDue(ChoreGroup.WHENEVER, "Done · sends when you're back online")
         val at = chore.nextDue ?: return ChoreDue(ChoreGroup.WHENEVER, "No schedule")
         val days = ChronoUnit.DAYS.between(now.toLocalDate(), at.toLocalDate())
         val dateOnly = chore.dateOnly || at.toLocalTime() == LocalTime.MIDNIGHT

@@ -60,11 +60,11 @@ Basil has four tabs (**Scan**, **Stock**, **Plan** and **Shop**) with Settings b
 * The Shop tab's badge counts the items still on the list.
 
 ### Offline
-* Stock, Shop and Plan open showing what Basil saved last, then update from the server.
-* With no connection, Basil keeps working: **Scan** buys and uses up products it has seen before (Open and Discard too), **Stock** changes amounts, **Shop** adds, edits, ticks, removes and clears items, and **Plan** marks meals done, edits notes, moves and deletes them. Each change shows at once and waits on the phone, even if Basil is closed or the phone restarts.
+* Every page opens showing what the server said last (Stock, Shop, Plan, Chores, Recipes, your lists under More, Activity and Dashboards), then updates from it. Product pictures are kept too. What's kept belongs to the server and user it came from, and is forgotten when you sign out or act as someone else.
+* With no connection, Basil keeps working: **Scan** buys and uses up products it has seen before (Open and Discard too), **Stock** changes amounts, **Shop** adds, edits, ticks, removes and clears items, **Plan** marks meals done, edits notes, moves and deletes them, and **Chores** marks chores done or skipped. Each change shows at once and waits on the phone, even if Basil is closed or the phone restarts.
 * The header shows **Offline · 3 waiting**. Once the server answers again, the changes are sent in the order they were made, in the background if Basil isn't open.
-* **Another device changed it meanwhile:** stock changes are sent as amounts added or used, so they add up with other phones' instead of overwriting them. A shopping list edit or a meal change is only sent if the server still has what it had when you made it offline; otherwise the other device's change stays, and Basil says so. If the server won't take a change (not enough left in stock, or the item was deleted elsewhere), Basil says which one.
-* Things that need the server stay unavailable offline: new products and barcodes Basil hasn't seen, photos, labels, chores, recipes and Gemini.
+* **Another device changed it meanwhile:** stock changes are sent as amounts added or used, so they add up with other phones' instead of overwriting them. A shopping list edit or a meal change is only sent if the server still has what it had when you made it offline; otherwise the other device's change stays, and Basil says so. A chore done offline isn't counted twice if someone else did it meanwhile. If the server won't take a change (not enough left in stock, or the item was deleted elsewhere), Basil says which one.
+* Things that need the server stay unavailable offline: new products and barcodes Basil hasn't seen, adding or editing list items and recipes, photos, labels and Gemini.
 
 ### Notifications
 * **Low stock:** when a product drops below its minimum stock, plus a 12-hour digest.

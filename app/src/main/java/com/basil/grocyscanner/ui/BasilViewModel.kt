@@ -1530,8 +1530,9 @@ class BasilViewModel(
                         it.copy(snackbarMessage = if (sent == 1) "Sent 1 change made offline" else "Sent $sent changes made offline")
                     }
                 }
-                // The plan again, with what was just sent
+                // The plan and chores again, with what was just sent
                 if (plan.week != null) loadMealPlan()
+                if (more.chores.value.loaded) more.loadChores()
             }
             sayRefusedChanges()
         } else {

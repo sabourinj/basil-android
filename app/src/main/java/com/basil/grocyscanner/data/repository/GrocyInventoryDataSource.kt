@@ -1438,6 +1438,18 @@ class GrocyInventoryDataSource(
                 }
             }
             is PendingChange.MealDelete -> answer(api.deleteMealPlanEntry(change.entryId), goneIsDone = true)
+            is PendingChange.ChoreDone -> {
+                // Done on another device meanwhile: counted once, not twice
+                val now = api.getChores().firstOrNull { it.choreId == change.choreId }
+                    ?: return OfflineChanges.Answer.REFUSED to "the chore was deleted on another device"
+                OfflineChanges.choreConflict(change, now.lastTrackedTime)?.let { return OfflineChanges.Answer.REFUSED to it }
+                answer(
+                    api.executeChore(
+                        change.choreId,
+                        com.basil.grocyscanner.data.remote.GrocyChoreExecuteRequest(trackedTime = change.trackedTime, skipped = change.skipped),
+                    ),
+                )
+            }
         }
     }
 

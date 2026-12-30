@@ -884,7 +884,7 @@ fun BasilShell(
                                         onRetry = { viewModel.more.loadChores() },
                                         onOnlyMine = viewModel.more::setOnlyMine,
                                         onByPerson = viewModel.more::setByPerson,
-                                        onDone = if (choreRights.track) ({ id -> edit(true, "Chores") { viewModel.more.trackChore(id) } }) else null,
+                                        onDone = if (choreRights.track) ({ id -> editAnyway(true, "Chores") { viewModel.more.trackChore(id) } }) else null,
                                         canDone = choreRights::canDone,
                                         onOpen = viewModel.more::openChore,
                                         onTurnOnAlerts = { mineOnly ->

@@ -85,7 +85,14 @@ class GrocyHouseholdSource(
     private val settingsStore: SettingsDataStore,
     // The menu's flags and lists as last read, so Basil starts from them
     private val cache: GrocyCache = GrocyCache(null),
+    // Changes made offline, which chores done offline join
+    private val changes: PendingChangeQueue = PendingChangeQueue(null),
+    // Has what's queued sent once there's a connection
+    private val onChangesWaiting: () -> Unit = {},
 ) {
+    // When the server last had each chore done, as it said: the base for one done offline
+    @Volatile
+    private var lastTrackedById: Map<Int, String?> = emptyMap()
 
     // Products, units and conversions name recipe ingredients; read with the recipes
     private var products: List<GrocyProductDto> = emptyList()
@@ -249,8 +256,13 @@ class GrocyHouseholdSource(
                 users = runCatchingIo { api.getUsers() }
                 myUserId = runCatchingIo { currentUserId(api.getCurrentUser().orThrow()) }
             }
+            val rows = current.await()
+            lastTrackedById = rows.associate { it.choreId to it.lastTrackedTime }
+            // Done offline and not sent yet: shown done, as the user left it
+            val waiting = OfflineChanges.choresWaiting(changes.all(), settingsStore.getCurrentSettings().grocyServerUrl)
             ChoresSnapshot(
-                chores = ChoreMapper.toChores(current.await(), definitions.await(), users.orEmpty()),
+                chores = ChoreMapper.toChores(rows, definitions.await(), users.orEmpty())
+                    .map { chore -> if (chore.id in waiting) chore.copy(waiting = true) else chore },
                 soonDays = soonDays.await(),
                 myUserId = myUserId,
                 people = ChoreMapper.toPeople(users.orEmpty()),
@@ -277,7 +289,28 @@ class GrocyHouseholdSource(
     }
 
     /** Marks [choreId] done (or skipped) now or at [at]; gives the log row's id, to undo it. */
-    suspend fun executeChore(choreId: Int, at: LocalDateTime?, skipped: Boolean): Result<Int?> = call { api ->
+    suspend fun executeChore(choreId: Int, at: LocalDateTime?, skipped: Boolean, name: String = "a chore"): Result<Int?> {
+        // Offline: kept, with the time it was done, and sent once the server's back (no undo till then)
+        if (!com.basil.grocyscanner.data.Connectivity.isOnline) {
+            val settings = settingsStore.getCurrentSettings()
+            val change = PendingChange.ChoreDone(
+                id = java.util.UUID.randomUUID().toString(),
+                serverUrl = settings.grocyServerUrl,
+                at = System.currentTimeMillis(),
+                label = (if (skipped) "Skipping " else "Marking done ") + name,
+                choreId = choreId,
+                trackedTime = ChoreSchedule.formatTime(at ?: LocalDateTime.now()),
+                skipped = skipped,
+                baseLastTracked = lastTrackedById[choreId],
+            )
+            withContext(Dispatchers.IO) { changes.add(change) }
+            onChangesWaiting()
+            return Result.success(null)
+        }
+        return executeChoreNow(choreId, at, skipped)
+    }
+
+    private suspend fun executeChoreNow(choreId: Int, at: LocalDateTime?, skipped: Boolean): Result<Int?> = call { api ->
         val reply = api.executeChore(
             choreId,
             GrocyChoreExecuteRequest(trackedTime = at?.let(ChoreSchedule::formatTime), skipped = skipped),
