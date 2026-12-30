@@ -998,6 +998,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 EnrichmentScheduler(applicationContext),
                 GeminiConfig.model(SecurePrefs.get(this@MainActivity)),
                 (application as BasilApplication).inventoryRepository,
+                (application as BasilApplication).inventoryRepository,
             ).apply { setDeviceLocationId(savedDeviceLocationId(SecurePrefs.get(this@MainActivity))) }
         }
     }

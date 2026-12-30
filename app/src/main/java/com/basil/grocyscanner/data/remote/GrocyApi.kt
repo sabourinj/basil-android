@@ -413,6 +413,8 @@ data class GrocyStockAddRequest(
     @SerialName("transaction_type") val transactionType: String? = null,
     @SerialName("location_id") val locationId: GrocyIntOrNull = null,
     val note: String? = null,
+    // The day it was bought, for a purchase made offline and sent later (null: today, as the server has it)
+    @SerialName("purchased_date") val purchasedDate: String? = null,
 )
 
 @Serializable

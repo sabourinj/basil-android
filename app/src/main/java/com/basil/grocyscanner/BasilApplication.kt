@@ -7,7 +7,7 @@ import com.basil.grocyscanner.data.Connectivity
 import com.basil.grocyscanner.data.SecurePrefs
 import com.basil.grocyscanner.data.remote.ActAs
 import com.basil.grocyscanner.data.local.SettingsDataStore
-import com.basil.grocyscanner.work.ShoppingSyncWorker
+import com.basil.grocyscanner.work.OfflineSyncWorker
 import com.basil.grocyscanner.data.remote.BarcodeLookupRepository
 import com.basil.grocyscanner.data.remote.GrocyUrlValidator
 import com.basil.grocyscanner.data.repository.InventoryRepository
@@ -47,7 +47,8 @@ class BasilApplication : Application(), ImageLoaderFactory {
             cacheDir = java.io.File(cacheDir, "grocy"),
             // Not under the cache folder, which Android may empty: these are the user's changes
             pendingTicksFile = java.io.File(filesDir, "offline/shopping_ticks.json"),
-            onTicksWaiting = { ShoppingSyncWorker.enqueue(this) },
+            pendingChangesFile = java.io.File(filesDir, "offline/changes.json"),
+            onTicksWaiting = { OfflineSyncWorker.enqueue(this) },
         )
     }
 
@@ -66,9 +67,9 @@ class BasilApplication : Application(), ImageLoaderFactory {
                 Connectivity.serverUrl = it.grocyServerUrl.trimEnd('/')
             }
         }
-        // Ticks left from last time go as soon as there's a network
+        // Changes left from last time go as soon as there's a network
         appScope.launch {
-            if (inventoryRepository.hasPendingShoppingTicks()) ShoppingSyncWorker.enqueue(this@BasilApplication)
+            if (inventoryRepository.hasPendingChanges()) OfflineSyncWorker.enqueue(this@BasilApplication)
         }
     }
 

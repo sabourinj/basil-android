@@ -483,7 +483,7 @@ fun BasilShell(
     fun viewOnly(name: String) = showMessage("You can only view $name", true)
     // Offline, controls that need the server say so instead of failing
     val connection by viewModel.connection.collectAsStateWithLifecycle()
-    val pendingTicks by viewModel.pendingShoppingTicks.collectAsStateWithLifecycle()
+    val pendingChanges by viewModel.pendingChanges.collectAsStateWithLifecycle()
     val online = connection.isOnline
     fun offline(what: String) = showMessage(offlineMessage(what), false)
     /** Runs [action] if this user may change [name] and the server can be reached; otherwise says why not. */
@@ -492,6 +492,8 @@ fun BasilShell(
         !online -> offline("Changing $name")
         else -> action()
     }
+    /** As [edit], for what works offline too: it's kept and sent once the server's back. */
+    fun editAnyway(can: Boolean, name: String, action: () -> Unit) = if (can) action() else viewOnly(name)
     // A chore just done: its message offers Undo
     LaunchedEffect(choreUndo) {
         val undo = choreUndo ?: return@LaunchedEffect
@@ -675,11 +677,11 @@ fun BasilShell(
                         BasilHeader(
                             screenTitle = title,
                             actions = {
-                                if (!online) {
+                                if (!online || pendingChanges > 0) {
                                     OfflineChip(
                                         state = connection,
-                                        pendingTicks = pendingTicks > 0,
-                                        onClick = { showMessage(offlineExplanation(connection), false) },
+                                        pending = pendingChanges,
+                                        onClick = { showMessage(offlineExplanation(connection, pendingChanges), false) },
                                     )
                                 }
                                 when (selectedTab) {
@@ -760,10 +762,10 @@ fun BasilShell(
                                 },
                                 onDismissMealIdeas = viewModel::dismissMealIdeas,
                                 onPlanOnScreen = viewModel::setPlanOnScreen,
-                                onSetMealDone = { meal, done -> edit(planEdit, "the meal plan") { viewModel.setMealDone(meal, done) } },
-                                onDeleteMeal = { edit(planEdit, "the meal plan") { viewModel.deleteMeal(it) } },
-                                onEditNote = { meal, text -> edit(planEdit, "the meal plan") { viewModel.editMealNote(meal, text) } },
-                                onMoveMeal = { meal, day, section -> edit(planEdit, "the meal plan") { viewModel.moveMeal(meal, day, section) } },
+                                onSetMealDone = { meal, done -> editAnyway(planEdit, "the meal plan") { viewModel.setMealDone(meal, done) } },
+                                onDeleteMeal = { editAnyway(planEdit, "the meal plan") { viewModel.deleteMeal(it) } },
+                                onEditNote = { meal, text -> editAnyway(planEdit, "the meal plan") { viewModel.editMealNote(meal, text) } },
+                                onMoveMeal = { meal, day, section -> editAnyway(planEdit, "the meal plan") { viewModel.moveMeal(meal, day, section) } },
                                 onHideSchoolMeal = { edit(planEdit, "the meal plan") { viewModel.hideSchoolMeal(it) } },
                                 onShowSchoolMeal = { edit(planEdit, "the meal plan") { viewModel.showSchoolMeal(it) } },
                                 onToggleSchoolKid = { meal, kid -> edit(planEdit, "the meal plan") { viewModel.toggleSchoolKid(meal, kid) } },
@@ -805,18 +807,18 @@ fun BasilShell(
                                 onSaveShoppingNotes = { id, text -> edit(listEdit, "the shopping list") { viewModel.saveShoppingListNotes(id, text) } },
                                 onEditItem = viewModel::openEditItem,
                                 onToggleShoppingItemDone = { if (listEdit) viewModel.toggleShoppingListItemDone(it) else viewOnly("the shopping list") },
-                                onRemoveShoppingItem = { edit(listEdit, "the shopping list") { viewModel.removeShoppingListItem(it) } },
-                                onAddNoteToShoppingList = { note, amount, group, store -> edit(listEdit, "the shopping list") { viewModel.addNoteToShoppingList(note, amount, group, store) } },
+                                onRemoveShoppingItem = { editAnyway(listEdit, "the shopping list") { viewModel.removeShoppingListItem(it) } },
+                                onAddNoteToShoppingList = { note, amount, group, store -> editAnyway(listEdit, "the shopping list") { viewModel.addNoteToShoppingList(note, amount, group, store) } },
                                 noteDetails = features.shoppingNoteDetails,
                                 onAddProductToShoppingList = { productId, amount ->
-                                    edit(listEdit, "the shopping list") { viewModel.addProductToShoppingList(productId, amount, null) }
+                                    editAnyway(listEdit, "the shopping list") { viewModel.addProductToShoppingList(productId, amount, null) }
                                 },
                                 produceEnabled = deviceSettings.isProduceEnabled,
-                                onAddProduceToShoppingList = { plu, name, emoji, amount -> edit(listEdit, "the shopping list") { viewModel.addProduceToShoppingList(plu, name, emoji, amount) } },
-                                onAddLowStockItemToShoppingList = { edit(listEdit, "the shopping list") { viewModel.addLowStockItemToShoppingList(it) } },
-                                onAddExpiringItemToShoppingList = { edit(listEdit, "the shopping list") { viewModel.addExpiringItemToShoppingList(it) } },
-                                onAddMissingLowStockToShoppingList = { edit(listEdit, "the shopping list") { viewModel.addMissingLowStockToShoppingList() } },
-                                onClearDoneShoppingListItems = { edit(listEdit, "the shopping list") { viewModel.clearDoneShoppingListItems() } },
+                                onAddProduceToShoppingList = { plu, name, emoji, amount -> editAnyway(listEdit, "the shopping list") { viewModel.addProduceToShoppingList(plu, name, emoji, amount) } },
+                                onAddLowStockItemToShoppingList = { editAnyway(listEdit, "the shopping list") { viewModel.addLowStockItemToShoppingList(it) } },
+                                onAddExpiringItemToShoppingList = { editAnyway(listEdit, "the shopping list") { viewModel.addExpiringItemToShoppingList(it) } },
+                                onAddMissingLowStockToShoppingList = { editAnyway(listEdit, "the shopping list") { viewModel.addMissingLowStockToShoppingList() } },
+                                onClearDoneShoppingListItems = { editAnyway(listEdit, "the shopping list") { viewModel.clearDoneShoppingListItems() } },
                                 onOpenShoppingItemProduct = viewModel::openShoppingListProductDetails,
                                 onRefreshBackend = { viewModel.refreshBackend() },
                                 addItemOpen = shopAddOpen,

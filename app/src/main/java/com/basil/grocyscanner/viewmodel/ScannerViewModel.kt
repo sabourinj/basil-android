@@ -72,6 +72,8 @@ class ScannerViewModel(
     private val geminiModelName: String = GeminiConfig.DEFAULT_MODEL,
     // Settings' "Look up unknown barcodes"; without it, Grocy's lookup as before
     private val unknownProducts: UnknownProductLookup? = null,
+    // Buying and using up while offline, from what Basil saved last; without it, scanning needs the server
+    private val offlineScans: com.basil.grocyscanner.data.repository.OfflineScans? = null,
 ) : ViewModel() {
     private val categoriesRequiringDate = listOf(3, 5, 8)
 
@@ -176,6 +178,8 @@ class ScannerViewModel(
             // result's amount can change ([unitShort] is its weight unit, "oz")
             val consumedEntryId: String? = null,
             val unitShort: String? = null,
+            // Done offline: the queued change, which Undo takes back before it's ever sent
+            val queuedChangeId: String? = null,
         ) : AppState()
         data class Error(val error: String) : AppState()
         /**
@@ -365,8 +369,12 @@ class ScannerViewModel(
         false
     }
 
+    /** Whether a scan now can be kept for the server: buying or using up, from what Basil saved. */
+    private fun scansOffline(): Boolean =
+        offlineScans != null && (_currentMode.value == AppMode.PURCHASE || _currentMode.value == AppMode.CONSUME)
+
     fun onBarcodeScanned(barcode: String) {
-        if (offline("Scanning")) return
+        if (!scansOffline() && offline(if (_currentMode.value == AppMode.BATCH_MOVE) "Moving stock" else "Scanning")) return
         if (_state.value is AppState.Loading) {
             Log.d("BasilDebug", "Scan ignored: App is busy.")
             return
@@ -411,7 +419,9 @@ class ScannerViewModel(
         }
 
         viewModelScope.launch {
-            if (_currentMode.value == AppMode.BATCH_MOVE) {
+            if (!Connectivity.isOnline) {
+                try { scanOffline(barcode) } finally { _nextScan.value = null }
+            } else if (_currentMode.value == AppMode.BATCH_MOVE) {
                 processBatchMove(barcode)
             } else {
                 // Open or Discard was for this one scan
@@ -442,9 +452,13 @@ class ScannerViewModel(
      * ([productName], in Fresh Produce); before that there's nothing to use or count.
      */
     fun scanProduce(plu: String, productName: String, emoji: String, amount: Double) {
-        if (offline("Scanning")) return
+        if (!scansOffline() && offline("Scanning")) return
         if (_state.value is AppState.Loading) return
         viewModelScope.launch {
+            if (!Connectivity.isOnline) {
+                try { scanOffline(plu, amount, productName) } finally { _nextScan.value = null }
+                return@launch
+            }
             // Open or Discard was for this one scan
             try { scanProduceNow(plu, productName, emoji, amount) } finally { _nextScan.value = null }
         }
@@ -507,6 +521,87 @@ class ScannerViewModel(
                 product = try { api.getProductById(product.id).product } catch (e: Exception) { product }
             }
             processFoundProduct(product, response.last_price ?: product.default_price, amount, response.barcode?.id, plu)
+        }
+    }
+
+    /**
+     * A scan while the server can't be reached: the product from what Basil saved last, the
+     * purchase or use kept for the server (sent once it's back) and Stock showing it at once.
+     * [amount] is how many (a produce pick's); otherwise what the barcode counts for. A barcode
+     * Basil never saw needs the server to look up, so it says so.
+     */
+    private suspend fun scanOffline(barcode: String, amount: Double? = null, name: String? = null) {
+        val scans = offlineScans ?: return
+        val found = scans.offlineProduct(barcode) ?: run {
+            showError(
+                "${com.basil.grocyscanner.ui.components.OFFLINE_MESSAGE_PREFIX}${name ?: "This barcode"} isn't saved on this phone yet. Scan it again once you're back online.",
+                IOException("offline"),
+            )
+            return
+        }
+        val product = found.product.toScanModel()
+        val count = amount ?: found.barcodeAmount
+        val countText = if (count % 1.0 == 0.0) count.toInt().toString() else count.toString()
+        val next = _nextScan.value
+        if (_currentMode.value == AppMode.CONSUME) {
+            if (found.stockAmount <= 0.0) {
+                showError("None of ${product.name} in stock, as this phone last saw it.")
+                return
+            }
+            val used = minOf(count, found.stockAmount)
+            val open = next == NextScan.OPEN
+            val spoiled = next == NextScan.DISCARD
+            val id = scans.queueScan(product.id, product.name, used, consume = !open, open = open, spoiled = spoiled)
+            val left = if (open) found.stockAmount else found.stockAmount - used
+            val leftText = if (left % 1.0 == 0.0) left.toInt().toString() else left.toString()
+            _state.value = AppState.Success(
+                message = when {
+                    open -> "Opened · saved offline"
+                    spoiled -> "Thrown out · saved offline"
+                    else -> "Used · saved offline"
+                },
+                stockMessage = "$leftText left · sent when you're back online",
+                product = product,
+                currentStock = left,
+                addedAmount = used,
+                lastScannedBarcode = barcode,
+                wasOpened = open,
+                queuedChangeId = id,
+            )
+        } else {
+            val locationId = _deviceLocationId.value
+            val id = scans.queueScan(product.id, product.name, count, consume = false, locationId = locationId)
+            val now = found.stockAmount + count
+            val nowText = if (now % 1.0 == 0.0) now.toInt().toString() else now.toString()
+            _state.value = AppState.Success(
+                message = "Added $countText · saved offline",
+                stockMessage = "$nowText in stock · sent when you're back online",
+                product = product,
+                currentStock = now,
+                addedAmount = count,
+                lastScannedBarcode = barcode,
+                locationNote = locationId?.let { id -> _locations.value.firstOrNull { it.id == id }?.name }?.let { "Added to $it" },
+                queuedChangeId = id,
+            )
+        }
+    }
+
+    /** Takes back a scan made offline, before it's sent; once it has gone, the server has to undo it. */
+    fun undoQueuedScan() {
+        val success = _state.value as? AppState.Success ?: return
+        val id = success.queuedChangeId ?: return
+        val scans = offlineScans ?: return
+        viewModelScope.launch {
+            if (scans.cancelQueuedChange(id)) {
+                val before = if (success.wasOpened) success.currentStock
+                    else if (_currentMode.value == AppMode.CONSUME) success.currentStock + success.addedAmount
+                    else success.currentStock - success.addedAmount
+                val text = if (before % 1.0 == 0.0) before.toInt().toString() else before.toString()
+                _state.value = success.copy(message = "Undone", stockMessage = "$text in stock", currentStock = before, isUndone = true)
+                playSound(ScanSound.UNDONE)
+            } else {
+                showError("Already sent to the server: undo it from the product's History")
+            }
         }
     }
 

@@ -39,6 +39,7 @@ import com.basil.grocyscanner.data.remote.GrocyMapper
 import com.basil.grocyscanner.data.remote.BasilIdeaIngredientDto
 import com.basil.grocyscanner.data.remote.BasilRecipeFromIdeaDto
 import com.basil.grocyscanner.data.remote.GrocyMealPlanNoteRequest
+import com.basil.grocyscanner.data.remote.GrocyMealPlanEntryDto
 import com.basil.grocyscanner.domain.model.MealSuggestion
 import com.basil.grocyscanner.domain.model.RecipeIdeaOutcome
 import com.basil.grocyscanner.data.remote.GrocyMealPlanProductRequest
@@ -105,9 +106,14 @@ class GrocyInventoryDataSource(
     private val cache: GrocyCache = GrocyCache(null),
     // Shopping list ticks the server hasn't heard about yet, kept on disk
     private val ticks: ShoppingTickQueue = ShoppingTickQueue(null),
-    // Called when ticks are left waiting for the connection, to sync them in the background
+    // Every other change made offline (stock, the shopping list, the plan), kept on disk
+    private val changes: PendingChangeQueue = PendingChangeQueue(null),
+    // Called when ticks or changes are left waiting for the connection, to sync them in the background
     private val onTicksWaiting: () -> Unit = {},
 ) {
+    // The server's last answer behind Stock and Shop, before queued changes are laid over it
+    @Volatile
+    private var lastRaw: InventoryCacheBundle? = null
     private val syncMutex = Mutex()
     // Writes the disk cache without holding up the screens
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -148,16 +154,19 @@ class GrocyInventoryDataSource(
     /** Puts the snapshot from the disk cache on the screens, if there is one for this server. */
     private suspend fun publishCachedSnapshot() {
         val settings = settingsStore.getCurrentSettings()
-        val snapshot = withContext(Dispatchers.IO) {
+        val cached = withContext(Dispatchers.IO) {
             cache.readInventory(settings.grocyServerUrl)?.let { raw ->
-                runCatching { buildSnapshot(raw, settings) }
+                runCatching { raw to buildSnapshot(raw, settings) }
                     .onFailure { Log.w(TAG, "Cached stock unusable: ${it.message}") }
                     .getOrNull()
             }
         } ?: return
         syncMutex.withLock {
             // A fetch that finished first has newer data
-            if (lastSnapshot == null) publish(snapshot)
+            if (lastSnapshot == null) {
+                lastRaw = cached.first
+                publish(cached.second)
+            }
         }
     }
 
@@ -175,8 +184,8 @@ class GrocyInventoryDataSource(
     fun observeRecentScanEvents(): Flow<List<ScanEvent>> = scanEventsFlow.asStateFlow()
 
     suspend fun refresh(): Result<Unit> {
-        // Ticks made offline go first, so the fresh read already has them
-        if (hasPendingTicks() && syncPendingTicks().isSuccess) return Result.success(Unit)
+        // What was done offline goes first, so the fresh read already has it
+        if (hasPending() && syncPending().isSuccess) return Result.success(Unit)
         return try {
             syncMutex.withLock {
                 fetchAndStoreSnapshotLocked()
@@ -970,8 +979,10 @@ class GrocyInventoryDataSource(
             }
 
             val settings = settingsStore.getCurrentSettings()
-            val api = createConfiguredClient(settings)
             val targetLocationId = item.locationId?.toIntOrNull()?.takeIf { it > 0 }
+            // Offline: kept, shown at once and sent once the server's back
+            if (!Connectivity.isOnline) return Result.success(queueAdjust(item, productId, delta, targetLocationId, settings))
+            val api = createConfiguredClient(settings)
 
             val updated = syncMutex.withLock {
                 val product = lastSnapshot?.productsById?.get(productId)
@@ -1031,6 +1042,150 @@ class GrocyInventoryDataSource(
         }
     }
 
+    /** [adjustQuantity] while offline: the change is queued and shown, and the item as it now looks comes back. */
+    private suspend fun queueAdjust(item: InventoryItem, productId: Int, delta: Int, locationId: Int?, settings: BasilSettings): InventoryItem {
+        val product = lastSnapshot?.productsById?.get(productId)
+        val now = System.currentTimeMillis()
+        val change = if (delta > 0) {
+            PendingChange.StockAdd(
+                id = UUID.randomUUID().toString(),
+                serverUrl = settings.grocyServerUrl,
+                at = now,
+                label = "Buying $delta ${item.name}",
+                productId = productId,
+                amount = delta.toDouble(),
+                locationId = locationId,
+                bestBeforeDate = computePreferredBestBeforeDate(product),
+                purchasedDate = currentIsoDate(0),
+            )
+        } else {
+            val amount = (-delta).coerceAtMost(item.quantity).coerceAtLeast(1)
+            PendingChange.StockConsume(
+                id = UUID.randomUUID().toString(),
+                serverUrl = settings.grocyServerUrl,
+                at = now,
+                label = "Using $amount ${item.name}",
+                productId = productId,
+                amount = amount.toDouble(),
+                locationId = locationId,
+            )
+        }
+        queueChange(change)
+        val updated = lastSnapshot?.items?.firstOrNull { it.id == item.id }
+            ?: item.copy(
+                quantity = (item.quantity + delta).coerceAtLeast(0),
+                productQuantity = item.productQuantity.takeIf { it >= 0 }?.let { (it + delta).coerceAtLeast(0) } ?: -1,
+            )
+        recordLocalScanEvent(
+            itemId = updated.id,
+            itemName = updated.name,
+            barcode = updated.barcode,
+            delta = delta,
+            resultingQuantity = updated.quantity,
+            locationName = updated.effectiveLocationName,
+        )
+        return updated
+    }
+
+    /** Keeps [change] for the server, shows it on Stock and Shop at once, and has it sent once there's a connection. */
+    private suspend fun queueChange(change: PendingChange) {
+        withContext(Dispatchers.IO) { changes.add(change) }
+        showLocalChanges()
+        onTicksWaiting()
+    }
+
+    /**
+     * Stock and Shop again from the server's last answer with what's queued laid over it. Not
+     * under [syncMutex]: a sync waiting on a server that doesn't answer mustn't hold up a tap.
+     */
+    private suspend fun showLocalChanges() {
+        val settings = settingsStore.getCurrentSettings()
+        val raw = lastRaw ?: withContext(Dispatchers.IO) { cache.readInventory(settings.grocyServerUrl) }?.also { lastRaw = it }
+        if (raw != null) publish(withContext(Dispatchers.Default) { buildSnapshot(raw, settings) })
+    }
+
+    /** How many changes made offline are waiting for the server, ticks included. */
+    val pendingCount: kotlinx.coroutines.flow.Flow<Int> =
+        kotlinx.coroutines.flow.combine(ticks.size, changes.size) { t, c -> t + c }
+
+    /** What the server refused when changes made offline were sent, since last asked. */
+    suspend fun takeRefusedChanges(): List<String> = withContext(Dispatchers.IO) { changes.takeRefused() }
+
+    /**
+     * Takes back the queued change [changeId] (a scan undone before it was ever sent). True if
+     * it was still waiting; false if it went already, and the server has to undo it.
+     */
+    suspend fun cancelQueuedChange(changeId: String): Boolean {
+        val removed = withContext(Dispatchers.IO) { changes.removeId(changeId) }
+        if (removed) showLocalChanges()
+        return removed
+    }
+
+    /**
+     * A scan made offline: [amount] of [productId] bought (into [locationId]) or used ([consume];
+     * [spoiled] when thrown out, [open] when opened instead), queued for the server and shown
+     * on Stock at once. Its due date counts from today, as the product's default says. The
+     * queued change's id comes back, so the scan can be undone before it's sent.
+     */
+    suspend fun queueScan(
+        productId: Int,
+        productName: String,
+        amount: Double,
+        consume: Boolean,
+        open: Boolean = false,
+        spoiled: Boolean = false,
+        locationId: Int? = null,
+        bestBeforeDate: String? = null,
+    ): String {
+        val settings = settingsStore.getCurrentSettings()
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val count = OfflineChanges.amountText(amount)
+        val change = when {
+            open -> PendingChange.StockOpen(id, settings.grocyServerUrl, now, "Opening $count $productName", productId, amount)
+            consume -> PendingChange.StockConsume(
+                id, settings.grocyServerUrl, now,
+                (if (spoiled) "Throwing out $count " else "Using $count ") + productName,
+                productId, amount, locationId, spoiled,
+            )
+            else -> PendingChange.StockAdd(
+                id, settings.grocyServerUrl, now, "Buying $count $productName", productId, amount, locationId,
+                bestBeforeDate = bestBeforeDate ?: computePreferredBestBeforeDate(productDto(productId, settings)),
+                purchasedDate = currentIsoDate(0),
+            )
+        }
+        queueChange(change)
+        return id
+    }
+
+    /**
+     * What Basil saved last of the product with [barcode], for a scan made offline: the product,
+     * how many one scan counts for, and how many are in stock with the queued changes in.
+     * Null if Basil never saw that barcode.
+     */
+    suspend fun offlineProduct(barcode: String): OfflineProduct? {
+        val settings = settingsStore.getCurrentSettings()
+        val raw = lastRaw ?: withContext(Dispatchers.IO) { cache.readInventory(settings.grocyServerUrl) } ?: return null
+        val code = barcode.trim()
+        val row = raw.barcodes.firstOrNull { it.barcode.trim() == code }
+        val product = raw.products.firstOrNull { it.id == row?.productId }
+            // Grocy's own codes for a product: "grcy:p:<id>", with more after on an entry's label
+            ?: code.takeIf { it.startsWith("grcy:p:") }?.split(':')?.getOrNull(2)?.toIntOrNull()?.let { id -> raw.products.firstOrNull { it.id == id } }
+            ?: return null
+        return OfflineProduct(product, barcodeAmount = row?.amount?.takeIf { it > 0.0 } ?: 1.0, stockAmount = offlineStockOf(product.id, settings))
+    }
+
+    /** How many of [productId] Basil thinks are in stock, offline, with the queued changes in. */
+    suspend fun offlineStockOf(productId: Int, settings: BasilSettings? = null): Double {
+        val s = settings ?: settingsStore.getCurrentSettings()
+        val raw = lastRaw ?: withContext(Dispatchers.IO) { cache.readInventory(s.grocyServerUrl) } ?: return 0.0
+        val shown = OfflineChanges.overlayInventory(raw, withContext(Dispatchers.IO) { changes.all() })
+        return shown.stock.firstOrNull { it.productId == productId }?.amount ?: 0.0
+    }
+
+    private fun productDto(productId: Int, settings: BasilSettings): GrocyProductDto? =
+        lastSnapshot?.productsById?.get(productId) ?: lastRaw?.products?.firstOrNull { it.id == productId }
+
     suspend fun deleteItem(itemId: String): Result<Unit> {
         return try {
             val productId = grocyProductIdFromItemId(itemId)
@@ -1063,6 +1218,12 @@ class GrocyInventoryDataSource(
         if (!settings.isGrocyConfigured) {
             return Result.failure(IllegalStateException("The server URL and API key are not set up."))
         }
+        // Put on the list offline and not sent yet: the queued add carries the tick
+        if (item.id < 0) {
+            withContext(Dispatchers.IO) { changes.tickAdded(item.id, !item.isDone) }
+            showLocalChanges()
+            return Result.success(Unit)
+        }
         val tick = PendingTick(
             serverUrl = settings.grocyServerUrl,
             itemId = item.id,
@@ -1083,7 +1244,7 @@ class GrocyInventoryDataSource(
             )
         }
         if (Connectivity.isOnline) {
-            syncPendingTicks()
+            syncPending()
         } else {
             onTicksWaiting()
         }
@@ -1104,33 +1265,38 @@ class GrocyInventoryDataSource(
         }
     }
 
-    /** Whether shopping list ticks are waiting to be sent to the server. */
-    suspend fun hasPendingTicks(): Boolean {
+    /** Whether ticks or other changes made offline are waiting to be sent to the server. */
+    suspend fun hasPending(): Boolean {
         val url = settingsStore.getCurrentSettings().grocyServerUrl
-        return withContext(Dispatchers.IO) { ticks.hasPending(url) }
+        return withContext(Dispatchers.IO) { ticks.hasPending(url) || changes.forServer(url).isNotEmpty() }
     }
 
     /**
-     * Sends the ticks made while offline, then reads the server again. A tick on an item
-     * deleted on the server meanwhile is dropped, as is one the server already shows. The
-     * count sent comes back; a failure means the server still can't be reached, and the
-     * ticks stay queued (and on screen) for next time.
+     * Sends what was done while offline, in the order it was done, then reads the server again.
+     * Shopping list ticks go first: a tick on an item deleted on the server meanwhile is dropped,
+     * as is one the server already shows. Then every other change, as it would have been sent
+     * then. One the server refuses (not enough in stock any more, say) is dropped and noted for
+     * Basil to say ([takeRefusedChanges]). The count sent comes back; a failure means the server
+     * still can't be reached, and what's left stays queued (and on screen) for next time.
      */
-    suspend fun syncPendingTicks(): Result<Int> {
+    suspend fun syncPending(): Result<Int> {
+        val refused = mutableListOf<String>()
         return try {
             val settings = settingsStore.getCurrentSettings()
             if (!settings.isGrocyConfigured) return Result.success(0)
-            withContext(Dispatchers.IO) { ticks.keepOnly(settings.grocyServerUrl) }
-            if (!hasPendingTicks()) return Result.success(0)
+            withContext(Dispatchers.IO) {
+                ticks.keepOnly(settings.grocyServerUrl)
+                changes.keepOnly(settings.grocyServerUrl)
+            }
+            if (!hasPending()) return Result.success(0)
             val api = createConfiguredClient(settings)
             var sent = 0
             syncMutex.withLock {
                 // Read under the lock: a sync that ran just before may have sent some already
-                val pending = withContext(Dispatchers.IO) { ticks.forServer(settings.grocyServerUrl) }
-                if (pending.isEmpty()) return@withLock
-                withContext(Dispatchers.IO) {
+                val pendingTicks = withContext(Dispatchers.IO) { ticks.forServer(settings.grocyServerUrl) }
+                if (pendingTicks.isNotEmpty()) withContext(Dispatchers.IO) {
                     val rows = api.getShoppingList().associateBy { it.id }
-                    for (tick in pending) {
+                    for (tick in pendingTicks) {
                         when (ShoppingTicks.decide(tick, rows)) {
                             TickDecision.GONE, TickDecision.ALREADY_THERE -> ticks.remove(tick)
                             TickDecision.SEND -> {
@@ -1153,15 +1319,125 @@ class GrocyInventoryDataSource(
                         }
                     }
                 }
+                val pendingChanges = withContext(Dispatchers.IO) { changes.forServer(settings.grocyServerUrl) }
+                withContext(Dispatchers.IO) {
+                    for (change in pendingChanges) {
+                        val (answer, why) = sendChange(api, change)
+                        when (answer) {
+                            OfflineChanges.Answer.SENT -> { changes.remove(change); sent++ }
+                            OfflineChanges.Answer.REFUSED -> {
+                                Log.w(TAG, "Server refused a queued change: $why")
+                                changes.remove(change)
+                                refused += "${change.label}: ${why ?: "the server refused it"}"
+                            }
+                            // The rest wait, in order, for the server to be there again
+                            OfflineChanges.Answer.RETRY -> throw IOException(why ?: GrocyClientFactory.UNREACHABLE)
+                        }
+                    }
+                }
                 fetchAndStoreSnapshotLocked(api, settings)
             }
             Result.success(sent)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Log.w(TAG, "Queued ticks not sent yet: ${e.message}")
+            Log.w(TAG, "Changes made offline not sent yet: ${e.message}")
             onTicksWaiting()
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { changes.noteRefused(refused) }
+        }
+    }
+
+    /** Sends one queued [change]; how the server took it, and why not when it didn't. Throws when there's no answer. */
+    private suspend fun sendChange(api: GrocyApi, change: PendingChange): Pair<OfflineChanges.Answer, String?> {
+        fun answer(reply: GrocyReply, goneIsDone: Boolean = false): Pair<OfflineChanges.Answer, String?> {
+            if (goneIsDone && reply.code == 404) return OfflineChanges.Answer.SENT to null
+            val outcome = readWriteOutcome(reply)
+            // A login page from a proxy in front of the server: it isn't the server's answer
+            if (reply.isSuccessful && !outcome.isSuccessful) return OfflineChanges.Answer.RETRY to outcome.errorMessage
+            return OfflineChanges.answerFor(reply.code) to (outcome.errorMessage ?: "HTTP ${reply.code}")
+        }
+        return when (change) {
+            is PendingChange.StockAdd -> {
+                fun request(location: Int?) = GrocyStockAddRequest(
+                    amount = change.amount,
+                    bestBeforeDate = change.bestBeforeDate,
+                    price = change.price,
+                    transactionType = "purchase",
+                    locationId = location,
+                    purchasedDate = change.purchasedDate,
+                )
+                var reply = api.addStock(change.productId, request(change.locationId))
+                // A location that's gone since: the product's own default
+                if (reply.code == 400 && change.locationId != null) reply = api.addStock(change.productId, request(null))
+                answer(reply)
+            }
+            is PendingChange.StockConsume -> {
+                fun request(location: Int?) = GrocyStockConsumeRequest(
+                    amount = change.amount,
+                    spoiled = change.spoiled,
+                    locationId = location,
+                    stockEntryId = change.stockEntryId,
+                )
+                var reply = api.consumeStock(change.productId, request(change.locationId))
+                // Not enough left there any more: from wherever it is, as the server would pick
+                if (reply.code == 400 && change.locationId != null && change.stockEntryId == null) {
+                    reply = api.consumeStock(change.productId, request(null))
+                }
+                answer(reply)
+            }
+            is PendingChange.StockOpen ->
+                answer(api.openStock(change.productId, com.basil.grocyscanner.data.remote.GrocyStockOpenRequest(change.amount, change.stockEntryId)))
+            is PendingChange.ShoppingAdd -> {
+                if (change.productId != null && !change.done) {
+                    val reply = api.addProductToShoppingList(
+                        GrocyShoppingListAddProductRequest(productId = change.productId, listId = change.listId, productAmount = change.amount, note = change.note),
+                    )
+                    // A server without add-product: a row of its own, as online
+                    if (reply.code != 400) return answer(reply)
+                }
+                val body = GrocyJson.encodeToJsonElement(
+                    GrocyShoppingListCreateRequest.serializer(),
+                    GrocyShoppingListCreateRequest(
+                        productId = change.productId,
+                        note = change.note,
+                        amount = change.amount,
+                        shoppingListId = change.listId,
+                        done = if (change.done) 1 else 0,
+                        productGroupId = change.groupId,
+                        shoppingLocationId = change.storeId,
+                    ),
+                ) as JsonObject
+                answer(api.createObject("shopping_list", body))
+            }
+            is PendingChange.ShoppingEdit -> {
+                // Another device may have changed it since: theirs stays
+                val now = api.getShoppingList().firstOrNull { it.id == change.itemId }
+                OfflineChanges.shoppingEditConflict(change, now)?.let { return OfflineChanges.Answer.REFUSED to it }
+                answer(api.updateShoppingListItem(change.itemId, GrocyShoppingListUpdateRequest(amount = change.amount, note = change.note)))
+            }
+            is PendingChange.ShoppingRemove -> answer(api.deleteShoppingListItem(change.itemId), goneIsDone = true)
+            is PendingChange.ShoppingClearDone -> {
+                for (itemId in change.itemIds) {
+                    val result = answer(api.deleteShoppingListItem(itemId), goneIsDone = true)
+                    if (result.first != OfflineChanges.Answer.SENT) return result
+                }
+                OfflineChanges.Answer.SENT to null
+            }
+            is PendingChange.MealEdit -> {
+                val now = api.objectRows("meal_plan", listOf("id=${change.entryId}")).firstOrNull { (it["id"] as? JsonPrimitive)?.content?.toIntOrNull() == change.entryId }
+                val (send, kept) = OfflineChanges.mealEditFields(change, now)
+                    ?: return OfflineChanges.Answer.REFUSED to "it was deleted from the plan on another device"
+                val result = if (send.isEmpty()) OfflineChanges.Answer.SENT to null else answer(api.updateMealPlanEntry(change.entryId, send))
+                // Only some went: the rest were changed on another device, and stay as it left them
+                if (result.first == OfflineChanges.Answer.SENT && kept.isNotEmpty()) {
+                    OfflineChanges.Answer.REFUSED to "its ${kept.joinToString(" and ") { it.replace('_', ' ') }} changed on another device meanwhile, so that was kept"
+                } else {
+                    result
+                }
+            }
+            is PendingChange.MealDelete -> answer(api.deleteMealPlanEntry(change.entryId), goneIsDone = true)
         }
     }
 
@@ -1196,6 +1472,20 @@ class GrocyInventoryDataSource(
             val api = createConfiguredClient(settings)
             val cleanAmount = amount.coerceIn(0.1, 10000.0)
             val cleanNote = note.trim().take(200)
+            // Offline, or an item only on the list offline so far: queued
+            if (!Connectivity.isOnline || item.id < 0) {
+                // What the server had, so another device's change meanwhile isn't overwritten
+                val server = lastRaw?.shoppingListEntries?.firstOrNull { it.id == item.id }
+                queueChange(
+                    PendingChange.ShoppingEdit(
+                        UUID.randomUUID().toString(), settings.grocyServerUrl, System.currentTimeMillis(),
+                        "Changing ${item.displayTitle} on the shopping list", item.id, cleanAmount, cleanNote,
+                        baseAmount = server?.let { it.amount ?: 0.0 },
+                        baseNote = server?.let { it.note.orEmpty() },
+                    ),
+                )
+                return Result.success(Unit)
+            }
             syncMutex.withLock {
                 val resp = withContext(Dispatchers.IO) {
                     api.updateShoppingListItem(
@@ -1225,6 +1515,10 @@ class GrocyInventoryDataSource(
     ): Result<Unit> {
         return try {
             val settings = settingsStore.getCurrentSettings()
+            if (!Connectivity.isOnline) {
+                queueShoppingProduct(settings, productId, amount, note, listId)
+                return Result.success(Unit)
+            }
             val api = createConfiguredClient(settings)
             syncMutex.withLock {
                 addProductToShoppingListLocked(api, productId, amount, note, listId)
@@ -1246,6 +1540,10 @@ class GrocyInventoryDataSource(
         if (products.isEmpty()) return Result.success(0)
         return try {
             val settings = settingsStore.getCurrentSettings()
+            if (!Connectivity.isOnline) {
+                products.forEach { (productId, amount) -> queueShoppingProduct(settings, productId, amount, null, listId) }
+                return Result.success(products.size)
+            }
             val api = createConfiguredClient(settings)
             syncMutex.withLock {
                 try {
@@ -1263,6 +1561,23 @@ class GrocyInventoryDataSource(
         } catch (e: Exception) {
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
         }
+    }
+
+    private suspend fun queueShoppingProduct(settings: BasilSettings, productId: Int, amount: Double, note: String?, listId: Int) {
+        val name = productDto(productId, settings)?.name ?: "a product"
+        queueChange(
+            PendingChange.ShoppingAdd(
+                id = UUID.randomUUID().toString(),
+                serverUrl = settings.grocyServerUrl,
+                at = System.currentTimeMillis(),
+                label = "Adding $name to the shopping list",
+                tempId = withContext(Dispatchers.IO) { changes.nextTempId() },
+                productId = productId,
+                note = note?.trim()?.takeIf { it.isNotEmpty() }?.take(200),
+                amount = amount.coerceIn(0.1, 10000.0),
+                listId = listId,
+            ),
+        )
     }
 
     private suspend fun addProductToShoppingListLocked(
@@ -1313,8 +1628,25 @@ class GrocyInventoryDataSource(
             val cleanNote = note.trim().take(200)
             require(cleanNote.isNotEmpty()) { "Enter an item name or note." }
             val settings = settingsStore.getCurrentSettings()
-            val api = createConfiguredClient(settings)
             val cleanAmount = amount.coerceIn(0.1, 10000.0)
+            if (!Connectivity.isOnline) {
+                queueChange(
+                    PendingChange.ShoppingAdd(
+                        id = UUID.randomUUID().toString(),
+                        serverUrl = settings.grocyServerUrl,
+                        at = System.currentTimeMillis(),
+                        label = "Adding \"$cleanNote\" to the shopping list",
+                        tempId = withContext(Dispatchers.IO) { changes.nextTempId() },
+                        note = cleanNote,
+                        amount = cleanAmount,
+                        listId = listId,
+                        groupId = groupId,
+                        storeId = storeId,
+                    ),
+                )
+                return Result.success(Unit)
+            }
+            val api = createConfiguredClient(settings)
             syncMutex.withLock {
                 withContext(Dispatchers.IO) {
                     api.createShoppingListItem(
@@ -1341,6 +1673,16 @@ class GrocyInventoryDataSource(
     suspend fun removeShoppingListItem(shoppingListItemId: Int): Result<Unit> {
         return try {
             val settings = settingsStore.getCurrentSettings()
+            if (!Connectivity.isOnline || shoppingListItemId < 0) {
+                val name = lastSnapshot?.shoppingListItems?.firstOrNull { it.id == shoppingListItemId }?.displayTitle ?: "an item"
+                queueChange(
+                    PendingChange.ShoppingRemove(
+                        UUID.randomUUID().toString(), settings.grocyServerUrl, System.currentTimeMillis(),
+                        "Removing $name from the shopping list", shoppingListItemId,
+                    ),
+                )
+                return Result.success(Unit)
+            }
             val api = createConfiguredClient(settings)
             syncMutex.withLock {
                 val resp = withContext(Dispatchers.IO) {
@@ -1360,6 +1702,18 @@ class GrocyInventoryDataSource(
     suspend fun clearDoneShoppingListItems(): Result<Unit> {
         return try {
             val settings = settingsStore.getCurrentSettings()
+            if (!Connectivity.isOnline) {
+                val done = lastSnapshot?.shoppingListItems.orEmpty().filter { it.isDone }.map { it.id }
+                if (done.isNotEmpty()) {
+                    queueChange(
+                        PendingChange.ShoppingClearDone(
+                            UUID.randomUUID().toString(), settings.grocyServerUrl, System.currentTimeMillis(),
+                            "Clearing ticked items", done,
+                        ),
+                    )
+                }
+                return Result.success(Unit)
+            }
             val api = createConfiguredClient(settings)
             syncMutex.withLock {
                 val snapshot = lastSnapshot ?: fetchAndStoreSnapshotLocked(api, settings)
@@ -1729,12 +2083,43 @@ class GrocyInventoryDataSource(
     }
 
     /** Writes some of a meal plan entry's fields, e.g. done, day or section_id. */
-    suspend fun updateMealPlanEntry(entryId: Int, fields: Map<String, Any?>): Result<Unit> = mealPlanWrite("Couldn't update the meal") { api ->
-        api.updateMealPlanEntry(entryId, jsonFields(fields, keepNulls = true))
+    suspend fun updateMealPlanEntry(entryId: Int, fields: Map<String, Any?>, title: String = "a meal"): Result<Unit> {
+        if (!Connectivity.isOnline) {
+            val settings = settingsStore.getCurrentSettings()
+            queueChange(
+                PendingChange.MealEdit(
+                    UUID.randomUUID().toString(), settings.grocyServerUrl, System.currentTimeMillis(),
+                    "Changing $title on the plan", entryId, OfflineChanges.fieldsOf(fields),
+                    base = mealBase(settings, entryId, fields.keys),
+                ),
+            )
+            return Result.success(Unit)
+        }
+        return mealPlanWrite("Couldn't update the meal") { api ->
+            api.updateMealPlanEntry(entryId, jsonFields(fields, keepNulls = true))
+        }
     }
 
-    suspend fun deleteMealPlanEntry(entryId: Int): Result<Unit> = mealPlanWrite("Couldn't delete the meal") { api ->
-        api.deleteMealPlanEntry(entryId)
+    /** What the server had in [names] of meal [entryId] when Basil last saved it; empty if it never did. */
+    private suspend fun mealBase(settings: BasilSettings, entryId: Int, names: Set<String>): JsonObject = withContext(Dispatchers.IO) {
+        val saved = cache.findMealPlanEntry(settings.grocyServerUrl, entryId) ?: return@withContext JsonObject(emptyMap())
+        val all = GrocyJson.encodeToJsonElement(GrocyMealPlanEntryDto.serializer(), saved) as JsonObject
+        // A field the saved meal has no value in had none: null, so a value set elsewhere since shows as a change
+        JsonObject(names.associateWith { all[it] ?: kotlinx.serialization.json.JsonNull })
+    }
+
+    suspend fun deleteMealPlanEntry(entryId: Int, title: String = "a meal"): Result<Unit> {
+        if (!Connectivity.isOnline) {
+            val settings = settingsStore.getCurrentSettings()
+            queueChange(
+                PendingChange.MealDelete(
+                    UUID.randomUUID().toString(), settings.grocyServerUrl, System.currentTimeMillis(),
+                    "Deleting $title from the plan", entryId,
+                ),
+            )
+            return Result.success(Unit)
+        }
+        return mealPlanWrite("Couldn't delete the meal") { api -> api.deleteMealPlanEntry(entryId) }
     }
 
     /** Who's having school meal [entryId]: [kids], user ids of its school's (Basil Server). */
@@ -1843,7 +2228,7 @@ class GrocyInventoryDataSource(
         val settings = settingsStore.getCurrentSettings()
         return withContext(Dispatchers.IO) {
             cache.readMealPlanCovering(settings.grocyServerUrl, start.toString())
-                ?.let { runCatching { toMealPlanWeek(it) }.getOrNull() }
+                ?.let { runCatching { toMealPlanWeek(OfflineChanges.overlayMealPlan(it, changes.all())) }.getOrNull() }
         }
     }
 
@@ -1904,7 +2289,8 @@ class GrocyInventoryDataSource(
                 }
             }
             cacheScope.launch { cache.writeMealPlan(week) }
-            Result.success(toMealPlanWeek(week))
+            // Changes made offline that haven't gone yet still show
+            Result.success(toMealPlanWeek(OfflineChanges.overlayMealPlan(week, withContext(Dispatchers.IO) { changes.all() })))
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -2259,6 +2645,7 @@ class GrocyInventoryDataSource(
             }
         }
             .let { withoutFinishedLeftovers(api, it) }
+        lastRaw = raw
         cacheScope.launch { cache.writeInventory(raw) }
         val snapshot = withContext(Dispatchers.Default) { buildSnapshot(raw, settings) }
         publish(snapshot)
@@ -2266,7 +2653,9 @@ class GrocyInventoryDataSource(
     }
 
     /** Stock and Shop's view of Grocy's replies. */
-    private fun buildSnapshot(raw: InventoryCacheBundle, settings: BasilSettings): GrocySnapshot {
+    private fun buildSnapshot(server: InventoryCacheBundle, settings: BasilSettings): GrocySnapshot {
+        // Changes made offline that the server hasn't had yet show as the user left them
+        val raw = OfflineChanges.overlayInventory(server, changes.all())
         val items = GrocyMapper.toDomainItems(
             products = raw.products,
             stockEntries = raw.stock,

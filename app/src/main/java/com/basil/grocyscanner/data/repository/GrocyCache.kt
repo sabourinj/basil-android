@@ -115,6 +115,16 @@ class GrocyCache(private val dir: File?) {
         return mergeMealPlanWeeks(saved, start)
     }
 
+    /** Meal plan entry [entryId] as last saved from [serverUrl], from the newest saved week that has it. */
+    fun findMealPlanEntry(serverUrl: String, entryId: Int): GrocyMealPlanEntryDto? =
+        dir?.listFiles { f -> f.name.startsWith(MEAL_PLAN_PREFIX) && f.name.endsWith(".json") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.firstNotNullOfOrNull { f ->
+                read(f.name) { GrocyJson.decodeFromString<MealPlanCacheBundle>(it) }
+                    ?.takeIf { it.serverUrl == serverUrl }
+                    ?.entries?.firstOrNull { it.id == entryId }
+            }
+
     fun writeMealPlan(bundle: MealPlanCacheBundle) {
         write(mealPlanFile(bundle.start)) { GrocyJson.encodeToString(bundle) }
         // Only the most recent weeks are worth keeping
