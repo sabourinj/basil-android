@@ -18,13 +18,8 @@ import com.basil.grocyscanner.domain.model.ExpirationHelper
 import com.basil.grocyscanner.domain.model.InventoryCategoryOption
 import com.basil.grocyscanner.domain.model.InventoryItem
 import com.basil.grocyscanner.domain.model.InventoryLocationOption
-import com.basil.grocyscanner.domain.model.ItemCategorizer
-import com.basil.grocyscanner.domain.model.ItemCategory
-import com.basil.grocyscanner.domain.model.LookupSource
-import com.basil.grocyscanner.domain.model.NewItemDraft
 import com.basil.grocyscanner.domain.model.ScanEvent
 import com.basil.grocyscanner.domain.model.ScanMode
-import com.basil.grocyscanner.domain.model.ScanOutcome
 import com.basil.grocyscanner.domain.model.ShoppingListItem
 import com.basil.grocyscanner.domain.model.LEFTOVERS_CATEGORY_ID
 import com.basil.grocyscanner.domain.model.LEFTOVERS_LABEL
@@ -118,8 +113,6 @@ data class BasilUiState(
     val searchLowCount: Int = 0,
     val scanMode: ScanMode = ScanMode.ADD,
     val isLookingUpBarcode: Boolean = false,
-    val activeDraft: NewItemDraft? = null,
-    val draftManualCategoryOverride: Boolean = false,
     val editingItem: InventoryItem? = null,
     val isSavingItem: Boolean = false,
     val sheetErrorMessage: String? = null,
@@ -149,9 +142,6 @@ private data class FilterState(
 private data class SheetAndFeedbackState(
     val isLookingUp: Boolean = false,
     val isRefreshingBackend: Boolean = false,
-    val activeDraft: NewItemDraft? = null,
-    val manualCategoryOverride: Boolean = false,
-    val manualLocationOverride: Boolean = false,
     val editingItem: InventoryItem? = null,
     val isSavingItem: Boolean = false,
     val sheetErrorMessage: String? = null,
@@ -489,8 +479,6 @@ class BasilViewModel(
             searchLowCount = searchLowItems.distinctBy { it.productKey }.size,
             scanMode = filters.scanMode,
             isLookingUpBarcode = sheets.isLookingUp,
-            activeDraft = sheets.activeDraft,
-            draftManualCategoryOverride = sheets.manualCategoryOverride,
             editingItem = sheets.editingItem,
             isSavingItem = sheets.isSavingItem,
             sheetErrorMessage = sheets.sheetErrorMessage,
@@ -536,355 +524,6 @@ class BasilViewModel(
 
     fun setScanMode(mode: ScanMode) {
         filterState.update { it.copy(scanMode = mode) }
-    }
-
-    fun onBarcodeDetected(rawBarcode: String) {
-        if (needsServer("Scanning")) return
-        val clean = rawBarcode.trim()
-        if (clean.isBlank()) return
-        val currentSheets = sheetState.value
-        if (
-            currentSheets.isLookingUp ||
-            currentSheets.activeDraft != null ||
-            currentSheets.unknownRemoveBarcode != null ||
-            currentSheets.pendingDoNotBuyPurchase != null
-        ) {
-            return
-        }
-
-        val currentMode = filterState.value.scanMode
-        viewModelScope.launch {
-            sheetState.update { it.copy(isLookingUp = true, unknownRemoveBarcode = null) }
-            val result = repository.handleBarcodeScanned(currentUserId, clean, currentMode)
-            result.onSuccess { outcome ->
-                when (outcome) {
-                    is ScanOutcome.Incremented -> {
-                        val item = outcome.item
-                        sheetState.update {
-                            it.copy(
-                                isLookingUp = false,
-                                scanFeedbackBanner = ScanFeedbackBanner(
-                                    title = "Purchased +1 · ${item.name}",
-                                    subtitle = "${item.effectiveLocationName} • Now ${item.quantity} ${item.unit}",
-                                    isRemoval = false,
-                                    isLowStockWarning = false,
-                                ),
-                            )
-                        }
-                    }
-
-                    is ScanOutcome.Decremented -> {
-                        val item = outcome.item
-                        sheetState.update {
-                            it.copy(
-                                isLookingUp = false,
-                                scanFeedbackBanner = ScanFeedbackBanner(
-                                    title = "Consumed -1 · ${item.name}",
-                                    subtitle = if (item.isLowStock) {
-                                        "Low stock! Only ${item.quantity} ${item.unit} left (min ${item.lowStockThreshold})"
-                                    } else {
-                                        "${item.effectiveLocationName} • ${item.quantity} ${item.unit} remaining"
-                                    },
-                                    isRemoval = true,
-                                    isLowStockWarning = item.isLowStock,
-                                ),
-                            )
-                        }
-                    }
-
-                    is ScanOutcome.UnknownForRemove -> {
-                        sheetState.update {
-                            it.copy(
-                                isLookingUp = false,
-                                unknownRemoveBarcode = outcome.barcode,
-                            )
-                        }
-                    }
-
-                    is ScanOutcome.DoNotBuyWarning -> {
-                        sheetState.update {
-                            it.copy(
-                                isLookingUp = false,
-                                pendingDoNotBuyPurchase = PendingDoNotBuyPurchase(
-                                    item = outcome.item,
-                                    delta = 1,
-                                    fromScanner = true,
-                                ),
-                            )
-                        }
-                    }
-
-                    is ScanOutcome.NewItemDraftReady -> {
-                        sheetState.update {
-                            it.copy(
-                                isLookingUp = false,
-                                activeDraft = outcome.draft,
-                                sheetErrorMessage = null,
-                                manualCategoryOverride = false,
-                                manualLocationOverride = false,
-                            )
-                        }
-                    }
-                }
-            }.onFailure { error ->
-                sheetState.update {
-                    it.copy(
-                        isLookingUp = false,
-                        snackbarMessage = "Scan error: ${error.localizedMessage ?: "Unable to sync"}",
-                    )
-                }
-            }
-        }
-    }
-
-    fun lookupAndAddUnknownBarcode(barcode: String) {
-        if (needsServer("Adding products")) return
-        viewModelScope.launch {
-            sheetState.update { it.copy(isLookingUp = true, unknownRemoveBarcode = null) }
-            try {
-                val rawDraft = repository.lookupForDraft(barcode)
-                val stateSnapshot = uiState.value
-                val locations = stateSnapshot.locations
-                val isGrocy = stateSnapshot.settings.backendMode == DatabaseBackendMode.GROCY
-                val suggestedLoc = if (isGrocy) {
-                    locations.firstOrNull()
-                } else {
-                    null
-                }
-                val suggestedGroup = if (isGrocy) {
-                    suggestCategoryOption(stateSnapshot.categories, rawDraft.category, rawDraft.name)
-                } else {
-                    null
-                }
-                val draft = rawDraft.copy(
-                    locationId = suggestedLoc?.id ?: rawDraft.locationId,
-                    locationName = suggestedLoc?.name ?: rawDraft.locationName,
-                    productGroupId = suggestedGroup?.id,
-                    productGroupName = suggestedGroup?.name,
-                )
-                sheetState.update {
-                    it.copy(
-                        isLookingUp = false,
-                        activeDraft = draft,
-                        manualCategoryOverride = false,
-                        manualLocationOverride = false,
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                sheetState.update {
-                    it.copy(
-                        isLookingUp = false,
-                        snackbarMessage = "Could not look up barcode: ${e.message}",
-                    )
-                }
-            }
-        }
-    }
-
-    fun openBlankNewItemSheet(defaultLocationId: String? = uiState.value.selectedLocationId) {
-        if (needsServer("Adding products")) return
-        val state = uiState.value
-        val selectedLoc = defaultLocationId?.let { id ->
-            state.locations.firstOrNull { it.id == id }
-        } ?: state.locations.firstOrNull()
-        val defaultCategory = ItemCategory.PANTRY
-        val preselectedGroup = if (state.settings.backendMode == DatabaseBackendMode.GROCY) {
-            state.selectedCategoryId
-                ?.takeIf { it != UNGROUPED_CATEGORY_ID }
-                ?.let { id -> state.categories.firstOrNull { it.id == id } }
-        } else {
-            null
-        }
-        sheetState.update {
-            it.copy(
-                activeDraft = NewItemDraft(
-                    barcode = null,
-                    name = "",
-                    category = defaultCategory,
-                    quantity = 1,
-                    unit = defaultCategory.defaultUnit,
-                    lowStockThreshold = defaultCategory.defaultLowThreshold,
-                    imageUrl = null,
-                    notes = "",
-                    categorizationReason = "Will auto-categorize as you type",
-                    source = LookupSource.ManualEntry,
-                    locationId = selectedLoc?.id,
-                    locationName = selectedLoc?.name,
-                    productGroupId = preselectedGroup?.id,
-                    productGroupName = preselectedGroup?.name,
-                ),
-                manualCategoryOverride = preselectedGroup != null,
-                manualLocationOverride = defaultLocationId != null && selectedLoc != null,
-                sheetErrorMessage = null,
-            )
-        }
-    }
-
-    fun updateDraftBrand(brand: String) {
-        sheetState.update { state ->
-            state.copy(activeDraft = state.activeDraft?.copy(brand = brand))
-        }
-    }
-
-    fun updateDraftText(name: String, notes: String) {
-        val current = sheetState.value.activeDraft ?: return
-        val manualOverride = sheetState.value.manualCategoryOverride
-        val state = uiState.value
-        val settings = state.settings
-        val isGrocy = settings.backendMode == DatabaseBackendMode.GROCY
-
-        val updated = if (!manualOverride) {
-            val cat = ItemCategorizer.categorize(
-                name = name,
-                notes = notes,
-            )
-            val suggestedGroup = if (isGrocy) {
-                suggestCategoryOption(state.categories, cat.category, name)
-            } else {
-                null
-            }
-            current.copy(
-                name = name,
-                notes = notes,
-                category = cat.category,
-                unit = cat.suggestedUnit,
-                lowStockThreshold = cat.suggestedThreshold,
-                categorizationReason = if (suggestedGroup != null) {
-                    "Matched product group: ${suggestedGroup.name}"
-                } else {
-                    cat.reason
-                },
-                productGroupId = suggestedGroup?.id ?: current.productGroupId,
-                productGroupName = suggestedGroup?.name ?: current.productGroupName,
-            )
-        } else {
-            current.copy(name = name, notes = notes)
-        }
-        sheetState.update { it.copy(activeDraft = updated) }
-    }
-
-    fun updateDraftLocation(location: InventoryLocationOption) {
-        val current = sheetState.value.activeDraft ?: return
-        sheetState.update {
-            it.copy(
-                activeDraft = current.copy(
-                    locationId = location.id,
-                    locationName = location.name,
-                ),
-                manualLocationOverride = true,
-            )
-        }
-    }
-
-    fun updateDraftCategory(category: ItemCategory) {
-        val current = sheetState.value.activeDraft ?: return
-        sheetState.update {
-            it.copy(
-                activeDraft = current.copy(
-                    category = category,
-                    unit = category.defaultUnit,
-                    categorizationReason = "Manually selected: ${category.displayName}",
-                ),
-                manualCategoryOverride = true,
-            )
-        }
-    }
-
-    fun updateDraftProductGroup(group: InventoryCategoryOption?) {
-        val current = sheetState.value.activeDraft ?: return
-        sheetState.update {
-            it.copy(
-                activeDraft = current.copy(
-                    productGroupId = group?.id ?: UNGROUPED_CATEGORY_ID,
-                    productGroupName = group?.name,
-                    categorizationReason = if (group != null) {
-                        "Product group: ${group.name}"
-                    } else {
-                        "Product group: Ungrouped"
-                    },
-                ),
-                manualCategoryOverride = true,
-            )
-        }
-    }
-
-    fun updateDraftNumbers(quantity: Int, unit: String, threshold: Int, barcode: String?) {
-        val current = sheetState.value.activeDraft ?: return
-        sheetState.update {
-            it.copy(
-                activeDraft = current.copy(
-                    quantity = quantity.coerceAtLeast(0),
-                    unit = unit,
-                    lowStockThreshold = threshold.coerceAtLeast(0),
-                    barcode = barcode?.takeIf { b -> b.isNotBlank() },
-                ),
-            )
-        }
-    }
-
-    fun saveActiveDraft() {
-        if (needsServer("Adding products")) return
-        val currentState = sheetState.value
-        val draft = currentState.activeDraft ?: return
-        if (currentState.isSavingItem || draft.name.isBlank()) return
-        viewModelScope.launch {
-            sheetState.update { it.copy(isSavingItem = true, sheetErrorMessage = null) }
-            val result = repository.saveItem(
-                userId = currentUserId,
-                barcode = draft.barcode,
-                name = draft.name,
-                category = draft.category,
-                quantity = draft.quantity,
-                unit = draft.unit,
-                lowStockThreshold = draft.lowStockThreshold,
-                imageUrl = draft.imageUrl,
-                notes = draft.notes,
-                autoCategorizedReason = draft.categorizationReason,
-                locationId = draft.locationId,
-                productGroupId = draft.productGroupId,
-                brand = draft.brand.trim().ifBlank { null },
-            )
-            result.onSuccess { saved ->
-                sheetState.update {
-                    it.copy(
-                        isSavingItem = false,
-                        sheetErrorMessage = null,
-                        activeDraft = null,
-                        manualCategoryOverride = false,
-                        manualLocationOverride = false,
-                        scanFeedbackBanner = ScanFeedbackBanner(
-                            title = "Saved · ${saved.name}",
-                            subtitle = "${saved.effectiveCategoryName} • ${saved.quantity} ${saved.unit}",
-                            isRemoval = false,
-                            isLowStockWarning = saved.isLowStock,
-                        ),
-                        snackbarMessage = "Added ${saved.name} to ${saved.effectiveLocationName}",
-                    )
-                }
-            }.onFailure { error ->
-                val message = error.localizedMessage ?: "Unable to save item."
-                sheetState.update {
-                    it.copy(
-                        isSavingItem = false,
-                        sheetErrorMessage = message,
-                    )
-                }
-            }
-        }
-    }
-
-    fun dismissDraft() {
-        if (sheetState.value.isSavingItem) return
-        sheetState.update {
-            it.copy(
-                activeDraft = null,
-                sheetErrorMessage = null,
-                manualCategoryOverride = false,
-                manualLocationOverride = false,
-            )
-        }
     }
 
     fun dismissUnknownRemove() {
@@ -2595,27 +2234,6 @@ class BasilViewModel(
 
     fun consumeSnackbar() {
         sheetState.update { it.copy(snackbarMessage = null) }
-    }
-
-    private fun suggestCategoryOption(
-        categories: List<InventoryCategoryOption>,
-        category: ItemCategory,
-        itemName: String,
-    ): InventoryCategoryOption? {
-        val realGroups = categories.filter { it.id != UNGROUPED_CATEGORY_ID && it.id != LEFTOVERS_CATEGORY_ID }
-        if (realGroups.isEmpty()) return null
-        realGroups.firstOrNull { it.name.equals(category.displayName, ignoreCase = true) }?.let { return it }
-        val tokens = category.displayName.lowercase()
-            .split(Regex("[^a-z0-9]+"))
-            .filter { it.length >= 3 && it !in setOf("and", "other", "dry", "goods", "fresh") }
-        for (token in tokens) {
-            realGroups.firstOrNull { it.name.lowercase().contains(token) }?.let { return it }
-        }
-        val lowerName = itemName.lowercase()
-        return realGroups.firstOrNull { group ->
-            val gName = group.name.trim().lowercase()
-            gName.length >= 3 && lowerName.contains(gName)
-        }
     }
 
     private data class CoreDataBundle(

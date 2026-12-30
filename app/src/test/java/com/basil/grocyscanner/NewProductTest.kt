@@ -28,7 +28,7 @@ class NewProductTest {
     @Test
     fun `the button says when it'll print`() {
         assertEquals("Add & print label", NewProduct.buttonLabel(addToStock = true, printsLabels = true))
-        assertEquals("Add & print label", NewProduct.buttonLabel(addToStock = false, printsLabels = true))
+        assertEquals("Create & print label", NewProduct.buttonLabel(addToStock = false, printsLabels = true))
         assertEquals("Add to stock", NewProduct.buttonLabel(addToStock = true, printsLabels = false))
         assertEquals("Create", NewProduct.buttonLabel(addToStock = false, printsLabels = false))
     }

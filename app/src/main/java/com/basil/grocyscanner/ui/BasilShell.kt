@@ -116,7 +116,6 @@ import com.basil.grocyscanner.ui.components.BasilHeader
 import com.basil.grocyscanner.ui.components.EditItemSheet
 import com.basil.grocyscanner.ui.components.ProductBarcodeActions
 import com.basil.grocyscanner.ui.components.ProductMoreActions
-import com.basil.grocyscanner.ui.components.NewItemDraftSheet
 import com.basil.grocyscanner.ui.screens.InventoryScreen
 import com.basil.grocyscanner.ui.screens.RestockScreen
 import com.basil.grocyscanner.ui.screens.PlanScreen
@@ -540,8 +539,9 @@ fun BasilShell(
                     // Each list screen adds with the same + in the corner, shown only to someone who can add there
                     val shownEntity = entities.entity(entityId)?.takeIf { selectedTab == BasilTab.MORE && morePage == MorePage.ENTITY }
                     when {
-                        selectedTab == BasilTab.INVENTORY && stockEdit -> AddFab("Add item manually", "inventory_add_fab", dimmed = !online) {
-                            if (online) viewModel.openBlankNewItemSheet(uiState.selectedLocationId) else offline("Adding products")
+                        // Stock's + is New product, as on Basil Web: one sheet for a product made by hand
+                        selectedTab == BasilTab.INVENTORY && stockEdit -> AddFab("New product", "inventory_add_fab", dimmed = !online) {
+                            if (online) viewModel.openNewProduct() else offline("Adding products")
                         }
                         selectedTab == BasilTab.RESTOCK && listEdit && uiState.settings.backendMode == DatabaseBackendMode.GROCY ->
                             AddFab("Add to the shopping list", "shopping_list_add_fab") { shopAddOpen = true }
@@ -686,10 +686,8 @@ fun BasilShell(
                                 }
                                 when (selectedTab) {
                                     // Stock, Shop and Plan refresh with a pull down, so no sync button
-                                    BasilTab.INVENTORY -> if (stockEdit) {
-                                        newProductAction()
-                                        auditAction()
-                                    }
+                                    // New product is the + in the corner
+                                    BasilTab.INVENTORY -> if (stockEdit) auditAction()
                                     // Leftovers sit beside the gear, where Plan has them
                                     BasilTab.SCAN -> {
                                         scanActions()
@@ -1230,27 +1228,6 @@ fun BasilShell(
     // The brands products have, suggested in a Brand field as one is typed
     val productBrands = remember(uiState.allItems) { ManualProduct.brands(uiState.allItems.map { it.brand }) }
 
-    uiState.activeDraft?.let { draft ->
-        NewItemDraftSheet(
-            draft = draft,
-            availableLocations = uiState.locations,
-            availableCategories = uiState.categories,
-            isGrocyMode = true,
-            isSaving = uiState.isSavingItem,
-            errorMessage = uiState.sheetErrorMessage,
-            onTextChange = viewModel::updateDraftText,
-            onLocationChange = viewModel::updateDraftLocation,
-            onCategoryChange = viewModel::updateDraftCategory,
-            onProductGroupChange = viewModel::updateDraftProductGroup,
-            onNumbersChange = viewModel::updateDraftNumbers,
-            onSave = viewModel::saveActiveDraft,
-            onDismiss = viewModel::dismissDraft,
-            showBrand = uiState.settings.productBrand,
-            onBrandChange = viewModel::updateDraftBrand,
-            brands = productBrands,
-        )
-    }
-
     uiState.editingItem?.let { item ->
         EditItemSheet(
             item = remember(item.id, uiState.locations) { viewModel.withProductDefaultLocation(item) },
@@ -1307,7 +1284,7 @@ fun BasilShell(
             error = sheet.error,
             aiFillsIn = remember { viewModel.aiFillsNewProducts() },
             newProduct = com.basil.grocyscanner.ui.scan.NewProductMode(printsLabels = prints),
-            onSubmit = { draft, stock, photo -> viewModel.saveNewProduct(draft, stock, photo, print = prints) },
+            onSubmit = { draft, stock, photo, print -> viewModel.saveNewProduct(draft, stock, photo, print = print) },
             onRetry = viewModel::retryNewProductOptions,
             onDismiss = viewModel::closeNewProduct,
         )

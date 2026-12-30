@@ -103,13 +103,13 @@ fun CreateProductSheet(
         error = state.error,
         aiFillsIn = aiFillsIn,
         newProduct = null,
-        onSubmit = { draft, _, photo -> onCreate(draft, photo) },
+        onSubmit = { draft, _, photo, _ -> onCreate(draft, photo) },
         onRetry = onRetry,
         onDismiss = onDismiss,
     )
 }
 
-/** New product's extras: whether a label prints on saving (label printing is set up). */
+/** New product's extras: whether it offers Print label (label printing is set up). */
 data class NewProductMode(val printsLabels: Boolean)
 
 /**
@@ -119,8 +119,9 @@ data class NewProductMode(val printsLabels: Boolean)
  * and stock unit, each picked from the server's, and a photo. A name another product has is
  * refused on grocy and only noted where the server allows duplicates (duplicate_names). With
  * Gemini on, no group lets Gemini choose one. New product adds an amount, the days until it's
- * due and whether it goes into stock, and says on its button when it'll print a label.
- * [onSubmit] gets the product, its stock (New product with Add to stock on) and the photo.
+ * due and whether it goes into stock, and where labels print, a Print label switch (on to start);
+ * its button says when it'll print. [onSubmit] gets the product, its stock (New product with Add
+ * to stock on), the photo and whether to print.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,7 +133,7 @@ fun ProductFormSheet(
     error: String?,
     aiFillsIn: Boolean,
     newProduct: NewProductMode?,
-    onSubmit: (ManualProductDraft, NewProductStock?, photoPath: String?) -> Unit,
+    onSubmit: (ManualProductDraft, NewProductStock?, photoPath: String?, print: Boolean) -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -148,6 +149,7 @@ fun ProductFormSheet(
     var amountText by rememberSaveable(key) { mutableStateOf("1") }
     var daysText by rememberSaveable(key) { mutableStateOf(NewProduct.DEFAULT_DUE_DAYS.toString()) }
     var addToStock by rememberSaveable(key) { mutableStateOf(true) }
+    var printLabel by rememberSaveable(key) { mutableStateOf(true) }
     LaunchedEffect(start) {
         if (start != null && !seeded) {
             seeded = true
@@ -163,6 +165,7 @@ fun ProductFormSheet(
         (NewProduct.amountError(amountText) == null && NewProduct.daysError(daysText) == null)
     val canCreate = ready && ManualProduct.nameError(name) == null && stockFieldsOk &&
         (options?.locations.isNullOrEmpty() || locationId != null)
+    val prints = newProduct?.printsLabels == true && printLabel
     val submit = {
         if (canCreate) {
             val draft = ManualProductDraft(
@@ -178,10 +181,9 @@ fun ProductFormSheet(
             } else {
                 null
             }
-            onSubmit(draft, stock, photoPath)
+            onSubmit(draft, stock, photoPath, prints)
         }
     }
-    val prints = newProduct?.printsLabels == true
 
     ModalBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -284,6 +286,9 @@ fun ProductFormSheet(
                         if (newProduct != null) StockFields(
                             addToStock = addToStock,
                             onAddToStock = { addToStock = it },
+                            // Only where labels print: off makes it without a label
+                            printLabel = printLabel.takeIf { newProduct.printsLabels },
+                            onPrintLabel = { printLabel = it },
                             amountText = amountText,
                             onAmount = { amountText = it.take(8) },
                             daysText = daysText,
@@ -343,6 +348,9 @@ fun ProductFormSheet(
 private fun StockFields(
     addToStock: Boolean,
     onAddToStock: (Boolean) -> Unit,
+    // Null where label printing isn't set up: no switch
+    printLabel: Boolean?,
+    onPrintLabel: (Boolean) -> Unit,
     amountText: String,
     onAmount: (String) -> Unit,
     daysText: String,
@@ -390,6 +398,15 @@ private fun StockFields(
                 isError = daysError != null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                 modifier = Modifier.weight(1f).testTag("new_product_due_days"),
+            )
+        }
+        if (printLabel != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Print label", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Switch(
+                checked = printLabel,
+                onCheckedChange = onPrintLabel,
+                enabled = enabled,
+                modifier = Modifier.testTag("new_product_print_label"),
             )
         }
         // Typed in the other unit (1.2 lb for an ounce product), the weight fills in, by the server's
