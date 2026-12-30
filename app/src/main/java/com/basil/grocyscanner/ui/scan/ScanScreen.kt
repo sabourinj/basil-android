@@ -1132,7 +1132,10 @@ private fun ColumnScope.SuccessSheetContent(
 
     // The mode's follow-up actions: the same one-word pills as the stock quick card
     val actions = buildList {
-        if (currentMode == AppMode.PURCHASE && state.currentStock > 0.0) {
+        if (state.queuedChangeId != null) {
+            // Saved offline: nothing else can reach the server yet, but it can be taken back before it's sent
+            if (!state.isUndone) add(SheetAction("Undo", Icons.AutoMirrored.Filled.Undo, false) { viewModel.undoQueuedScan() })
+        } else if (currentMode == AppMode.PURCHASE && state.currentStock > 0.0) {
             if (state.stockId != null) {
                 val qty = state.addedAmount
                 val count = if (qty % 1.0 == 0.0) qty.toInt().toString() else qty.toString()

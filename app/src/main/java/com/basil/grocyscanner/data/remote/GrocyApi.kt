@@ -413,6 +413,8 @@ data class GrocyStockAddRequest(
     @SerialName("transaction_type") val transactionType: String? = null,
     @SerialName("location_id") val locationId: GrocyIntOrNull = null,
     val note: String? = null,
+    // The day it was bought, for a purchase made offline and sent later (null: today, as the server has it)
+    @SerialName("purchased_date") val purchasedDate: String? = null,
 )
 
 @Serializable
@@ -1642,6 +1644,14 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         socketTimeoutMillis: Long? = null,
     ): GrocyReply {
         val url = base + path
+        // A read's last answer is kept, and stands in for the server when it can't be reached
+        val kept = if (method == HttpMethod.Get && ReplyCache.dir != null && ReplyCache.keeps(path) && Connectivity.tracks(url)) {
+            ReplyCache.key(ActAs.account(apiKey), url, query)
+        } else {
+            null
+        }
+        // Known to be offline: the last answer at once, rather than waiting for a timeout
+        if (kept != null && !Connectivity.isOnline) ReplyCache.read(kept)?.let { return it }
         // Every answer, or the lack of one, tells Basil whether it's online
         try {
             val response = client.request(url) {
@@ -1660,6 +1670,14 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
                 contentType = response.headers[HttpHeaders.ContentType],
             )
             Connectivity.answered(url, reply.code)
+            if (kept != null) {
+                val json = reply.contentType?.contains("json", ignoreCase = true) != false
+                when {
+                    reply.isSuccessful && json -> ReplyCache.write(kept, reply.text)
+                    // A proxy answering for a server that's down: what the server said last
+                    GrocyClientFactory.unreachableCode(reply.code) -> ReplyCache.read(kept)?.let { return it }
+                }
+            }
             return reply
         } catch (e: GrocyRedirectException) {
             // The server answered, just not usefully
@@ -1667,6 +1685,7 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         } catch (e: java.io.IOException) {
             // Timeouts (Ktor's are IOExceptions too), no route, connection refused or reset
             Connectivity.failed(url)
+            kept?.let(ReplyCache::read)?.let { return it }
             throw e
         }
     }

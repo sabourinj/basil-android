@@ -777,7 +777,6 @@ class MoreController(
 
     /** Done now, on [day], or skipped; the snackbar offers to undo it. */
     fun trackChore(id: Int, day: LocalDate? = null, skipped: Boolean = false) {
-        if (needsServer("Chores")) return
         val chore = _chores.value.chores.firstOrNull { it.id == id } ?: return
         if (_chores.value.isBusy) return
         val now = LocalDateTime.now()
@@ -788,9 +787,14 @@ class MoreController(
         val at = day?.let { ChoreSchedule.trackedTimeFor(it, now, chore.dateOnly) }
         _chores.update { it.copy(isBusy = true) }
         scope.launch {
-            source.executeChore(id, at, skipped)
+            val offline = !com.basil.grocyscanner.data.Connectivity.isOnline
+            source.executeChore(id, at, skipped, chore.name)
                 .onSuccess { logId ->
                     reloadChores(id)
+                    if (offline) {
+                        message("${if (skipped) "Skipped" else "Done"}: ${chore.name} · sends when you're back online")
+                        return@onSuccess
+                    }
                     if (chore.consumesProduct && !skipped) onStockChanged()
                     val next = _chores.value.chores.firstOrNull { it.id == id }
                     val nextText = next?.takeIf { it.nextDue != null }

@@ -7,7 +7,7 @@ import com.basil.grocyscanner.data.Connectivity
 import com.basil.grocyscanner.data.SecurePrefs
 import com.basil.grocyscanner.data.remote.ActAs
 import com.basil.grocyscanner.data.local.SettingsDataStore
-import com.basil.grocyscanner.work.ShoppingSyncWorker
+import com.basil.grocyscanner.work.OfflineSyncWorker
 import com.basil.grocyscanner.data.remote.BarcodeLookupRepository
 import com.basil.grocyscanner.data.remote.GrocyUrlValidator
 import com.basil.grocyscanner.data.repository.InventoryRepository
@@ -47,7 +47,8 @@ class BasilApplication : Application(), ImageLoaderFactory {
             cacheDir = java.io.File(cacheDir, "grocy"),
             // Not under the cache folder, which Android may empty: these are the user's changes
             pendingTicksFile = java.io.File(filesDir, "offline/shopping_ticks.json"),
-            onTicksWaiting = { ShoppingSyncWorker.enqueue(this) },
+            pendingChangesFile = java.io.File(filesDir, "offline/changes.json"),
+            onTicksWaiting = { OfflineSyncWorker.enqueue(this) },
         )
     }
 
@@ -57,6 +58,8 @@ class BasilApplication : Application(), ImageLoaderFactory {
         runCatching { ActAs.load(SecurePrefs.get(this)) }
         lowStockNotifier.ensureChannel()
         Connectivity.start(this)
+        // Every read's last answer, so every page shows something offline
+        com.basil.grocyscanner.data.remote.ReplyCache.dir = java.io.File(cacheDir, "grocy/replies")
         appScope.launch {
             settingsStore.settingsFlow.collect {
                 latestSettings = it
@@ -66,9 +69,9 @@ class BasilApplication : Application(), ImageLoaderFactory {
                 Connectivity.serverUrl = it.grocyServerUrl.trimEnd('/')
             }
         }
-        // Ticks left from last time go as soon as there's a network
+        // Changes left from last time go as soon as there's a network
         appScope.launch {
-            if (inventoryRepository.hasPendingShoppingTicks()) ShoppingSyncWorker.enqueue(this@BasilApplication)
+            if (inventoryRepository.hasPendingChanges()) OfflineSyncWorker.enqueue(this@BasilApplication)
         }
     }
 
@@ -89,6 +92,8 @@ class BasilApplication : Application(), ImageLoaderFactory {
     /** Logout: forget the server, so the next one connected starts clean. */
     suspend fun clearGrocyConnection() {
         ActAs.stop(SecurePrefs.get(this))
+        // What the server said is the signed-out user's: not kept for whoever signs in next
+        withContext(Dispatchers.IO) { com.basil.grocyscanner.data.remote.ReplyCache.clear() }
         settingsStore.clearGrocyConfig()
     }
 
@@ -147,6 +152,9 @@ class BasilApplication : Application(), ImageLoaderFactory {
 
         return ImageLoader.Builder(this)
             .okHttpClient(imageClient)
+            // Kept whatever the server says, so pictures show offline: Basil names every new picture
+            // afresh, so a kept one never hides a changed one
+            .respectCacheHeaders(false)
             .crossfade(true)
             .build()
     }

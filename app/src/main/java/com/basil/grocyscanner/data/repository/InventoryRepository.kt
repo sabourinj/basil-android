@@ -34,10 +34,13 @@ class InventoryRepository(
     cacheDir: java.io.File? = null,
     // Where shopping list ticks made offline wait for the server; null keeps them in memory
     pendingTicksFile: java.io.File? = null,
+    // Where every other change made offline waits for the server; null keeps them in memory
+    pendingChangesFile: java.io.File? = null,
     onTicksWaiting: () -> Unit = {},
-) : UnknownProductLookup {
+) : UnknownProductLookup, OfflineScans {
 
     private val pendingTicks = ShoppingTickQueue(pendingTicksFile)
+    private val pendingChanges = PendingChangeQueue(pendingChangesFile)
 
     private val grocyDataSource = GrocyInventoryDataSource(
         lookupRepository = lookupRepository,
@@ -45,16 +48,17 @@ class InventoryRepository(
         lowStockNotifier = lowStockNotifier,
         cache = GrocyCache(cacheDir),
         ticks = pendingTicks,
+        changes = pendingChanges,
         onTicksWaiting = onTicksWaiting,
     )
 
-    /** How many shopping list ticks are waiting for the server. */
-    val pendingShoppingTickCount: kotlinx.coroutines.flow.StateFlow<Int> get() = pendingTicks.size
+    /** How many changes made offline (shopping list ticks included) are waiting for the server. */
+    val pendingChangeCount: Flow<Int> get() = grocyDataSource.pendingCount
 
     val settingsFlow: Flow<BasilSettings> = settingsStore.settingsFlow
 
     /** Grocy's recipes and chores, for the pages under More. */
-    val household = GrocyHouseholdSource(settingsStore, GrocyCache(cacheDir))
+    val household = GrocyHouseholdSource(settingsStore, GrocyCache(cacheDir), pendingChanges, onTicksWaiting)
 
     /** Grocy's units, conversions, shopping lists and stores, and Basil Server's account and API keys, for Settings. */
     val serverLists = ServerListsSource(settingsStore)
@@ -259,10 +263,31 @@ class InventoryRepository(
         return grocyDataSource.removeShoppingListItem(shoppingListItemId)
     }
 
-    /** Sends shopping list ticks made offline; the count sent, or a failure if still offline. */
-    suspend fun syncPendingShoppingTicks(): Result<Int> = grocyDataSource.syncPendingTicks()
+    /** Sends what was done offline; the count sent, or a failure if still offline. */
+    suspend fun syncPendingChanges(): Result<Int> = grocyDataSource.syncPending()
 
-    suspend fun hasPendingShoppingTicks(): Boolean = grocyDataSource.hasPendingTicks()
+    suspend fun hasPendingChanges(): Boolean = grocyDataSource.hasPending()
+
+    /** What the server refused when changes made offline were sent, since last asked. */
+    suspend fun takeRefusedChanges(): List<String> = grocyDataSource.takeRefusedChanges()
+
+    /** A scan made offline, queued for the server; its change's id, to undo it before it's sent. */
+    override suspend fun queueScan(
+        productId: Int,
+        productName: String,
+        amount: Double,
+        consume: Boolean,
+        open: Boolean,
+        spoiled: Boolean,
+        locationId: Int?,
+        bestBeforeDate: String?,
+    ): String = grocyDataSource.queueScan(productId, productName, amount, consume, open, spoiled, locationId, bestBeforeDate)
+
+    /** Takes back a queued scan; false if it was sent already. */
+    override suspend fun cancelQueuedChange(changeId: String): Boolean = grocyDataSource.cancelQueuedChange(changeId)
+
+    /** The product with [barcode] as Basil last saved it, for a scan made offline. */
+    override suspend fun offlineProduct(barcode: String): OfflineProduct? = grocyDataSource.offlineProduct(barcode)
 
     /** Asks the server something small, so a failed request earlier can be found to have passed. */
     suspend fun pingServer(): Boolean = grocyDataSource.ping()
@@ -275,9 +300,10 @@ class InventoryRepository(
 
     suspend fun cachedMealPlanWeek(start: java.time.LocalDate) = grocyDataSource.cachedMealPlanWeek(start)
 
-    suspend fun updateMealPlanEntry(entryId: Int, fields: Map<String, Any?>) = grocyDataSource.updateMealPlanEntry(entryId, fields)
+    suspend fun updateMealPlanEntry(entryId: Int, fields: Map<String, Any?>, title: String = "a meal") =
+        grocyDataSource.updateMealPlanEntry(entryId, fields, title)
 
-    suspend fun deleteMealPlanEntry(entryId: Int) = grocyDataSource.deleteMealPlanEntry(entryId)
+    suspend fun deleteMealPlanEntry(entryId: Int, title: String = "a meal") = grocyDataSource.deleteMealPlanEntry(entryId, title)
 
     suspend fun showSchoolMeal(day: java.time.LocalDate, sectionId: Int) = grocyDataSource.showSchoolMeal(day, sectionId)
     suspend fun setSchoolMealKids(entryId: Int, kids: List<Int>) = grocyDataSource.setSchoolMealKids(entryId, kids)
