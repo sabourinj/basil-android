@@ -233,7 +233,7 @@ object NewProduct {
 
     /** The save button's words: it says when it'll print. */
     fun buttonLabel(addToStock: Boolean, printsLabels: Boolean): String = when {
-        printsLabels -> "Add & print label"
+        printsLabels -> if (addToStock) "Add & print label" else "Create & print label"
         addToStock -> "Add to stock"
         else -> "Create"
     }
