@@ -4,6 +4,8 @@ import com.basil.grocyscanner.data.remote.ActivityDto
 import com.basil.grocyscanner.data.remote.GrocyFeatures
 import com.basil.grocyscanner.data.remote.GrocyJson
 import com.basil.grocyscanner.data.remote.GrocySystemInfoDto
+import com.basil.grocyscanner.data.remote.activityQuery
+import com.basil.grocyscanner.domain.model.ActivityPerson
 import com.basil.grocyscanner.domain.model.Activity
 import com.basil.grocyscanner.domain.model.ActivitySource
 import org.junit.Assert.assertEquals
@@ -110,5 +112,79 @@ class ActivityTest {
         val older = GrocyFeatures(productReview = true, admin = false, modules = mapOf("stock" to "manage"))
         assertFalse(older.activityFeed)
         assertTrue(older.activityPage)
+    }
+
+    // activity_filters: who and which device can be picked, and a school meal the menu sync added
+    private val filtered = """
+        {"sources": [{"id": "meal_plan", "label": "Meal plan"}],
+         "items": [
+           {"id": "meal_plan:40", "source": "meal_plan", "at": "2026-12-24 05:00:00", "text": "Added Pizza",
+            "detail": "For Thu, Dec 24 · Lunch", "user_id": null, "user_name": null, "via": "School menus", "undone": false}
+         ],
+         "next": null,
+         "people": [{"id": 2, "name": "Sam"}, {"id": 1, "name": "Alex"}, {"id": 9, "name": "Kitchen tablet"}],
+         "devices": ["Basil Web", "Basil Capture · Kitchen", "School menus", ""]}
+    """.trimIndent()
+
+    @Test
+    fun `reads who and which devices can be picked`() {
+        val page = Activity.from(GrocyJson.decodeFromString<ActivityDto>(filtered))
+        assertEquals(listOf(ActivityPerson(2, "Sam"), ActivityPerson(1, "Alex"), ActivityPerson(9, "Kitchen tablet")), page.people)
+        assertEquals(listOf("Basil Web", "Basil Capture · Kitchen", "School menus"), page.devices)
+        val meal = page.items.single()
+        assertNull(meal.userName)
+        assertEquals("5:00 AM · School menus", Activity.meta(meal, Locale.US).replace('\u202F', ' '))
+        // An older server sends neither
+        assertTrue(this.page.people.isEmpty())
+        assertTrue(this.page.devices.isEmpty())
+    }
+
+    @Test
+    fun `the query carries who and which device with the sources and the page`() {
+        assertEquals(emptyList<Pair<String, String>>(), activityQuery(emptyList(), null))
+        assertEquals(
+            listOf("sources" to "stock,chores", "user" to "2", "via" to "Basil Capture · Kitchen", "before" to "2026-12-22 19:30:00|chores_log:5"),
+            activityQuery(listOf("stock", "chores"), "2026-12-22 19:30:00|chores_log:5", user = 2, via = "Basil Capture · Kitchen"),
+        )
+        assertEquals(listOf("via" to "School menus"), activityQuery(emptyList(), null, via = "School menus"))
+        assertEquals(listOf("user" to "9", "before" to "x"), activityQuery(emptyList(), "x", user = 9, via = " "))
+        // As the client sends it: spaces, the dot and a "+" in a key's name all encoded
+        val url = io.ktor.http.URLBuilder("https://basil.test/api/basil/activity").apply {
+            activityQuery(emptyList(), null, via = "Basil Capture · Kitchen+1").forEach { (k, v) -> parameters.append(k, v) }
+        }.buildString()
+        assertEquals("https://basil.test/api/basil/activity?via=Basil+Capture+%C2%B7+Kitchen%2B1", url.replace("%20", "+"))
+    }
+
+    @Test
+    fun `the pickers say Anyone and Any device, or the one picked`() {
+        val people = listOf(ActivityPerson(2, "Sam"), ActivityPerson(1, "Alex"))
+        assertEquals("Anyone", Activity.personLabel(null, people))
+        assertEquals("Alex", Activity.personLabel(1, people))
+        assertEquals("User 7", Activity.personLabel(7, people))
+        assertEquals("Any device", Activity.deviceLabel(null))
+        assertEquals("School menus", Activity.deviceLabel("School menus"))
+        // One picked that the server no longer lists stays on offer, so it can be seen and cleared
+        assertEquals(people, Activity.personChoices(1, people))
+        assertEquals(people + ActivityPerson(7, "User 7"), Activity.personChoices(7, people))
+        assertEquals(listOf("Basil Web"), Activity.deviceChoices(null, listOf("Basil Web")))
+        assertEquals(listOf("Basil Web", "Old phone"), Activity.deviceChoices("Old phone", listOf("Basil Web")))
+    }
+
+    @Test
+    fun `an empty page with older ones left is followed, not Nothing yet`() {
+        val empty = Activity.from(GrocyJson.decodeFromString<ActivityDto>("""{"items": [], "next": "2026-11-01 08:00:00|stock_log:1"}"""))
+        assertTrue(empty.items.isEmpty())
+        assertEquals("2026-11-01 08:00:00|stock_log:1", empty.next)
+        assertTrue(Activity.followOn(empty.items.isEmpty(), empty.next))
+        assertFalse(Activity.followOn(true, null))
+        assertFalse(Activity.followOn(false, "x"))
+    }
+
+    @Test
+    fun `the pickers show on a server that filters by who and device`() {
+        val info = GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"server": {"name": "basil-server", "features": ["activity", "activity_filters"]}}""")
+        assertTrue(info.activityFilters)
+        assertFalse(GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"server": {"name": "basil-server", "features": ["activity"]}}""").activityFilters)
+        assertFalse(GrocyJson.decodeFromString<GrocySystemInfoDto>("""{}""").activityFilters)
     }
 }

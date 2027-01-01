@@ -104,6 +104,12 @@ data class ActivityUiState(
     val error: String? = null,
     val chosen: List<String> = emptyList(),
     val reviewing: Boolean = false,
+    // activity_filters: who (a users.id) and which device picked, null for anyone and any device; kept on this device
+    val user: Int? = null,
+    val via: String? = null,
+    // Who and which devices can be picked, as the server last said
+    val people: List<com.basil.grocyscanner.domain.model.ActivityPerson> = emptyList(),
+    val devices: List<String> = emptyList(),
 ) {
     /** The sources picked that this user may still see; none is all of them. */
     val picked: List<String> get() = com.basil.grocyscanner.domain.model.Activity.picked(chosen, sources)
@@ -286,6 +292,8 @@ class MoreController(
         scope.launch { source.choresViews().collect { (byPerson, mine) -> _chores.update { it.copy(byPerson = byPerson, onlyMine = mine) } } }
         // Activity's sources as this device keeps them
         scope.launch { source.activitySources().collect { chosen -> _activity.update { it.copy(chosen = com.basil.grocyscanner.domain.model.Activity.saved(chosen)) } } }
+        // and its who and which device
+        scope.launch { source.activityFilter().collect { (user, via) -> _activity.update { it.copy(user = user, via = via) } } }
     }
 
     /** Grocy's feature flags, and what's due among the chores for the More tab's badge. */
@@ -320,13 +328,29 @@ class MoreController(
         _activity.update { it.copy(isLoading = true, error = null) }
         activityJob = scope.launch {
             val chosen = com.basil.grocyscanner.domain.model.Activity.saved(source.activitySources().first())
-            source.activity(chosen)
+            // Who and which device, where the server can filter by them (activity_filters)
+            val (user, via) = if (_features.value.activityFilters) source.activityFilter().first() else null to null
+            source.activity(chosen, user = user, via = via)
                 .onSuccess { page ->
                     _activity.update {
-                        it.copy(sources = com.basil.grocyscanner.domain.model.Activity.chipSources(page.sources), items = page.items, next = page.next, loaded = true, isLoading = false, loadingMore = false, chosen = chosen)
+                        it.copy(
+                            sources = com.basil.grocyscanner.domain.model.Activity.chipSources(page.sources),
+                            items = page.items,
+                            next = page.next,
+                            loaded = true,
+                            isLoading = false,
+                            loadingMore = false,
+                            chosen = chosen,
+                            user = user,
+                            via = via,
+                            people = page.people,
+                            devices = page.devices,
+                        )
                     }
                     page.waiting?.let { n -> _recent.update { it.copy(count = n) } }
                     if (announce) message("Activity synced")
+                    // A filter that matched nothing in the newest entries looks further back once on its own
+                    if (com.basil.grocyscanner.domain.model.Activity.followOn(page.items.isEmpty(), page.next)) loadOlderActivity()
                 }
                 .onFailure { e -> _activity.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load Activity.") } }
         }
@@ -339,7 +363,8 @@ class MoreController(
         if (before.loadingMore || needsServer("Showing older activity")) return
         _activity.update { it.copy(loadingMore = true) }
         scope.launch {
-            source.activity(before.chosen, next)
+            val filters = _features.value.activityFilters
+            source.activity(before.chosen, next, before.user.takeIf { filters }, before.via.takeIf { filters })
                 .onSuccess { page ->
                     _activity.update { s ->
                         // A reload since then (another filter, say) wins over this page
@@ -360,6 +385,26 @@ class MoreController(
         _activity.update { it.copy(chosen = chosen, reviewing = false) }
         scope.launch {
             source.setActivitySources(chosen)
+            loadActivity()
+        }
+    }
+
+    /** Activity's by-whom picker: [user] a users.id, null for anyone; kept on this device. */
+    fun pickActivityUser(user: Int?) {
+        if (_activity.value.user == user) return
+        _activity.update { it.copy(user = user) }
+        scope.launch {
+            source.setActivityUser(user)
+            loadActivity()
+        }
+    }
+
+    /** Activity's by-device picker: [via] a device's label, null for any device; kept on this device. */
+    fun pickActivityDevice(via: String?) {
+        if (_activity.value.via == via) return
+        _activity.update { it.copy(via = via) }
+        scope.launch {
+            source.setActivityVia(via)
             loadActivity()
         }
     }
