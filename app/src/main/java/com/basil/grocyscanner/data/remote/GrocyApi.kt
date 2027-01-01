@@ -136,6 +136,9 @@ data class GrocySystemInfoDto(
     /** Activity can be filtered by who did something and on which device (user= and via=). */
     val activityFilters: Boolean get() = server?.features.orEmpty().contains("activity_filters")
 
+    /** Activity's filters as a custom list's (0.8.50): several people and devices, none, days and words. */
+    val activityFilters2: Boolean get() = server?.features.orEmpty().contains("activity_filters_2")
+
     /** A chore can be paused for a stretch of days (Basil Server's chores.paused_from and paused_until). */
     val chorePause: Boolean get() = server?.features.orEmpty().contains("chore_pause")
 
@@ -887,7 +890,7 @@ data class ActivityDto(
     val next: String? = null,
     // How many new products wait on To review, for someone with Manage on Stock; null for anyone else
     val waiting: Int? = null,
-    // activity_filters: who can be picked (people first, then service accounts) and the devices ("Basil Web",
+    // activity_filters(_2): who can be picked (people first, then service accounts) and the devices ("Basil Web",
     // "Basil Capture · Kitchen", an API key's name, "School menus")
     val people: List<ActivityPersonDto> = emptyList(),
     val devices: List<String> = emptyList(),
@@ -1199,17 +1202,22 @@ class GrocyHttpException(val code: Int, val body: String) : RuntimeException(
 }
 
 /**
- * Activity's query: the sources picked (comma-separated), who ([user], a users.id) and which device ([via], a
- * label such as "Basil Capture · Kitchen"), and the page to start before. Left out where not picked; the
- * client URL-encodes each value.
+ * Activity's query: the sources picked (comma-separated); user repeated for each person (a users.id, or "none"
+ * for entries with no one); via repeated for each device (a label such as "Basil Capture · Kitchen") and
+ * via_none=1 for entries with none; since and until as YYYY-MM-DD; q for words; and the page to start before.
+ * Left out where not picked; the client URL-encodes each value.
  */
-internal fun activityQuery(sources: List<String>, before: String?, user: Int? = null, via: String? = null): List<Pair<String, String>> =
-    listOfNotNull(
-        sources.takeIf { it.isNotEmpty() }?.let { "sources" to it.joinToString(",") },
-        user?.let { "user" to "$it" },
-        via?.takeIf { it.isNotBlank() }?.let { "via" to it },
-        before?.let { "before" to it },
-    )
+internal fun activityQuery(q: com.basil.grocyscanner.domain.model.ActivityQuery, before: String?): List<Pair<String, String>> = buildList {
+    val none = com.basil.grocyscanner.domain.model.Activity.NONE
+    if (q.sources.isNotEmpty()) add("sources" to q.sources.joinToString(","))
+    q.users.filter { it.isNotBlank() }.distinct().forEach { add("user" to it) }
+    q.vias.filter { it.isNotBlank() && it != none }.distinct().forEach { add("via" to it) }
+    if (none in q.vias) add("via_none" to "1")
+    q.since?.let { add("since" to it.toString()) }
+    q.until?.let { add("until" to it.toString()) }
+    q.words.trim().takeIf { it.isNotEmpty() }?.let { add("q" to it) }
+    before?.let { add("before" to it) }
+}
 
 /**
  * Grocy's REST API, on the app's one HTTP client ([GrocyHttp.shared]). Calls that return
@@ -1566,12 +1574,9 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** Recipes people asked for, most wanted first. */
     suspend fun getRecipeRequests(): BasilRecipeRequestsDto = get("basil/recipes/requests")
 
-    /**
-     * Activity: a page of what's happened, newest first; [sources] empty for all of them, [user] and [via] null
-     * for anyone and any device, [before] a page's next.
-     */
-    suspend fun getActivity(sources: List<String>, before: String?, user: Int? = null, via: String? = null): ActivityDto =
-        send(HttpMethod.Get, "basil/activity", query = activityQuery(sources, before, user, via)).orThrow().decode()
+    /** Activity: a page of what's happened, newest first, as [query] narrows it; [before] a page's next. */
+    suspend fun getActivity(query: com.basil.grocyscanner.domain.model.ActivityQuery, before: String?): ActivityDto =
+        send(HttpMethod.Get, "basil/activity", query = activityQuery(query, before)).orThrow().decode()
 
     /** To review: the products waiting to be looked over, newest first (Basil Server's product_review). */
     suspend fun getRecentProducts(): RecentProductsDto = get("basil/products/recent")

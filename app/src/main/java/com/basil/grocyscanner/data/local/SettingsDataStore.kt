@@ -11,6 +11,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.basil.grocyscanner.data.BasilViewsDto
 import com.basil.grocyscanner.data.LocalViews
 import com.basil.grocyscanner.data.ViewPrefs
+import com.basil.grocyscanner.domain.model.Activity
+import com.basil.grocyscanner.domain.model.ActivityFilters
 import com.basil.grocyscanner.domain.model.EntityFilter
 import com.basil.grocyscanner.domain.model.EntityFilters
 import com.basil.grocyscanner.domain.model.EntityView
@@ -87,9 +89,8 @@ data class BasilSettings(
     val shopStores: Set<String> = emptySet(),
     // Activity's sources picked at the top, none for all of them; this device's only, as in Basil Web
     val activitySources: List<String> = emptyList(),
-    // Activity's who (a users.id) and which device (its label), null for anyone and any device; this device's only
-    val activityUser: Int? = null,
-    val activityVia: String? = null,
+    // Activity's who, which device and when (activity_filters_2); this device's only
+    val activityFilters: ActivityFilters = ActivityFilters(),
     val backendMode: DatabaseBackendMode = DatabaseBackendMode.GROCY,
     val grocyServerUrl: String = "",
     val grocyApiKey: String = "",
@@ -120,8 +121,10 @@ class SettingsDataStore(private val context: Context) {
         val ENTITY_FILTERS = stringPreferencesKey("entity_filters")
         val SHOP_STORES = stringPreferencesKey("shop_stores")
         val ACTIVITY_SOURCES = stringPreferencesKey("activity_sources")
+        // Activity's first pickers kept one person and one device; they carry over into ACTIVITY_FILTERS
         val ACTIVITY_USER = intPreferencesKey("activity_user")
         val ACTIVITY_VIA = stringPreferencesKey("activity_via")
+        val ACTIVITY_FILTERS = stringPreferencesKey("activity_filters")
         // View changes Basil Server hasn't taken yet, as a PUT /basil/me/views body (ViewPrefs)
         val VIEWS_PENDING = stringPreferencesKey("views_pending")
         val BACKEND_MODE = stringPreferencesKey("database_backend_mode")
@@ -153,8 +156,7 @@ class SettingsDataStore(private val context: Context) {
             entityFilters = EntityFilters.decode(prefs[Keys.ENTITY_FILTERS]),
             shopStores = ShopStoreFilter.decode(prefs[Keys.SHOP_STORES]),
             activitySources = prefs[Keys.ACTIVITY_SOURCES].orEmpty().split(',').filter { it.isNotBlank() },
-            activityUser = prefs[Keys.ACTIVITY_USER],
-            activityVia = prefs[Keys.ACTIVITY_VIA]?.takeIf { it.isNotBlank() },
+            activityFilters = Activity.decodeFilters(prefs[Keys.ACTIVITY_FILTERS], prefs[Keys.ACTIVITY_USER], prefs[Keys.ACTIVITY_VIA]),
             backendMode = DatabaseBackendMode.GROCY,
             grocyServerUrl = serverUrl,
             grocyApiKey = apiKey,
@@ -248,14 +250,13 @@ class SettingsDataStore(private val context: Context) {
         context.basilSettingsStore.edit { it[Keys.ACTIVITY_SOURCES] = picked.joinToString(",") }
     }
 
-    /** Activity's who: kept on this device only; null for anyone. */
-    suspend fun setActivityUser(user: Int?) {
-        context.basilSettingsStore.edit { if (user == null) it.remove(Keys.ACTIVITY_USER) else it[Keys.ACTIVITY_USER] = user }
-    }
-
-    /** Activity's device: kept on this device only; null for any device. */
-    suspend fun setActivityVia(via: String?) {
-        context.basilSettingsStore.edit { if (via.isNullOrBlank()) it.remove(Keys.ACTIVITY_VIA) else it[Keys.ACTIVITY_VIA] = via }
+    /** Activity's who, which device and when: kept on this device only. */
+    suspend fun setActivityFilters(filters: ActivityFilters) {
+        context.basilSettingsStore.edit {
+            it[Keys.ACTIVITY_FILTERS] = Activity.encodeFilters(filters)
+            it.remove(Keys.ACTIVITY_USER)
+            it.remove(Keys.ACTIVITY_VIA)
+        }
     }
 
     // Sends [patch], with any changes the server hasn't taken yet; what it doesn't take waits for the next sync

@@ -28,6 +28,7 @@ import com.basil.grocyscanner.domain.model.RecipeList
 import com.basil.grocyscanner.domain.model.RecipeSteps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import com.basil.grocyscanner.domain.model.EntityScan
 import com.basil.grocyscanner.domain.model.EntityScanOutcome
 import kotlinx.coroutines.flow.Flow
@@ -123,9 +124,11 @@ data class ActivityUiState(
     val error: String? = null,
     val chosen: List<String> = emptyList(),
     val reviewing: Boolean = false,
-    // activity_filters: who (a users.id) and which device picked, null for anyone and any device; kept on this device
-    val user: Int? = null,
-    val via: String? = null,
+    // activity_filters_2: who, which device and when, kept on this device; and the search, this visit's only
+    val filters: com.basil.grocyscanner.domain.model.ActivityFilters = com.basil.grocyscanner.domain.model.ActivityFilters(),
+    val query: String = "",
+    // What the page shown was asked for, so Show older asks the same
+    val asked: com.basil.grocyscanner.domain.model.ActivityQuery = com.basil.grocyscanner.domain.model.ActivityQuery(),
     // Who and which devices can be picked, as the server last said
     val people: List<com.basil.grocyscanner.domain.model.ActivityPerson> = emptyList(),
     val devices: List<String> = emptyList(),
@@ -311,8 +314,8 @@ class MoreController(
         scope.launch { source.choresViews().collect { (byPerson, mine) -> _chores.update { it.copy(byPerson = byPerson, onlyMine = mine) } } }
         // Activity's sources as this device keeps them
         scope.launch { source.activitySources().collect { chosen -> _activity.update { it.copy(chosen = com.basil.grocyscanner.domain.model.Activity.saved(chosen)) } } }
-        // and its who and which device
-        scope.launch { source.activityFilter().collect { (user, via) -> _activity.update { it.copy(user = user, via = via) } } }
+        // and its who, which device and when
+        scope.launch { source.activityFilters().collect { filters -> _activity.update { it.copy(filters = filters) } } }
     }
 
     /** Grocy's feature flags, and what's due among the chores for the More tab's badge. */
@@ -347,9 +350,10 @@ class MoreController(
         _activity.update { it.copy(isLoading = true, error = null) }
         activityJob = scope.launch {
             val chosen = com.basil.grocyscanner.domain.model.Activity.saved(source.activitySources().first())
-            // Who and which device, where the server can filter by them (activity_filters)
-            val (user, via) = if (_features.value.activityFilters) source.activityFilter().first() else null to null
-            source.activity(chosen, user = user, via = via)
+            // Who, which device, when and the search, where the server can filter by them (activity_filters_2)
+            val filters = source.activityFilters().first()
+            val asked = com.basil.grocyscanner.domain.model.Activity.query(chosen, filters, _activity.value.query, _features.value.activityFilters2)
+            source.activity(asked)
                 .onSuccess { page ->
                     _activity.update {
                         it.copy(
@@ -360,8 +364,8 @@ class MoreController(
                             isLoading = false,
                             loadingMore = false,
                             chosen = chosen,
-                            user = user,
-                            via = via,
+                            filters = filters,
+                            asked = asked,
                             people = page.people,
                             devices = page.devices,
                         )
@@ -382,8 +386,7 @@ class MoreController(
         if (before.loadingMore || needsServer("Showing older activity")) return
         _activity.update { it.copy(loadingMore = true) }
         scope.launch {
-            val filters = _features.value.activityFilters
-            source.activity(before.chosen, next, before.user.takeIf { filters }, before.via.takeIf { filters })
+            source.activity(before.asked, next)
                 .onSuccess { page ->
                     _activity.update { s ->
                         // A reload since then (another filter, say) wins over this page
@@ -397,10 +400,16 @@ class MoreController(
         }
     }
 
-    /** A source's chip tapped ([id] null for All): the timeline shows the sources picked, kept on this device. */
-    fun pickActivitySource(id: String?) {
-        val s = _activity.value
-        val chosen = com.basil.grocyscanner.domain.model.Activity.toggle(s.picked, id, s.sources, s.reviewing)
+    /** Opening Activity: a new visit starts with an empty search, then loads. */
+    fun openActivity() {
+        activityTyping?.cancel()
+        _activity.update { it.copy(query = "") }
+        loadActivity()
+    }
+
+    /** Module's dialog shown: the modules ticked (every one is all of them), kept on this device. */
+    fun setActivityModules(ticked: List<String>) {
+        val chosen = com.basil.grocyscanner.domain.model.Activity.modules(ticked, _activity.value.sources)
         _activity.update { it.copy(chosen = chosen, reviewing = false) }
         scope.launch {
             source.setActivitySources(chosen)
@@ -408,22 +417,36 @@ class MoreController(
         }
     }
 
-    /** Activity's by-whom picker: [user] a users.id, null for anyone; kept on this device. */
-    fun pickActivityUser(user: Int?) {
-        if (_activity.value.user == user) return
-        _activity.update { it.copy(user = user) }
+    /** Who's, Device's or When's dialog shown: kept on this device. */
+    fun setActivityFilters(filters: com.basil.grocyscanner.domain.model.ActivityFilters) {
+        _activity.update { it.copy(filters = filters, reviewing = false) }
         scope.launch {
-            source.setActivityUser(user)
+            source.setActivityFilters(filters)
             loadActivity()
         }
     }
 
-    /** Activity's by-device picker: [via] a device's label, null for any device; kept on this device. */
-    fun pickActivityDevice(via: String?) {
-        if (_activity.value.via == via) return
-        _activity.update { it.copy(via = via) }
+    /** Clear: every filter and the search off. */
+    fun clearActivityFilters() {
+        activityTyping?.cancel()
+        val none = com.basil.grocyscanner.domain.model.ActivityFilters()
+        _activity.update { it.copy(chosen = emptyList(), filters = none, query = "", reviewing = false) }
         scope.launch {
-            source.setActivityVia(via)
+            source.setActivitySources(emptyList())
+            source.setActivityFilters(none)
+            loadActivity()
+        }
+    }
+
+    private var activityTyping: Job? = null
+
+    /** The search box: a new feed from the top once typing pauses. */
+    fun setActivityQuery(query: String) {
+        if (_activity.value.query == query) return
+        _activity.update { it.copy(query = query) }
+        activityTyping?.cancel()
+        activityTyping = scope.launch {
+            delay(350)
             loadActivity()
         }
     }

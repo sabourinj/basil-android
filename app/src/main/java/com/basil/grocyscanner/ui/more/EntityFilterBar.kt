@@ -3,12 +3,14 @@ package com.basil.grocyscanner.ui.more
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
@@ -113,7 +115,6 @@ private fun FilterDialog(field: UserField, current: EntityFilter?, onDismiss: ()
     var preset by remember { mutableStateOf((current as? EntityFilter.Dates)?.preset) }
     var from by remember { mutableStateOf((current as? EntityFilter.Dates)?.from) }
     var to by remember { mutableStateOf((current as? EntityFilter.Dates)?.to) }
-    var picking by remember { mutableStateOf<String?>(null) }
     val chosen: () -> EntityFilter? = {
         when {
             isList -> picked.takeIf { it.isNotEmpty() }?.let { EntityFilter.Choices(it) }
@@ -122,74 +123,118 @@ private fun FilterDialog(field: UserField, current: EntityFilter?, onDismiss: ()
             else -> preset?.let { EntityFilter.Dates(it) }
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Filter by ${field.label.lowercase()}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                when {
-                    isList -> {
-                        Text(
-                            if (field.picksMany) "Items with any of these" else "Items with one of these",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        // None, for items with nothing picked, set apart from the choices
-                        val none = EntityFilters.NONE
-                        FilterChip(
-                            selected = none in picked,
-                            onClick = { picked = if (none in picked) picked - none else picked + none },
-                            label = { Text("None") },
-                            modifier = Modifier.testTag("entity_filter_none"),
-                        )
-                        HorizontalDivider()
-                        // Choices the field no longer offers stay while they're picked, so they can be unpicked
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val offered = field.choices
-                            (offered + picked.filter { p -> p != none && offered.none { it.first == p } }.map { it to field.choiceLabel(it) }).forEach { (c, shown) ->
-                                FilterChip(
-                                    selected = c in picked,
-                                    onClick = { picked = if (c in picked) picked - c else picked + c },
-                                    label = { Text(shown) },
-                                    modifier = Modifier.testTag("entity_filter_choice_$c"),
-                                )
-                            }
-                        }
-                    }
-                    field.type == UserField.CHECKBOX -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(null to "Any", true to "Yes", false to "No").forEach { (v, label) ->
-                            FilterChip(selected = yes == v, onClick = { yes = v }, label = { Text(label) }, modifier = Modifier.testTag("entity_filter_yn_$label"))
-                        }
-                    }
-                    else -> {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = preset == null, onClick = { preset = null }, label = { Text("Any") })
-                            DatePreset.entries.forEach { p ->
-                                FilterChip(selected = preset == p, onClick = { preset = p }, label = { Text(p.label) }, modifier = Modifier.testTag("entity_filter_date_${p.key}"))
-                            }
-                        }
-                        if (preset == DatePreset.RANGE) {
-                            val fmt = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { picking = "from" }, modifier = Modifier.weight(1f)) {
-                                    Text(from?.let { "From ${it.format(fmt)}" } ?: "From", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                OutlinedButton(onClick = { picking = "to" }, modifier = Modifier.weight(1f)) {
-                                    Text(to?.let { "To ${it.format(fmt)}" } ?: "To", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    }
+    FilterDialogFrame(
+        title = "Filter by ${field.label.lowercase()}",
+        onDismiss = onDismiss,
+        onClear = { onApply(null) },
+        onShow = { onApply(chosen()) },
+    ) {
+        when {
+            isList -> {
+                val none = EntityFilters.NONE
+                // Choices the field no longer offers stay while they're picked, so they can be unpicked
+                val offered = field.choices
+                FilterTicks(
+                    note = if (field.picksMany) "Items with any of these" else "Items with one of these",
+                    none = none to "None",
+                    choices = offered + picked.filter { p -> p != none && offered.none { it.first == p } }.map { it to field.choiceLabel(it) },
+                    picked = picked,
+                    onToggle = { c -> picked = if (c in picked) picked - c else picked + c },
+                )
+            }
+            field.type == UserField.CHECKBOX -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(null to "Any", true to "Yes", false to "No").forEach { (v, label) ->
+                    FilterChip(selected = yes == v, onClick = { yes = v }, label = { Text(label) }, modifier = Modifier.testTag("entity_filter_yn_$label"))
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { onApply(chosen()) }, modifier = Modifier.testTag("entity_filter_show")) { Text("Show") } },
-        dismissButton = { TextButton(onClick = { onApply(null) }) { Text("Clear") } },
+            else -> {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = preset == null, onClick = { preset = null }, label = { Text("Any") })
+                    DatePreset.entries.forEach { p ->
+                        FilterChip(selected = preset == p, onClick = { preset = p }, label = { Text(p.label) }, modifier = Modifier.testTag("entity_filter_date_${p.key}"))
+                    }
+                }
+                if (preset == DatePreset.RANGE) FilterRange(from, to, onFrom = { from = it }, onTo = { to = it })
+            }
+        }
+    }
+}
+
+/**
+ * A filter's dialog, as a custom list has it (and Activity, the same way): [title], what to pick, and Clear
+ * and Show. [tag] names its Show button ("<tag>_show").
+ */
+@Composable
+internal fun FilterDialogFrame(
+    title: String,
+    onDismiss: () -> Unit,
+    onClear: () -> Unit,
+    onShow: () -> Unit,
+    tag: String = "entity_filter",
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp), content = content) },
+        confirmButton = { TextButton(onClick = onShow, modifier = Modifier.testTag("${tag}_show")) { Text("Show") } },
+        dismissButton = { TextButton(onClick = onClear, modifier = Modifier.testTag("${tag}_clear")) { Text("Clear") } },
     )
+}
+
+/**
+ * Choices to tick, several at once: [none] (its value to its label), for items with nothing, set apart above
+ * a divider, then [choices] (value to label). Tagged "<tag>_none" and "<tag>_choice_<value>".
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FilterTicks(
+    note: String,
+    none: Pair<String, String>?,
+    choices: List<Pair<String, String>>,
+    picked: Set<String>,
+    onToggle: (String) -> Unit,
+    tag: String = "entity_filter",
+) {
+    Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (none != null) {
+        FilterChip(
+            selected = none.first in picked,
+            onClick = { onToggle(none.first) },
+            label = { Text(none.second) },
+            modifier = Modifier.testTag("${tag}_none"),
+        )
+        HorizontalDivider()
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        choices.forEach { (c, shown) ->
+            FilterChip(
+                selected = c in picked,
+                onClick = { onToggle(c) },
+                label = { Text(shown) },
+                modifier = Modifier.testTag("${tag}_choice_$c"),
+            )
+        }
+    }
+}
+
+/** Between…'s ends: From and To, each picked from a calendar, either left open. */
+@Composable
+internal fun FilterRange(from: LocalDate?, to: LocalDate?, onFrom: (LocalDate?) -> Unit, onTo: (LocalDate?) -> Unit) {
+    var picking by remember { mutableStateOf<String?>(null) }
+    val fmt = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { picking = "from" }, modifier = Modifier.weight(1f)) {
+            Text(from?.let { "From ${it.format(fmt)}" } ?: "From", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        OutlinedButton(onClick = { picking = "to" }, modifier = Modifier.weight(1f)) {
+            Text(to?.let { "To ${it.format(fmt)}" } ?: "To", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
     picking?.let { which ->
         DayPicker(
             initial = (if (which == "from") from else to) ?: LocalDate.now(),
-            onPick = { day -> if (which == "from") from = day else to = day; picking = null },
+            onPick = { day -> if (which == "from") onFrom(day) else onTo(day); picking = null },
             onDismiss = { picking = null },
         )
     }

@@ -284,7 +284,7 @@ fun BasilShell(
             MorePage.CHORES -> viewModel.more.loadChores()
             MorePage.ENTITY -> entityId?.let { viewModel.more.loadItems(it) }
             MorePage.DASHBOARDS -> viewModel.more.loadDashboard()
-            MorePage.ACTIVITY -> viewModel.more.loadActivity()
+            MorePage.ACTIVITY -> viewModel.more.openActivity()
         }
     }
     // A tab this user can't see (a module set to None, or Scan without Edit on Stock) opens the first they can
@@ -850,10 +850,11 @@ fun BasilShell(
                                         reviews = features.recentPage,
                                         reviewCount = recent.count,
                                         sourceIcon = { id -> navItems.firstOrNull { it.id == "entity/" + id.removePrefix("entity:") }?.selectedIcon },
-                                        onSource = viewModel.more::pickActivitySource,
-                                        who = features.activityFilters,
-                                        onUser = viewModel.more::pickActivityUser,
-                                        onDevice = viewModel.more::pickActivityDevice,
+                                        more = features.activityFilters2,
+                                        onModules = viewModel.more::setActivityModules,
+                                        onFilters = viewModel.more::setActivityFilters,
+                                        onClear = viewModel.more::clearActivityFilters,
+                                        onQuery = viewModel.more::setActivityQuery,
                                         onReview = viewModel.more::toggleNeedsALook,
                                         onOlder = viewModel.more::loadOlderActivity,
                                         onUndo = if (stockEdit) viewModel.more::undoActivity else null,
