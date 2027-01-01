@@ -134,6 +134,7 @@ class GrocyHouseholdSource(
             shoppingNoteDetails = info?.shoppingNoteDetails == true,
             productReview = info?.productReview == true,
             activity = info?.activity == true,
+            activityFilters = info?.activityFilters == true,
             basilServer = info?.server != null,
             actAs = info?.actAs == true,
             myUserId = me,
@@ -445,10 +446,26 @@ class GrocyHouseholdSource(
 
     // ------------------------------------------------------------------ Activity
 
-    /** A page of Activity: [sources] empty for all the caller may see, [before] the last page's next. */
-    suspend fun activity(sources: List<String>, before: String? = null): Result<com.basil.grocyscanner.domain.model.ActivityPage> = call { api ->
-        com.basil.grocyscanner.domain.model.Activity.from(api.getActivity(sources, before))
+    /**
+     * A page of Activity: [sources] empty for all the caller may see, [user] and [via] null for anyone and any
+     * device, [before] the last page's next.
+     */
+    suspend fun activity(
+        sources: List<String>,
+        before: String? = null,
+        user: Int? = null,
+        via: String? = null,
+    ): Result<com.basil.grocyscanner.domain.model.ActivityPage> = call { api ->
+        com.basil.grocyscanner.domain.model.Activity.from(api.getActivity(sources, before, user, via))
     }
+
+    /** Activity's who and which device: this device's only, like its sources. */
+    fun activityFilter(): kotlinx.coroutines.flow.Flow<Pair<Int?, String?>> =
+        settingsStore.settingsFlow.map { it.activityUser to it.activityVia }.distinctUntilChanged()
+
+    suspend fun setActivityUser(user: Int?) = settingsStore.setActivityUser(user)
+
+    suspend fun setActivityVia(via: String?) = settingsStore.setActivityVia(via)
 
     /** Activity's sources picked at the top: this device's only, as Basil Web keeps them in its browser. */
     fun activitySources(): kotlinx.coroutines.flow.Flow<List<String>> =

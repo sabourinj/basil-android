@@ -12,6 +12,9 @@ import java.util.Locale
 /** A source Activity can show: products, stock, shopping, recipes, meal_plan, chores, entity:{id}, admin. */
 data class ActivitySource(val id: String, val label: String)
 
+/** Someone Activity can be filtered by (activity_filters): a person, or a service account after them. */
+data class ActivityPerson(val id: Int, val name: String)
+
 /** One thing that happened (Basil Server's /basil/activity), in the words the server gives it. */
 data class ActivityEntry(
     val id: String,
@@ -32,12 +35,18 @@ data class ActivityEntry(
     val bookingId: Int? get() = id.removePrefix("stock_log:").takeIf { it != id }?.toIntOrNull()
 }
 
-/** A page of Activity: the sources this user may see, newest first, the cursor for older ones and To review's count. */
+/**
+ * A page of Activity: the sources this user may see, newest first, the cursor for older ones and To review's count,
+ * and who and which devices it can be filtered by (activity_filters). With a filter a page can be short, or
+ * empty, while [next] is still set: the server stops looking after so many entries.
+ */
 data class ActivityPage(
     val sources: List<ActivitySource>,
     val items: List<ActivityEntry>,
     val next: String?,
     val waiting: Int?,
+    val people: List<ActivityPerson> = emptyList(),
+    val devices: List<String> = emptyList(),
 )
 
 /** Activity's words and rules, as Basil Web's activity.js has them. */
@@ -48,6 +57,8 @@ object Activity {
         items = dto.items.map(::entry),
         next = dto.next?.takeIf { it.isNotBlank() },
         waiting = dto.waiting,
+        people = dto.people.map { ActivityPerson(it.id, it.name.ifBlank { "User ${it.id}" }) },
+        devices = dto.devices.filter { it.isNotBlank() }.distinct(),
     )
 
     private fun entry(dto: ActivityItemDto) = ActivityEntry(
@@ -123,6 +134,30 @@ object Activity {
     /** Whether Undo shows on [entry]: a stock change that stands (sabourinj/Basil#20), for someone with Edit on Stock. */
     fun undoable(entry: ActivityEntry, canEditStock: Boolean): Boolean =
         canEditStock && entry.source == "stock" && !entry.undone && (entry.transactionId != null || entry.bookingId != null)
+
+    /** The by-whom picker's label: "Anyone", or the one picked (by their id where the list no longer has them). */
+    fun personLabel(user: Int?, people: List<ActivityPerson>): String =
+        user?.let { id -> people.firstOrNull { it.id == id }?.name ?: "User $id" } ?: "Anyone"
+
+    /** The by-device picker's label: "Any device", or the one picked. */
+    fun deviceLabel(via: String?): String = via?.takeIf { it.isNotBlank() } ?: "Any device"
+
+    /**
+     * The devices to offer: the server's, with the one picked kept in so it can be seen and cleared even when
+     * the server no longer lists it.
+     */
+    fun deviceChoices(via: String?, devices: List<String>): List<String> =
+        if (via.isNullOrBlank() || via in devices) devices else devices + via
+
+    /** The people to offer, with the one picked kept in the same way. */
+    fun personChoices(user: Int?, people: List<ActivityPerson>): List<ActivityPerson> =
+        if (user == null || people.any { it.id == user }) people else people + ActivityPerson(user, personLabel(user, people))
+
+    /**
+     * Whether a page that came back [empty] with [next] still set should be followed on its own: once after a
+     * (re)load, so a filter that matched nothing in the newest entries looks further back before saying so.
+     */
+    fun followOn(empty: Boolean, next: String?): Boolean = empty && next != null
 
     /** The To review chip. */
     fun reviewLabel(count: Int): String = if (count > 0) "To review ($count)" else "To review"
