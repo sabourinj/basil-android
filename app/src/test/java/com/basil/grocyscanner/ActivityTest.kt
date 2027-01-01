@@ -5,8 +5,12 @@ import com.basil.grocyscanner.data.remote.GrocyFeatures
 import com.basil.grocyscanner.data.remote.GrocyJson
 import com.basil.grocyscanner.data.remote.GrocySystemInfoDto
 import com.basil.grocyscanner.data.remote.activityQuery
-import com.basil.grocyscanner.domain.model.ActivityPerson
 import com.basil.grocyscanner.domain.model.Activity
+import com.basil.grocyscanner.domain.model.ActivityDays
+import com.basil.grocyscanner.domain.model.ActivityFilters
+import com.basil.grocyscanner.domain.model.ActivityPerson
+import com.basil.grocyscanner.domain.model.ActivityQuery
+import com.basil.grocyscanner.domain.model.ActivityWhen
 import com.basil.grocyscanner.domain.model.ActivitySource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,15 +71,12 @@ class ActivityTest {
     }
 
     @Test
-    fun `the chips pick sources, every one of them being All`() {
+    fun `Module's ticks are kept, every one of them being all`() {
         val sources = listOf(ActivitySource("stock", "Stock"), ActivitySource("chores", "Chores"), ActivitySource("admin", "Admin"))
-        assertEquals(listOf("stock"), Activity.toggle(emptyList(), "stock", sources, reviewing = false))
-        assertEquals(listOf("stock", "chores"), Activity.toggle(listOf("stock"), "chores", sources, reviewing = false))
-        assertEquals(listOf("stock"), Activity.toggle(listOf("stock", "chores"), "chores", sources, reviewing = false))
-        assertEquals(emptyList<String>(), Activity.toggle(listOf("stock", "chores"), "admin", sources, reviewing = false))
-        assertEquals(emptyList<String>(), Activity.toggle(listOf("stock"), null, sources, reviewing = false))
-        // From To review a source opens on its own
-        assertEquals(listOf("admin"), Activity.toggle(listOf("stock", "chores"), "admin", sources, reviewing = true))
+        assertEquals(listOf("stock"), Activity.modules(listOf("stock"), sources))
+        assertEquals(listOf("chores", "stock"), Activity.modules(listOf("chores", "stock", "chores"), sources))
+        assertEquals(emptyList<String>(), Activity.modules(listOf("stock", "chores", "admin"), sources))
+        assertEquals(emptyList<String>(), Activity.modules(emptyList(), sources))
         // One kept from before that this user can no longer see drops out
         assertEquals(listOf("stock"), Activity.picked(listOf("stock", "recipes"), sources))
     }
@@ -140,34 +141,114 @@ class ActivityTest {
     }
 
     @Test
-    fun `the query carries who and which device with the sources and the page`() {
-        assertEquals(emptyList<Pair<String, String>>(), activityQuery(emptyList(), null))
+    fun `the query repeats each person and device, with none for no one and no device`() {
+        assertEquals(emptyList<Pair<String, String>>(), activityQuery(ActivityQuery(), null))
         assertEquals(
-            listOf("sources" to "stock,chores", "user" to "2", "via" to "Basil Capture · Kitchen", "before" to "2026-12-22 19:30:00|chores_log:5"),
-            activityQuery(listOf("stock", "chores"), "2026-12-22 19:30:00|chores_log:5", user = 2, via = "Basil Capture · Kitchen"),
+            listOf(
+                "sources" to "stock,chores",
+                "user" to "2",
+                "user" to "none",
+                "via" to "Basil Web",
+                "via" to "Basil Capture · Kitchen",
+                "via_none" to "1",
+                "since" to "2026-12-18",
+                "until" to "2026-12-24",
+                "q" to "milk",
+                "before" to "2026-12-22 19:30:00|chores_log:5",
+            ),
+            activityQuery(
+                ActivityQuery(
+                    sources = listOf("stock", "chores"),
+                    users = listOf("2", "none"),
+                    vias = listOf("Basil Web", "none", "Basil Capture · Kitchen"),
+                    since = LocalDate.of(2026, 12, 18),
+                    until = LocalDate.of(2026, 12, 24),
+                    words = "  milk ",
+                ),
+                "2026-12-22 19:30:00|chores_log:5",
+            ),
         )
-        assertEquals(listOf("via" to "School menus"), activityQuery(emptyList(), null, via = "School menus"))
-        assertEquals(listOf("user" to "9", "before" to "x"), activityQuery(emptyList(), "x", user = 9, via = " "))
-        // As the client sends it: spaces, the dot and a "+" in a key's name all encoded
+        // No device alone is via_none, with no via; blank words are left out
+        assertEquals(listOf("via_none" to "1"), activityQuery(ActivityQuery(vias = listOf("none"), words = "  "), null))
+        assertEquals(listOf("user" to "none", "before" to "x"), activityQuery(ActivityQuery(users = listOf("none")), "x"))
+        // As the client sends it: spaces, the dot and a "+" in a key's name all encoded, each value its own
         val url = io.ktor.http.URLBuilder("https://basil.test/api/basil/activity").apply {
-            activityQuery(emptyList(), null, via = "Basil Capture · Kitchen+1").forEach { (k, v) -> parameters.append(k, v) }
+            activityQuery(ActivityQuery(users = listOf("2", "9"), vias = listOf("Basil Capture · Kitchen+1")), null).forEach { (k, v) -> parameters.append(k, v) }
         }.buildString()
-        assertEquals("https://basil.test/api/basil/activity?via=Basil+Capture+%C2%B7+Kitchen%2B1", url.replace("%20", "+"))
+        assertEquals("https://basil.test/api/basil/activity?user=2&user=9&via=Basil+Capture+%C2%B7+Kitchen%2B1", url.replace("%20", "+"))
     }
 
     @Test
-    fun `the pickers say Anyone and Any device, or the one picked`() {
-        val people = listOf(ActivityPerson(2, "Sam"), ActivityPerson(1, "Alex"))
-        assertEquals("Anyone", Activity.personLabel(null, people))
-        assertEquals("Alex", Activity.personLabel(1, people))
-        assertEquals("User 7", Activity.personLabel(7, people))
-        assertEquals("Any device", Activity.deviceLabel(null))
-        assertEquals("School menus", Activity.deviceLabel("School menus"))
-        // One picked that the server no longer lists stays on offer, so it can be seen and cleared
-        assertEquals(people, Activity.personChoices(1, people))
-        assertEquals(people + ActivityPerson(7, "User 7"), Activity.personChoices(7, people))
-        assertEquals(listOf("Basil Web"), Activity.deviceChoices(null, listOf("Basil Web")))
-        assertEquals(listOf("Basil Web", "Old phone"), Activity.deviceChoices("Old phone", listOf("Basil Web")))
+    fun `When's days for each span`() {
+        val today = LocalDate.of(2026, 12, 24)
+        assertEquals(null to null, Activity.whenDays(null, today))
+        assertEquals(today to today, Activity.whenDays(ActivityDays(ActivityWhen.TODAY), today))
+        assertEquals(LocalDate.of(2026, 12, 18) to today, Activity.whenDays(ActivityDays(ActivityWhen.LAST_7), today))
+        assertEquals(LocalDate.of(2026, 11, 25) to today, Activity.whenDays(ActivityDays(ActivityWhen.LAST_30), today))
+        assertEquals(LocalDate.of(2026, 1, 1) to today, Activity.whenDays(ActivityDays(ActivityWhen.THIS_YEAR), today))
+        val from = LocalDate.of(2026, 12, 1)
+        assertEquals(from to null, Activity.whenDays(ActivityDays(ActivityWhen.RANGE, from), today))
+        assertEquals(null to from, Activity.whenDays(ActivityDays(ActivityWhen.RANGE, to = from), today))
+        // Between's days come in order; neither set is any time
+        assertEquals(ActivityDays(ActivityWhen.RANGE, from, today), Activity.range(today, from))
+        assertNull(Activity.range(null, null))
+    }
+
+    @Test
+    fun `the query has who, device, days and words only where the server filters by them`() {
+        val today = LocalDate.of(2026, 12, 24)
+        val filters = ActivityFilters(users = listOf("2"), vias = listOf("none"), days = ActivityDays(ActivityWhen.TODAY))
+        assertEquals(
+            ActivityQuery(listOf("stock"), listOf("2"), listOf("none"), today, today, "milk"),
+            Activity.query(listOf("stock"), filters, " milk ", more = true, today = today),
+        )
+        assertEquals(ActivityQuery(listOf("stock")), Activity.query(listOf("stock"), filters, "milk", more = false, today = today))
+        assertTrue(Activity.filtering(emptyList(), filters, more = true))
+        assertFalse(Activity.filtering(emptyList(), filters, more = false))
+        assertTrue(Activity.filtering(listOf("stock"), ActivityFilters(), more = false))
+        assertFalse(Activity.filtering(emptyList(), ActivityFilters(), more = true))
+    }
+
+    @Test
+    fun `a set chip names two, then how many more`() {
+        val people = listOf(ActivityPerson(2, "Sam"), ActivityPerson(1, "Alex"), ActivityPerson(9, "Kitchen tablet"))
+        assertEquals("Who", Activity.chip("Who", Activity.whoText(emptyList(), people)))
+        assertEquals("Who: Sam, No one", Activity.chip("Who", Activity.whoText(listOf("2", "none"), people)))
+        assertEquals("Who: Alex, Sam +1", Activity.chip("Who", Activity.whoText(listOf("1", "2", "9"), people)))
+        assertEquals("Device: No device", Activity.chip("Device", Activity.deviceText(listOf("none"), listOf("Basil Web"))))
+        assertEquals("Device: Basil Web, Old phone", Activity.chip("Device", Activity.deviceText(listOf("Basil Web", "Old phone"), listOf("Basil Web"))))
+        val sources = listOf(ActivitySource("stock", "Stock"), ActivitySource("chores", "Chores"))
+        assertEquals("Module: Chores", Activity.chip("Module", Activity.moduleText(listOf("chores"), sources)))
+        assertEquals("When: Last 7 days", Activity.chip("When", Activity.whenText(ActivityDays(ActivityWhen.LAST_7), Locale.US)))
+        assertEquals("When", Activity.chip("When", Activity.whenText(null, Locale.US)))
+        assertEquals("Dec 1, 2026 – Dec 24, 2026", Activity.whenText(ActivityDays(ActivityWhen.RANGE, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 24)), Locale.US))
+        assertEquals("From Dec 1, 2026", Activity.whenText(ActivityDays(ActivityWhen.RANGE, LocalDate.of(2026, 12, 1)), Locale.US))
+        assertEquals("Until Dec 1, 2026", Activity.whenText(ActivityDays(ActivityWhen.RANGE, to = LocalDate.of(2026, 12, 1)), Locale.US))
+    }
+
+    @Test
+    fun `a value picked that the server no longer lists stays, to be unticked`() {
+        val people = listOf(ActivityPerson(2, "Sam"))
+        assertEquals(listOf("2" to "Sam"), Activity.personChoices(listOf("2", "none"), people))
+        assertEquals(listOf("2" to "Sam", "7" to "Someone removed"), Activity.personChoices(listOf("7"), people))
+        assertEquals(listOf("Basil Web" to "Basil Web", "Old phone" to "Old phone"), Activity.deviceChoices(listOf("none", "Old phone"), listOf("Basil Web")))
+        val sources = listOf(ActivitySource("stock", "Stock"))
+        assertEquals(listOf("stock" to "Stock", "recipes" to "recipes"), Activity.moduleChoices(listOf("recipes"), sources))
+    }
+
+    @Test
+    fun `the filters are kept as Basil Web keeps them, and the first pickers carry over`() {
+        val filters = ActivityFilters(listOf("2", "none"), listOf("Basil Web"), ActivityDays(ActivityWhen.RANGE, LocalDate.of(2026, 12, 1)))
+        val saved = Activity.encodeFilters(filters)
+        assertEquals("""{"users":["2","none"],"vias":["Basil Web"],"when":{"preset":"range","from":"2026-12-01"}}""", saved)
+        assertEquals(filters, Activity.decodeFilters(saved))
+        assertEquals(ActivityFilters(days = ActivityDays(ActivityWhen.LAST_30)), Activity.decodeFilters("""{"when":{"preset":"last30"}}"""))
+        assertEquals("{}", Activity.encodeFilters(ActivityFilters()))
+        // Nothing kept yet: the one person and device PR #149's pickers kept
+        assertEquals(ActivityFilters(listOf("7"), listOf("Basil Web")), Activity.decodeFilters(null, 7, "Basil Web"))
+        assertEquals(ActivityFilters(), Activity.decodeFilters(null))
+        // Once kept, those are left behind; an unknown span is any time
+        assertEquals(ActivityFilters(), Activity.decodeFilters("""{"when":{"preset":"decade"}}""", 7, "Basil Web"))
     }
 
     @Test
@@ -181,10 +262,10 @@ class ActivityTest {
     }
 
     @Test
-    fun `the pickers show on a server that filters by who and device`() {
-        val info = GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"server": {"name": "basil-server", "features": ["activity", "activity_filters"]}}""")
-        assertTrue(info.activityFilters)
-        assertFalse(GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"server": {"name": "basil-server", "features": ["activity"]}}""").activityFilters)
-        assertFalse(GrocyJson.decodeFromString<GrocySystemInfoDto>("""{}""").activityFilters)
+    fun `the new filters show on a server that has activity_filters_2`() {
+        val info = GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"server": {"name": "basil-server", "features": ["activity", "activity_filters", "activity_filters_2"]}}""")
+        assertTrue(info.activityFilters2)
+        assertFalse(GrocyJson.decodeFromString<GrocySystemInfoDto>("""{"server": {"name": "basil-server", "features": ["activity", "activity_filters"]}}""").activityFilters2)
+        assertFalse(GrocyJson.decodeFromString<GrocySystemInfoDto>("""{}""").activityFilters2)
     }
 }

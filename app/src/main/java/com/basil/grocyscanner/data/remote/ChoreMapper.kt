@@ -68,6 +68,8 @@ data class GrocyFeatures(
     val activity: Boolean = false,
     // Basil Server: Activity filtered by who and which device (activity_filters)
     val activityFilters: Boolean = false,
+    // Basil Server 0.8.50: Activity's filters as a custom list's, with a search (activity_filters_2)
+    val activityFilters2: Boolean = false,
     // Grocy's several shopping lists (FEATURE_FLAG_SHOPPINGLIST_MULTIPLE_LISTS) and stores with prices
     // (FEATURE_FLAG_STOCK_PRICE_TRACKING): Settings lists them, as Basil Web does
     val multipleLists: Boolean = true,

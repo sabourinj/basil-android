@@ -135,6 +135,7 @@ class GrocyHouseholdSource(
             productReview = info?.productReview == true,
             activity = info?.activity == true,
             activityFilters = info?.activityFilters == true,
+            activityFilters2 = info?.activityFilters2 == true,
             basilServer = info?.server != null,
             actAs = info?.actAs == true,
             myUserId = me,
@@ -446,26 +447,19 @@ class GrocyHouseholdSource(
 
     // ------------------------------------------------------------------ Activity
 
-    /**
-     * A page of Activity: [sources] empty for all the caller may see, [user] and [via] null for anyone and any
-     * device, [before] the last page's next.
-     */
+    /** A page of Activity, as [query] narrows it; [before] the last page's next. */
     suspend fun activity(
-        sources: List<String>,
+        query: com.basil.grocyscanner.domain.model.ActivityQuery,
         before: String? = null,
-        user: Int? = null,
-        via: String? = null,
     ): Result<com.basil.grocyscanner.domain.model.ActivityPage> = call { api ->
-        com.basil.grocyscanner.domain.model.Activity.from(api.getActivity(sources, before, user, via))
+        com.basil.grocyscanner.domain.model.Activity.from(api.getActivity(query, before))
     }
 
-    /** Activity's who and which device: this device's only, like its sources. */
-    fun activityFilter(): kotlinx.coroutines.flow.Flow<Pair<Int?, String?>> =
-        settingsStore.settingsFlow.map { it.activityUser to it.activityVia }.distinctUntilChanged()
+    /** Activity's who, which device and when: this device's only, like its sources. */
+    fun activityFilters(): kotlinx.coroutines.flow.Flow<com.basil.grocyscanner.domain.model.ActivityFilters> =
+        settingsStore.settingsFlow.map { it.activityFilters }.distinctUntilChanged()
 
-    suspend fun setActivityUser(user: Int?) = settingsStore.setActivityUser(user)
-
-    suspend fun setActivityVia(via: String?) = settingsStore.setActivityVia(via)
+    suspend fun setActivityFilters(filters: com.basil.grocyscanner.domain.model.ActivityFilters) = settingsStore.setActivityFilters(filters)
 
     /** Activity's sources picked at the top: this device's only, as Basil Web keeps them in its browser. */
     fun activitySources(): kotlinx.coroutines.flow.Flow<List<String>> =

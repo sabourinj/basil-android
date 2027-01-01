@@ -8,12 +8,53 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /** A source Activity can show: products, stock, shopping, recipes, meal_plan, chores, entity:{id}, admin. */
 data class ActivitySource(val id: String, val label: String)
 
-/** Someone Activity can be filtered by (activity_filters): a person, or a service account after them. */
+/** Someone Activity can be filtered by (activity_filters_2): a person, or a service account after them. */
 data class ActivityPerson(val id: Int, val name: String)
+
+/** When's spans (activity_filters_2); [key] is how Basil Web keeps it. */
+enum class ActivityWhen(val key: String, val label: String) {
+    TODAY("today", "Today"),
+    LAST_7("last7", "Last 7 days"),
+    LAST_30("last30", "Last 30 days"),
+    THIS_YEAR("year", "This year"),
+    RANGE("range", "Between…"),
+}
+
+/** When, as picked: a span, or for [ActivityWhen.RANGE] the days [from] to [to], either open. */
+data class ActivityDays(val preset: ActivityWhen, val from: LocalDate? = null, val to: LocalDate? = null)
+
+/**
+ * Who, which device and when (activity_filters_2), as this device keeps them: [users] users.id as text and
+ * [vias] device labels, each with [Activity.NONE] for entries with no one or no device; [days] null for any time.
+ */
+data class ActivityFilters(
+    val users: List<String> = emptyList(),
+    val vias: List<String> = emptyList(),
+    val days: ActivityDays? = null,
+) {
+    val isEmpty: Boolean get() = users.isEmpty() && vias.isEmpty() && days == null
+}
+
+/** What a page of Activity is asked for: the server's sources, user, via, via_none, since, until and q. */
+data class ActivityQuery(
+    val sources: List<String> = emptyList(),
+    val users: List<String> = emptyList(),
+    val vias: List<String> = emptyList(),
+    val since: LocalDate? = null,
+    val until: LocalDate? = null,
+    val words: String = "",
+)
 
 /** One thing that happened (Basil Server's /basil/activity), in the words the server gives it. */
 data class ActivityEntry(
@@ -37,7 +78,7 @@ data class ActivityEntry(
 
 /**
  * A page of Activity: the sources this user may see, newest first, the cursor for older ones and To review's count,
- * and who and which devices it can be filtered by (activity_filters). With a filter a page can be short, or
+ * and who and which devices it can be filtered by (activity_filters_2). With a filter a page can be short, or
  * empty, while [next] is still set: the server stops looking after so many entries.
  */
 data class ActivityPage(
@@ -117,41 +158,136 @@ object Activity {
     /** The sources picked of the ones this user may see; none picked is all of them. */
     fun picked(saved: List<String>, sources: List<ActivitySource>): List<String> = saved.filter { id -> sources.any { it.id == id } }
 
-    /**
-     * The sources picked once [id]'s chip is tapped (null for All). From To review a source opens on its own;
-     * otherwise it's added or taken away. Picking every one is All.
-     */
-    fun toggle(picked: List<String>, id: String?, sources: List<ActivitySource>, reviewing: Boolean): List<String> {
-        val chosen = when {
-            id == null -> emptyList()
-            reviewing -> listOf(id)
-            id in picked -> picked - id
-            else -> picked + id
-        }
-        return if (chosen.size == sources.size) emptyList() else chosen
+    /** The modules ticked in Module's dialog, as kept: every one of them is the same as none. */
+    fun modules(ticked: List<String>, sources: List<ActivitySource>): List<String> {
+        val chosen = ticked.distinct()
+        return if (chosen.size == moduleChoices(chosen, sources).size) emptyList() else chosen
     }
 
     /** Whether Undo shows on [entry]: a stock change that stands (sabourinj/Basil#20), for someone with Edit on Stock. */
     fun undoable(entry: ActivityEntry, canEditStock: Boolean): Boolean =
         canEditStock && entry.source == "stock" && !entry.undone && (entry.transactionId != null || entry.bookingId != null)
 
-    /** The by-whom picker's label: "Anyone", or the one picked (by their id where the list no longer has them). */
-    fun personLabel(user: Int?, people: List<ActivityPerson>): String =
-        user?.let { id -> people.firstOrNull { it.id == id }?.name ?: "User $id" } ?: "Anyone"
+    // ---- Who, Device and When (activity_filters_2), as Basil Web's activity.js has them
 
-    /** The by-device picker's label: "Any device", or the one picked. */
-    fun deviceLabel(via: String?): String = via?.takeIf { it.isNotBlank() } ?: "Any device"
+    /** None: entries with no one, or with no device. */
+    const val NONE = "none"
+
+    /** The label None has in Who's and Device's dialogs and chips. */
+    fun noneLabel(who: Boolean): String = if (who) "No one" else "No device"
+
+    /** A set chip's words: "Who: Sam, No one", or just the chip's name while it's off. */
+    fun chip(label: String, text: String): String = if (text.isEmpty()) label else "$label: $text"
+
+    /** What's picked, as a chip reads it: two names, then "+N"; "" for none. */
+    fun summary(names: List<String>): String =
+        if (names.size > 2) names.take(2).joinToString(", ") + " +${names.size - 2}" else names.joinToString(", ")
+
+    /** Module's choices (id to label): the sources, and any still picked that this user no longer sees. */
+    fun moduleChoices(picked: List<String>, sources: List<ActivitySource>): List<Pair<String, String>> =
+        sources.map { it.id to it.label }
+            .let { offered -> offered + picked.filter { p -> offered.none { it.first == p } }.map { it to it } }
+
+    /** Who's choices (id to name), less None: the people, and any still picked the server no longer lists. */
+    fun personChoices(users: List<String>, people: List<ActivityPerson>): List<Pair<String, String>> =
+        people.map { "${it.id}" to it.name }
+            .let { offered -> offered + users.filter { u -> u != NONE && offered.none { it.first == u } }.map { it to "Someone removed" } }
+
+    /** Device's choices (label to label), less None, in the same way. */
+    fun deviceChoices(vias: List<String>, devices: List<String>): List<Pair<String, String>> =
+        (devices + vias.filter { it != NONE && it !in devices }).map { it to it }
+
+    // The names of what's picked, in the order picked
+    private fun names(picked: List<String>, choices: List<Pair<String, String>>, none: String?): List<String> =
+        picked.map { p -> if (none != null && p == NONE) none else choices.firstOrNull { it.first == p }?.second ?: p }
+
+    fun moduleText(picked: List<String>, sources: List<ActivitySource>): String =
+        summary(names(picked, moduleChoices(picked, sources), null))
+
+    fun whoText(users: List<String>, people: List<ActivityPerson>): String =
+        summary(names(users, personChoices(users, people), noneLabel(true)))
+
+    fun deviceText(vias: List<String>, devices: List<String>): String =
+        summary(names(vias, deviceChoices(vias, devices), noneLabel(false)))
+
+    /** When's chip: the span's name, or the days between; "" for any time. */
+    fun whenText(days: ActivityDays?, locale: Locale = Locale.getDefault()): String {
+        days ?: return ""
+        if (days.preset != ActivityWhen.RANGE) return days.preset.label
+        val day = { d: LocalDate -> d.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)) }
+        return when {
+            days.from != null && days.to != null -> "${day(days.from)} – ${day(days.to)}"
+            days.from != null -> "From ${day(days.from)}"
+            days.to != null -> "Until ${day(days.to)}"
+            else -> ""
+        }
+    }
+
+    /** Between's days, in order; null where neither end is set. */
+    fun range(from: LocalDate?, to: LocalDate?): ActivityDays? = when {
+        from == null && to == null -> null
+        from != null && to != null && from > to -> ActivityDays(ActivityWhen.RANGE, to, from)
+        else -> ActivityDays(ActivityWhen.RANGE, from, to)
+    }
+
+    /** When's first and last days (since and until); null is open. Last 7 days is today and the 6 before. */
+    fun whenDays(days: ActivityDays?, today: LocalDate = LocalDate.now()): Pair<LocalDate?, LocalDate?> = when (days?.preset) {
+        null -> null to null
+        ActivityWhen.TODAY -> today to today
+        ActivityWhen.LAST_7 -> today.minusDays(6) to today
+        ActivityWhen.LAST_30 -> today.minusDays(29) to today
+        ActivityWhen.THIS_YEAR -> today.withDayOfYear(1) to today
+        ActivityWhen.RANGE -> days.from to days.to
+    }
 
     /**
-     * The devices to offer: the server's, with the one picked kept in so it can be seen and cleared even when
-     * the server no longer lists it.
+     * What to ask the server for: the sources picked and, where it has activity_filters_2 ([more]), who, which
+     * device, which days and the search's words.
      */
-    fun deviceChoices(via: String?, devices: List<String>): List<String> =
-        if (via.isNullOrBlank() || via in devices) devices else devices + via
+    fun query(sources: List<String>, filters: ActivityFilters, words: String, more: Boolean, today: LocalDate = LocalDate.now()): ActivityQuery {
+        if (!more) return ActivityQuery(sources = sources)
+        val (since, until) = whenDays(filters.days, today)
+        return ActivityQuery(sources, filters.users, filters.vias, since, until, words.trim())
+    }
 
-    /** The people to offer, with the one picked kept in the same way. */
-    fun personChoices(user: Int?, people: List<ActivityPerson>): List<ActivityPerson> =
-        if (user == null || people.any { it.id == user }) people else people + ActivityPerson(user, personLabel(user, people))
+    /** Whether anything narrows the timeline, for Clear. */
+    fun filtering(picked: List<String>, filters: ActivityFilters, more: Boolean): Boolean =
+        picked.isNotEmpty() || (more && !filters.isEmpty)
+
+    // ---- kept on the device, as Basil Web keeps them: {"users": [...], "vias": [...], "when": {"preset", "from", "to"}}
+
+    fun encodeFilters(filters: ActivityFilters): String = buildJsonObject {
+        if (filters.users.isNotEmpty()) put("users", JsonArray(filters.users.map(::JsonPrimitive)))
+        if (filters.vias.isNotEmpty()) put("vias", JsonArray(filters.vias.map(::JsonPrimitive)))
+        filters.days?.let { d ->
+            put("when", buildJsonObject {
+                put("preset", d.preset.key)
+                d.from?.let { put("from", it.toString()) }
+                d.to?.let { put("to", it.toString()) }
+            })
+        }
+    }.toString()
+
+    /**
+     * What this device kept; where it has nothing yet, the one person and device Activity's first pickers kept
+     * ([user], [via]) carry over.
+     */
+    fun decodeFilters(saved: String?, user: Int? = null, via: String? = null): ActivityFilters {
+        val root = saved?.takeIf { it.isNotBlank() }?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+            ?: return ActivityFilters(listOfNotNull(user?.toString()), listOfNotNull(via?.takeIf { it.isNotBlank() }))
+        val list = { key: String ->
+            (root[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { v -> v.isNotBlank() } }.distinct()
+        }
+        val day = { o: JsonObject, key: String -> (o[key] as? JsonPrimitive)?.contentOrNull?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
+        val days = (root["when"] as? JsonObject)?.let { w ->
+            when (val preset = ActivityWhen.entries.firstOrNull { it.key == (w["preset"] as? JsonPrimitive)?.contentOrNull }) {
+                null -> null
+                ActivityWhen.RANGE -> range(day(w, "from"), day(w, "to"))
+                else -> ActivityDays(preset)
+            }
+        }
+        return ActivityFilters(list("users"), list("vias"), days)
+    }
 
     /**
      * Whether a page that came back [empty] with [next] still set should be followed on its own: once after a
