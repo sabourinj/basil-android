@@ -3,6 +3,8 @@ package com.basil.grocyscanner.data.remote
 import com.basil.grocyscanner.domain.model.Dashboard
 import com.basil.grocyscanner.domain.model.DashboardBucket
 import com.basil.grocyscanner.domain.model.DashboardChart
+import com.basil.grocyscanner.domain.model.DashboardInsight
+import com.basil.grocyscanner.domain.model.DashboardInsights
 import com.basil.grocyscanner.domain.model.DashboardKpi
 import com.basil.grocyscanner.domain.model.DashboardRow
 import com.basil.grocyscanner.domain.model.DashboardSection
@@ -55,4 +57,16 @@ object DashboardMapper {
             },
         )
     }
+
+    /** Basil Server's /api/basil/dashboard/insights: blank lines left out, no more than four. */
+    fun mapInsights(dto: DashboardInsightsDto, section: String, days: Int): DashboardInsights = DashboardInsights(
+        section = dto.section.ifBlank { section },
+        days = dto.days ?: days,
+        insights = dto.insights
+            .mapNotNull { i -> i.text.trim().takeIf { it.isNotEmpty() }?.let { DashboardInsight(Dashboards.toneOf(i.tone), it) } }
+            .take(Dashboards.MAX_INSIGHTS),
+        model = dto.model?.takeIf { it.isNotBlank() },
+        generatedAt = dto.generatedAt?.takeIf { it.isNotBlank() },
+        cached = dto.cached,
+    )
 }

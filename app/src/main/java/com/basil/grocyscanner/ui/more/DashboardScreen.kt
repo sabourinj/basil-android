@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +67,7 @@ import com.basil.grocyscanner.domain.model.DashboardKind
 import com.basil.grocyscanner.domain.model.DashboardKpi
 import com.basil.grocyscanner.domain.model.Dashboards
 import com.basil.grocyscanner.domain.model.Direction
+import com.basil.grocyscanner.domain.model.InsightTone
 import com.basil.grocyscanner.domain.model.SeriesColour
 import com.basil.grocyscanner.ui.theme.LocalBasilPalette
 
@@ -79,6 +83,7 @@ fun DashboardScreen(
     onDays: (Int) -> Unit,
     onRetry: () -> Unit,
     onSection: (String) -> Unit = {},
+    onRefreshInsights: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val board = state.shown
@@ -142,6 +147,11 @@ fun DashboardScreen(
                             color = LocalBasilPalette.current.accent,
                             modifier = Modifier.padding(start = 6.dp, top = 12.dp),
                         )
+                    }
+                    // Gemini's insights on the section on screen, above its figures
+                    val insights = state.shownInsights
+                    if (insights != null && section.key == state.shownSection) item(key = "insights_${section.key}") {
+                        InsightsCard(insights, onRefreshInsights)
                     }
                     item(key = "kpis_${section.key}") {
                         // Two to a row on a phone, four on a wider screen. Rows that share out the width, not
@@ -218,6 +228,63 @@ private fun KpiTile(kpi: DashboardKpi, board: Dashboard, modifier: Modifier = Mo
             Text(Dashboards.was(kpi, board.days, board.currency), style = MaterialTheme.typography.bodySmall, color = palette.inkMuted)
         }
         kpi.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.inkFaint, modifier = Modifier.padding(top = 2.dp)) }
+    }
+}
+
+/** Insights, as Basil Web words it: a few lines Gemini wrote, each marked good, bad or neither. */
+@Composable
+private fun InsightsCard(state: DashboardInsightsState, onRefresh: () -> Unit) {
+    val palette = LocalBasilPalette.current
+    DashCard(Modifier.fillMaxWidth().testTag("dashboards_insights")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Insights", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(
+                onClick = onRefresh,
+                enabled = !state.isLoading,
+                modifier = Modifier.size(36.dp).testTag("dashboards_insights_refresh"),
+            ) { Icon(Icons.Default.Refresh, contentDescription = "Refresh insights", tint = palette.inkMuted) }
+        }
+        val lines = state.insights?.insights.orEmpty()
+        when {
+            state.isLoading && lines.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Reading the figures…", style = MaterialTheme.typography.bodyMedium, color = palette.inkMuted)
+            }
+            state.error != null -> Text(
+                state.error,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.danger,
+                modifier = Modifier.padding(vertical = 4.dp).testTag("dashboards_insights_error"),
+            )
+            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                lines.forEach { line ->
+                    Row {
+                        // The colours a figure's arrow has for better and worse
+                        val (mark, colour, said) = when (line.tone) {
+                            InsightTone.GOOD -> Triple("▲", palette.accent, "Good")
+                            InsightTone.BAD -> Triple("▼", palette.danger, "Bad")
+                            InsightTone.NEUTRAL -> Triple("•", palette.inkMuted, "")
+                        }
+                        Text(
+                            mark,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colour,
+                            modifier = Modifier.width(18.dp).padding(top = 2.dp).semantics { if (said.isNotEmpty()) contentDescription = said },
+                        )
+                        Text(line.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        Text(
+            "Written by Gemini",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.inkFaint,
+            modifier = Modifier.padding(top = 10.dp),
+        )
     }
 }
 

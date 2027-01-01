@@ -86,9 +86,28 @@ data class DashboardUiState(
     // With more than one dashboard (stock, and each custom entity shown on Dashboards), the one picked:
     // its key, "stock" or "entity:<id>"; null for the first
     val section: String? = null,
+    // Gemini's insights (Basil Server's dashboard_insights) are shown: the server offers them and AI is on
+    val insightsOn: Boolean = false,
+    // What Gemini made of each section and period asked about, by Dashboards.insightsKey
+    val insights: Map<String, DashboardInsightsState> = emptyMap(),
 ) {
     val shown: com.basil.grocyscanner.domain.model.Dashboard? get() = board?.takeIf { it.days == days }
+
+    /** The key of the section on screen: the one picked, or the first (the only one, with one). */
+    val shownSection: String?
+        get() = shown?.sections?.let { all -> all.firstOrNull { it.key == section } ?: all.firstOrNull() }?.key
+
+    /** The Insights card's state for the section and period on screen; null where it doesn't show. */
+    val shownInsights: DashboardInsightsState?
+        get() = if (!insightsOn) null else shownSection?.let { insights[com.basil.grocyscanner.domain.model.Dashboards.insightsKey(it, days)] ?: DashboardInsightsState(isLoading = true) }
 }
+
+/** One section's Insights card: loading, Gemini's lines, or what went wrong (the server's words). */
+data class DashboardInsightsState(
+    val insights: com.basil.grocyscanner.domain.model.DashboardInsights? = null,
+    val isLoading: Boolean = false,
+    val error: String? = null,
+)
 
 /**
  * Activity's timeline (Basil Server 0.8.32): what's happened across the household, newest first, from the
@@ -488,13 +507,50 @@ class MoreController(
                 .onSuccess { board ->
                     _dashboard.update { it.copy(board = board, isLoading = false) }
                     if (announce) message("Dashboards synced")
+                    loadDashboardInsights()
                 }
                 .onFailure { e -> _dashboard.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the figures.") } }
         }
     }
 
     /** Shows the dashboard with [key] ("stock" or "entity:<id>"), when there's more than one. */
-    fun setDashboardSection(key: String) = _dashboard.update { it.copy(section = key) }
+    fun setDashboardSection(key: String) {
+        _dashboard.update { it.copy(section = key) }
+        loadDashboardInsights()
+    }
+
+    /**
+     * Whether Gemini's insights show: the server's dashboard_insights and Gemini AI on in settings (which
+     * takes in the admin's AI allowed). Turned on, the section on screen's insights are read.
+     */
+    fun setDashboardInsightsOn(aiOn: Boolean) {
+        val on = com.basil.grocyscanner.domain.model.Dashboards.insightsShown(_features.value.dashboardInsights, aiOn)
+        if (on == _dashboard.value.insightsOn) return
+        _dashboard.update { it.copy(insightsOn = on) }
+        loadDashboardInsights()
+    }
+
+    /**
+     * Gemini's insights on the section and period on screen, after the figures: kept in memory, so each
+     * is asked for once unless [refresh] asks the server for new ones.
+     */
+    fun loadDashboardInsights(refresh: Boolean = false) {
+        val state = _dashboard.value
+        if (!state.insightsOn) return
+        val section = state.shownSection ?: return
+        val days = state.days
+        val key = com.basil.grocyscanner.domain.model.Dashboards.insightsKey(section, days)
+        val had = state.insights[key]
+        if (had?.isLoading == true || (!refresh && had != null && had.error == null)) return
+        _dashboard.update { it.copy(insights = it.insights + (key to DashboardInsightsState(insights = had?.insights, isLoading = true))) }
+        scope.launch {
+            source.dashboardInsights(section, days, refresh)
+                .onSuccess { got -> _dashboard.update { it.copy(insights = it.insights + (key to DashboardInsightsState(insights = got))) } }
+                .onFailure { e ->
+                    _dashboard.update { it.copy(insights = it.insights + (key to DashboardInsightsState(error = e.message ?: "Couldn't load the insights."))) }
+                }
+        }
+    }
 
     fun setDashboardDays(days: Int) {
         if (days == _dashboard.value.days) return

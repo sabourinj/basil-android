@@ -63,6 +63,23 @@ data class DashboardSeries(val label: String, val values: List<Double>)
 
 data class DashboardRow(val label: String, val value: Double)
 
+/**
+ * Basil Server's Insights (feature "dashboard_insights", GET /api/basil/dashboard/insights): a few short
+ * lines Gemini wrote about one section's figures, most important first.
+ */
+data class DashboardInsights(
+    val section: String,
+    val days: Int,
+    val insights: List<DashboardInsight>,
+    val model: String? = null,
+    val generatedAt: String? = null,
+    val cached: Boolean = false,
+)
+
+enum class InsightTone { GOOD, BAD, NEUTRAL }
+
+data class DashboardInsight(val tone: InsightTone, val text: String)
+
 /** Which way a figure went since the period before, and whether that's good (null: neither). */
 data class DashboardTrend(val direction: Direction, val good: Boolean?)
 
@@ -84,6 +101,25 @@ object Dashboards {
         "amount" -> DashboardKind.AMOUNT
         else -> DashboardKind.COUNT
     }
+
+    /** The most insights a card shows, as the server sends no more. */
+    const val MAX_INSIGHTS = 4
+
+    fun toneOf(raw: String?): InsightTone = when (raw?.trim()?.lowercase()) {
+        "good" -> InsightTone.GOOD
+        "bad" -> InsightTone.BAD
+        else -> InsightTone.NEUTRAL
+    }
+
+    /** Where a section's insights are kept in memory: one answer per section and period. */
+    fun insightsKey(section: String, days: Int): String = "$section|$days"
+
+    /**
+     * The Insights card shows where the server offers it (it lists dashboard_insights only when it has a
+     * Gemini key and this user is allowed AI) and Gemini AI is on in this app's settings, which already
+     * takes in whether an admin allows AI for this user. Against grocy there's no such feature.
+     */
+    fun insightsShown(feature: Boolean, aiOn: Boolean): Boolean = feature && aiOn
 
     fun directionOf(raw: String?): Direction? = when (raw) {
         "up" -> Direction.UP

@@ -56,6 +56,8 @@ data class GrocyFeatures(
     val recipeRequests: Boolean = false,
     // Basil Server: Dashboards, and a custom entity's Show on Dashboards (dashboards)
     val dashboards: Boolean = false,
+    // Basil Server: Gemini's insights on Dashboards, where it has a key and this user may use AI (dashboard_insights)
+    val dashboardInsights: Boolean = false,
     // Basil Server: a chore can be paused for a stretch of days (chore_pause)
     val chorePause: Boolean = false,
     // Basil Server: a shopping list note's product group and store (shopping_note_details)
