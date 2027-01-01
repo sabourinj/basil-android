@@ -56,7 +56,9 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.google.zxing.BarcodeFormat
@@ -218,6 +220,7 @@ fun ColumnScope.InventoryResultContent(
                     fontWeight = FontWeight.Bold,
                     maxLines = 2
                 )
+                ProductBrand(currentState.product.brand, large = layout.roomy)
                 Spacer(modifier = Modifier.height(16.dp))
                 // The picture takes the rest of the pane: as wide as it allows, below the name
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -248,6 +251,7 @@ fun ColumnScope.InventoryResultContent(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
+        ProductBrand(currentState.product.brand, modifier = Modifier.padding(horizontal = 16.dp))
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -545,4 +549,22 @@ private fun generateQrCodeBitmap(contents: String, size: Int = 400): Bitmap? {
         e.printStackTrace()
         return null
     }
+}
+
+/** The brand, quietly under the product's name, as Stock's list shows it. Nothing where there's none (grocy). */
+@Composable
+private fun ProductBrand(brand: String?, modifier: Modifier = Modifier, large: Boolean = false) {
+    val name = brand?.trim()?.takeIf { it.isNotEmpty() } ?: return
+    Text(
+        text = name,
+        style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+        color = BasilInkMuted,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .padding(top = 2.dp)
+            .testTag("product_brand"),
+    )
 }

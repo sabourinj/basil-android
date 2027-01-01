@@ -33,7 +33,9 @@ data class ProductDetails(
     val qu_factor_purchase_to_stock: Double? = null,
     // Shelf life once frozen (0 = not set), and whether it shouldn't be frozen at all
     val default_best_before_days_after_freezing: Int = 0,
-    val should_not_be_frozen: Int? = 0
+    val should_not_be_frozen: Int? = 0,
+    // Basil Server only; grocy has no brand
+    val brand: String? = null
 )
 
 data class BarcodeDetails(

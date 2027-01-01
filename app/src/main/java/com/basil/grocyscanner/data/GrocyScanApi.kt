@@ -220,6 +220,7 @@ fun GrocyProductDto.toScanModel() = ProductDetails(
     qu_factor_purchase_to_stock = quFactorPurchaseToStock,
     default_best_before_days_after_freezing = defaultBestBeforeDaysAfterFreezing ?: 0,
     should_not_be_frozen = shouldNotBeFrozen ?: 0,
+    brand = brand?.trim()?.takeIf { it.isNotEmpty() },
 )
 
 fun GrocyStockProductDetailsDto.toScanModel() = ProductResponse(
