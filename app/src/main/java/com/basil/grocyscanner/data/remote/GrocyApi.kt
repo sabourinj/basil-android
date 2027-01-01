@@ -1423,8 +1423,8 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     /**
      * Gemini's insights on dashboard [section] ("stock" or "entity:<id>") over the last [days] days; [refresh]
-     * asks for new ones rather than the server's cached answer. An error the server explains (Gemini's 502 and
-     * 504 included, which would otherwise read as the server being unreachable) throws its error_message.
+     * asks for new ones rather than the server's cached answer. An error the server explains (400, 403, 404,
+     * or 424 for anything Gemini got wrong) throws its error_message.
      */
     suspend fun getDashboardInsights(section: String, days: Int, refresh: Boolean = false): DashboardInsightsDto {
         val query = listOfNotNull("section" to section, "days" to "$days", ("refresh" to "1").takeIf { refresh })

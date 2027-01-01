@@ -60,6 +60,8 @@ class DashboardInsightsTest {
 
     @Test
     fun `an error says what the server said`() {
+        // Gemini's failures come as 424, which isn't the server being unreachable (502-504), so its words show
+        assertFalse(GrocyClientFactory.unreachableCode(424))
         assertEquals("Gemini took too long to answer.", GrocyClientFactory.extractErrorMessage("""{"error_message": "Gemini took too long to answer."}"""))
     }
 
