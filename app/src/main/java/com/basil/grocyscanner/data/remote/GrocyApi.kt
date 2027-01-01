@@ -118,6 +118,12 @@ data class GrocySystemInfoDto(
     /** Figures over a period (Basil Server's /basil/dashboard), and a custom entity's Show on Dashboards. */
     val dashboards: Boolean get() = server?.features.orEmpty().contains("dashboards")
 
+    /**
+     * Gemini's short insights on a dashboard section (Basil Server's /basil/dashboard/insights): listed only
+     * when the server has a Gemini key and this user is allowed AI.
+     */
+    val dashboardInsights: Boolean get() = server?.features.orEmpty().contains("dashboard_insights")
+
     /** A shopping list note can have a product group and a store (shopping_list.product_group_id and shopping_location_id). */
     val shoppingNoteDetails: Boolean get() = server?.features.orEmpty().contains("shopping_note_details")
 
@@ -620,6 +626,22 @@ data class DashboardSeriesDto(val label: String = "", val values: List<Double> =
 
 @Serializable
 data class DashboardRowDto(val label: String = "", val value: Double = 0.0)
+
+/** Basil Server's /api/basil/dashboard/insights: what Gemini made of one section's figures. */
+@Serializable
+data class DashboardInsightsDto(
+    val section: String = "",
+    val days: Int? = null,
+    val from: String? = null,
+    val to: String? = null,
+    val insights: List<DashboardInsightDto> = emptyList(),
+    val model: String? = null,
+    @SerialName("generated_at") val generatedAt: String? = null,
+    val cached: Boolean = false,
+)
+
+@Serializable
+data class DashboardInsightDto(val tone: String? = null, val text: String = "")
 
 /** Basil Server's /api/basil/school-meals/hidden: school meals hidden for their day, to show again. */
 @Serializable
@@ -1398,6 +1420,21 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** Figures over the last [days] days, each beside the days before (Basil Server's dashboards). */
     suspend fun getDashboard(days: Int): DashboardDto =
         send(HttpMethod.Get, "basil/dashboard", query = listOf("days" to "$days")).orThrow().decode()
+
+    /**
+     * Gemini's insights on dashboard [section] ("stock" or "entity:<id>") over the last [days] days; [refresh]
+     * asks for new ones rather than the server's cached answer. An error the server explains (400, 403, 404,
+     * or 424 for anything Gemini got wrong) throws its error_message.
+     */
+    suspend fun getDashboardInsights(section: String, days: Int, refresh: Boolean = false): DashboardInsightsDto {
+        val query = listOfNotNull("section" to section, "days" to "$days", ("refresh" to "1").takeIf { refresh })
+        val reply = send(HttpMethod.Get, "basil/dashboard/insights", query = query)
+        if (!reply.isSuccessful) {
+            GrocyClientFactory.extractErrorMessage(reply.text)?.let { throw IllegalStateException(it) }
+            reply.orThrow()
+        }
+        return reply.decode()
+    }
 
     /** A custom entity's log, of one item or all (Basil Server's field_log). */
     suspend fun getFieldLog(entityId: Int, objectId: Int? = null): FieldLogDto =

@@ -129,6 +129,7 @@ class GrocyHouseholdSource(
             recipeAmountChecks = info?.recipeAmountChecks == true,
             recipeRequests = info?.recipeRequests == true,
             dashboards = info?.dashboards == true,
+            dashboardInsights = info?.dashboardInsights == true,
             chorePause = info?.chorePause == true,
             shoppingNoteDetails = info?.shoppingNoteDetails == true,
             productReview = info?.productReview == true,
@@ -437,6 +438,10 @@ class GrocyHouseholdSource(
     suspend fun dashboard(days: Int): Result<com.basil.grocyscanner.domain.model.Dashboard> = call { api ->
         DashboardMapper.map(api.getDashboard(days))
     }
+
+    /** Gemini's insights on dashboard [section] over [days] days; [refresh] for new ones (Basil Server). */
+    suspend fun dashboardInsights(section: String, days: Int, refresh: Boolean = false): Result<com.basil.grocyscanner.domain.model.DashboardInsights> =
+        call { api -> DashboardMapper.mapInsights(api.getDashboardInsights(section, days, refresh), section, days) }
 
     // ------------------------------------------------------------------ Activity
 

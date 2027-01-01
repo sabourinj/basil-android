@@ -868,11 +868,16 @@ fun BasilShell(
                                     )
                                 }
                                 MorePage.DASHBOARDS -> PullToRefresh(dashboard.isLoading, { viewModel.more.loadDashboard(announce = true) }) {
+                                    // Gemini's insights: the server offers them and Gemini AI is on (admin allowing)
+                                    LaunchedEffect(features.dashboardInsights, deviceSettings.isAiEnabled) {
+                                        viewModel.more.setDashboardInsightsOn(deviceSettings.isAiEnabled)
+                                    }
                                     DashboardScreen(
                                         state = dashboard,
                                         onDays = viewModel.more::setDashboardDays,
                                         onSection = viewModel.more::setDashboardSection,
                                         onRetry = { viewModel.more.loadDashboard() },
+                                        onRefreshInsights = { viewModel.more.loadDashboardInsights(refresh = true) },
                                     )
                                 }
                                 MorePage.CHORES -> PullToRefresh(chores.isLoading, { viewModel.more.loadChores(announce = true) }) {
