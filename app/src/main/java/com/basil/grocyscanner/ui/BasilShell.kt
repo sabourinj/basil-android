@@ -43,7 +43,6 @@ import com.basil.grocyscanner.ui.more.RecipeSheet
 import com.basil.grocyscanner.ui.more.RecipesScreen
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TakeoutDining
-import androidx.compose.material.icons.outlined.AddBox
 import com.basil.grocyscanner.ui.components.LeftoverSheet
 import androidx.compose.material3.AlertDialog
 import com.basil.grocyscanner.ui.more.AddRecipeDialog
@@ -648,7 +647,7 @@ fun BasilShell(
                         // A product with no barcode (a roast for the freezer): made, put in stock, labelled
                         val newProductAction: @Composable RowScope.() -> Unit = {
                             IconButton(onClick = { edit(stockEdit, "Stock") { viewModel.openNewProduct() } }, modifier = Modifier.testTag("header_new_product")) {
-                                Icon(Icons.Outlined.AddBox, contentDescription = "New product")
+                                Icon(Icons.Default.Add, contentDescription = "New product")
                             }
                         }
                         val auditAction: @Composable RowScope.() -> Unit = {
