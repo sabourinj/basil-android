@@ -15,6 +15,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import com.basil.grocyscanner.data.ProductDetails
 import com.basil.grocyscanner.data.SecurePrefs
+import com.basil.grocyscanner.data.local.SettingsDataStore
+import com.basil.grocyscanner.domain.model.NewProductLocation
 import com.basil.grocyscanner.data.optDouble
 import com.basil.grocyscanner.data.optInt
 import com.basil.grocyscanner.data.optString
@@ -151,7 +153,13 @@ class EnrichmentWorker(context: Context, params: WorkerParameters) : CoroutineWo
         if (needsParent) {
             val parentName = json.optString("name").trim()
             if (parentName.isNotEmpty()) {
-                linkParent(api, product, allProducts, parentName, locationId ?: product.location_id, groupId)
+                // Gemini's location, else the child's, else where any new product goes
+                val parentLocation = locationId ?: product.location_id ?: NewProductLocation.pick(
+                    locations.map { it.id to it.name },
+                    SettingsDataStore(applicationContext).getCurrentSettings().newProductLocationId,
+                    produce = false,
+                )
+                linkParent(api, product, allProducts, parentName, parentLocation, groupId)
             }
         }
 

@@ -60,6 +60,9 @@ data class BasilSettings(
     val notificationsEnabled: Boolean = true,
     val expiringAlertsEnabled: Boolean = true,
     val expiringSoonDays: Int = 5,
+    // The user's Default location for new products, as the server last gave it (grocy's
+    // product_presets_location_id); null when unset. See NewProductLocation.
+    val newProductLocationId: Int? = null,
     val unknownBarcodeLookup: UnknownBarcodeLookup = UnknownBarcodeLookup.GROCY,
     // Products have a Brand (Basil Server); grocy has none
     val productBrand: Boolean = false,
@@ -108,6 +111,7 @@ class SettingsDataStore(private val context: Context) {
         val EXPIRING_ALERTS_ENABLED = booleanPreferencesKey("expiring_alerts_enabled")
         val EXPIRING_SOON_DAYS = intPreferencesKey("expiring_soon_days")
         val PLAN_DAYS = intPreferencesKey("plan_days")
+        val NEW_PRODUCT_LOCATION = intPreferencesKey("new_product_location_id")
         // The old on/off switch: read only to carry an "off" over
         val AUTO_LOOKUP_UNKNOWN = booleanPreferencesKey("auto_lookup_unknown")
         val UNKNOWN_BARCODE_LOOKUP = stringPreferencesKey("unknown_barcode_lookup")
@@ -143,6 +147,7 @@ class SettingsDataStore(private val context: Context) {
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             expiringAlertsEnabled = prefs[Keys.EXPIRING_ALERTS_ENABLED] ?: true,
             expiringSoonDays = (prefs[Keys.EXPIRING_SOON_DAYS] ?: 5).coerceIn(1, MAX_DUE_SOON_DAYS),
+            newProductLocationId = prefs[Keys.NEW_PRODUCT_LOCATION]?.takeIf { it > 0 },
             unknownBarcodeLookup = prefs[Keys.UNKNOWN_BARCODE_LOOKUP]
                 ?.let { saved -> UnknownBarcodeLookup.entries.firstOrNull { it.name == saved } }
                 ?: if (prefs[Keys.AUTO_LOOKUP_UNKNOWN] == false) UnknownBarcodeLookup.OFF else UnknownBarcodeLookup.GROCY,
@@ -188,6 +193,13 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setExpiringSoonDays(days: Int) {
         context.basilSettingsStore.edit { it[Keys.EXPIRING_SOON_DAYS] = days.coerceIn(1, MAX_DUE_SOON_DAYS) }
+    }
+
+    /** The Default location for new products as the server has it; null (or not above 0) is unset. */
+    suspend fun setNewProductLocationId(id: Int?) {
+        context.basilSettingsStore.edit { prefs ->
+            if (id != null && id > 0) prefs[Keys.NEW_PRODUCT_LOCATION] = id else prefs.remove(Keys.NEW_PRODUCT_LOCATION)
+        }
     }
 
     suspend fun setUnknownBarcodeLookup(lookup: UnknownBarcodeLookup) {

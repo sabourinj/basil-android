@@ -999,6 +999,16 @@ class BasilViewModel(
         }
     }
 
+    /** Settings' Default location for new products; null for Automatic. Saved on the server first. */
+    fun setNewProductLocation(locationId: Int?) {
+        if (needsServer("Changing this setting")) return
+        viewModelScope.launch {
+            repository.updateNewProductLocation(locationId).onFailure {
+                sheetState.update { it.copy(snackbarMessage = "Couldn't save it on the server") }
+            }
+        }
+    }
+
     fun setUnknownBarcodeLookup(lookup: UnknownBarcodeLookup) {
         viewModelScope.launch { repository.updateUnknownBarcodeLookup(lookup) }
     }

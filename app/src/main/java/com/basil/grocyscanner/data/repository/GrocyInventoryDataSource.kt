@@ -10,6 +10,7 @@ import com.basil.grocyscanner.domain.model.ManualProductDraft
 import com.basil.grocyscanner.domain.model.ManualProductRules
 import com.basil.grocyscanner.domain.model.NewProduct
 import com.basil.grocyscanner.domain.model.NewProductChoice
+import com.basil.grocyscanner.domain.model.NewProductLocation
 import com.basil.grocyscanner.domain.model.NewProductOptions
 import com.basil.grocyscanner.domain.model.NewProductOutcome
 import com.basil.grocyscanner.domain.model.NewProductStock
@@ -355,7 +356,10 @@ class GrocyInventoryDataSource(
                 UnknownBarcodeLookup.OFF -> manualDraft(cleanCode)
             }
 
-            val suggestedLoc = snapshot.locationOptions.firstOrNull()
+            // Where a new product goes when nothing chooses one, not the first by name
+            val suggestedLoc = newProductLocationId(snapshot, produce = false)
+                ?.let { id -> snapshot.locationOptions.firstOrNull { it.id == id.toString() } }
+                ?: snapshot.locationOptions.firstOrNull()
             val suggestedGroup = GrocyMapper.suggestProductGroup(
                 groups = snapshot.productGroups,
                 category = draft.category,
@@ -491,6 +495,7 @@ class GrocyInventoryDataSource(
                 lowStockThreshold = 0,
                 notes = "PLU $plu",
                 productGroupId = groupId?.toString(),
+                produce = true,
             ).mapCatching { item -> requireNotNull(grocyProductIdFromItemId(item.id)) { "The server didn't say which product $name is" } }
         } catch (ce: CancellationException) {
             throw ce
@@ -626,6 +631,7 @@ class GrocyInventoryDataSource(
                     locations = ManualProduct.sorted(snapshot.locations.map { NewProductChoice(it.id, it.name, freezer = it.isFreezer == 1) }),
                     units = ManualProduct.sorted(snapshot.quantityUnits.map { NewProductChoice(it.id, it.name, it.namePlural) }),
                     conversions = conversions,
+                    presetLocationId = settingsStore.getCurrentSettings().newProductLocationId,
                     rules = ManualProductRules(
                         brand = settings.productBrand,
                         duplicateNames = settings.duplicateNames,
@@ -734,6 +740,8 @@ class GrocyInventoryDataSource(
         notes: String,
         locationId: String? = null,
         productGroupId: String? = null,
+        // Made from the produce picker: with no location of its own, a new one goes in a fridge
+        produce: Boolean = false,
         // The product's brand; null leaves it as it is. Saved on Basil Server only.
         brand: String? = null,
     ): Result<InventoryItem> {
@@ -769,6 +777,7 @@ class GrocyInventoryDataSource(
                     snapshot = snapshot,
                     requestedLocationId = locationId?.toIntOrNull(),
                     fallbackLocationId = existingProduct?.locationId,
+                    produce = produce,
                 )
                 val resolvedProductGroupId = resolveGrocyProductGroupId(
                     snapshot = snapshot,
@@ -1784,9 +1793,9 @@ class GrocyInventoryDataSource(
                 val today = LocalDate.now()
                 val due = today.plusDays(days.toLong())
                 val productName = Leftovers.uniqueName(clean, snapshot.productsById.values.map { it.name }, today, settings.duplicateNames)
-                val locationId = snapshot.locations.firstOrNull {
-                    it.name.contains("fridge", ignoreCase = true) || it.name.contains("refrigerator", ignoreCase = true)
-                }?.id ?: resolveGrocyLocationId(snapshot, null, null)
+                // A fridge (the first added), else where any new product goes
+                val locationId = snapshot.locations.sortedBy { it.id }.firstOrNull { NewProductLocation.isFridge(it.name) }?.id
+                    ?: resolveGrocyLocationId(snapshot, null, null)
                 val unitId = resolveQuantityUnitId("serving", null, snapshot.quantityUnits)
                 val preferGrocy4 = snapshot.productsById.isEmpty() ||
                     snapshot.productsById.values.any { it.quIdConsume != null || it.quIdPrice != null }
@@ -2596,6 +2605,10 @@ class GrocyInventoryDataSource(
                 val dueSoonDeferred = async {
                     runCatching { api.getUserSetting(DUE_SOON_SETTING)?.trim()?.toDoubleOrNull()?.toInt() }.getOrNull()
                 }
+                // The user's Default location for new products; unreadable is unset
+                val newProductLocationDeferred = async {
+                    runCatching { NewProductLocation.parsePreset(api.getUserSetting(NewProductLocation.SETTING)) }.getOrNull()
+                }
 
                 val allowedStock = stockDeferred.await()
                 val stock = allowedStock ?: emptyList()
@@ -2611,6 +2624,9 @@ class GrocyInventoryDataSource(
                 val stores = storesDeferred.await()
                 dueSoonDeferred.await()?.takeIf { it > 0 && it != settings.expiringSoonDays }?.let {
                     settingsStore.setExpiringSoonDays(it)
+                }
+                newProductLocationDeferred.await().let { preset ->
+                    if (preset != settingsStore.getCurrentSettings().newProductLocationId) settingsStore.setNewProductLocationId(preset)
                 }
 
                 val locationStockEntries = locations
@@ -3210,10 +3226,16 @@ class GrocyInventoryDataSource(
         return matched?.id?.takeIf { it != existingProduct?.quIdStock }
     }
 
-    private fun resolveGrocyLocationId(
+    /**
+     * The location asked for, else [fallbackLocationId] (an existing product's), else where a new
+     * product goes when nothing chooses one ([NewProductLocation]: the user's Default location for
+     * new products, a fridge for [produce], one named Default, else the first added).
+     */
+    private suspend fun resolveGrocyLocationId(
         snapshot: GrocySnapshot,
         requestedLocationId: Int?,
         fallbackLocationId: Int?,
+        produce: Boolean = false,
     ): Int {
         if (requestedLocationId != null && snapshot.locations.any { it.id == requestedLocationId }) {
             return requestedLocationId
@@ -3221,9 +3243,17 @@ class GrocyInventoryDataSource(
         if (fallbackLocationId != null && snapshot.locations.any { it.id == fallbackLocationId }) {
             return fallbackLocationId
         }
-        return snapshot.locations.firstOrNull()?.id
+        return newProductLocationId(snapshot, produce)
             ?: throw IllegalStateException("Add a location in Settings first, then try again.")
     }
+
+    // The preset as the last snapshot read it (fetchAndStoreSnapshotLocked keeps it in settings)
+    private suspend fun newProductLocationId(snapshot: GrocySnapshot, produce: Boolean): Int? =
+        NewProductLocation.pick(
+            snapshot.locations.map { it.id to it.name },
+            settingsStore.getCurrentSettings().newProductLocationId,
+            produce,
+        )
 
     private fun resolveGrocyProductGroupId(
         snapshot: GrocySnapshot,
@@ -3284,6 +3314,26 @@ class GrocyInventoryDataSource(
             throw ce
         } catch (e: Exception) {
             Log.w(TAG, "Saving due soon failed: ${e.message}")
+            Result.failure(IllegalStateException(formatErrorMessage(e), e))
+        }
+    }
+
+    /**
+     * Saves the Default location for new products ([locationId]; null for Automatic) on the
+     * server, where Basil's other apps and Grocy's own pages read it, then on this device.
+     * Nothing changes here if the server refuses it.
+     */
+    suspend fun setNewProductLocation(locationId: Int?): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val api = createConfiguredClient(settingsStore.getCurrentSettings())
+            val value = locationId?.takeIf { it > 0 }
+            api.setUserSetting(NewProductLocation.SETTING, (value ?: -1).toString()).orThrow()
+            settingsStore.setNewProductLocationId(value)
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Saving the default location for new products failed: ${e.message}")
             Result.failure(IllegalStateException(formatErrorMessage(e), e))
         }
     }
