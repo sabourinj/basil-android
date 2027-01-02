@@ -51,6 +51,12 @@ object OffShare {
 
     const val TERMS = "https://world.openfoodfacts.org/terms-of-use"
 
+    /** Said under the photos while the front one is the product's own picture. */
+    const val PICTURE_NOTE = "The front photo is the product's picture in Basil. Retake it if you didn't take it."
+
+    /** Whether a photo is big enough for Open Food Facts: at least 640 pixels on its long side, 160 on its short. */
+    fun fitsOff(width: Int, height: Int): Boolean = maxOf(width, height) >= 640 && minOf(width, height) >= 160
+
     fun from(dto: OffPreviewDto): OffPreview = OffPreview(
         productId = dto.productId,
         name = dto.name.orEmpty(),

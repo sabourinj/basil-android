@@ -1361,6 +1361,28 @@ class BasilViewModel(
     private val _recipeImport = MutableStateFlow<String?>(null)
     val recipeImport: StateFlow<String?> = _recipeImport.asStateFlow()
 
+    // Whether the import's progress was closed to go elsewhere in Basil (it carries on, as meal ideas do)
+    private val _recipeImportHidden = MutableStateFlow(false)
+    val recipeImportHidden: StateFlow<Boolean> = _recipeImportHidden.asStateFlow()
+
+    // A recipe imported while you were elsewhere: More lights up, and it opens when you come to Recipes
+    private val _recipeNews = MutableStateFlow<Int?>(null)
+    val recipeNews: StateFlow<Int?> = _recipeNews.asStateFlow()
+    private val recipeNotifier by lazy { com.basil.grocyscanner.notifications.RecipeImportNotifier(appContext) }
+
+    /** The import's progress closed: it carries on, and says so when it's done. */
+    fun hideRecipeImport() {
+        if (_recipeImport.value != null) _recipeImportHidden.value = true
+    }
+
+    /** On Recipes: the recipe imported while you were elsewhere opens there. */
+    fun takeRecipeNews(): Int? {
+        val id = _recipeNews.value ?: return null
+        _recipeNews.value = null
+        recipeNotifier.clear()
+        return id
+    }
+
     /** Whether Recipes' + can import a recipe: Basil Server saves it, and Gemini reads it. */
     fun canImportRecipes(): Boolean =
         more.features.value.recipeSteps && GeminiAccess.resolve(SecurePrefs.get(appContext)) != null
@@ -1380,6 +1402,7 @@ class BasilViewModel(
         if (uris.isEmpty() || _recipeImport.value != null) return
         if (needsServer("Importing a recipe")) return
         _recipeImport.value = if (uris.size == 1) "Reading it…" else "Reading the ${uris.size} pages…"
+        _recipeImportHidden.value = false
         viewModelScope.launch {
             try {
                 val prefs = SecurePrefs.get(appContext)
@@ -1429,21 +1452,28 @@ class BasilViewModel(
                 // The new recipe in Recipes, open (with its picture), and any new products in stock
                 more.loadRecipes()
                 if (made.newProducts.isNotEmpty()) refreshBackend(silent = true)
-                more.openRecipe(made.recipeId)
+                // Still watching it: the recipe opens. Left for elsewhere in Basil: More lights up, and it opens
+                // when you come to Recipes
+                val left = _recipeImportHidden.value
+                if (left) _recipeNews.value = made.recipeId else more.openRecipe(made.recipeId)
                 val newOnes = when (made.newProducts.size) {
                     0 -> ""
                     1 -> ". New product for what's missing: ${made.newProducts.single()}"
                     else -> ". New products for what's missing: ${made.newProducts.joinToString()}"
                 }
-                val left = if (made.leftOut.isEmpty()) "" else ". Left out as staples: ${made.leftOut.joinToString()}"
+                val staples = if (made.leftOut.isEmpty()) "" else ". Left out as staples: ${made.leftOut.joinToString()}"
                 val loose = if (made.notLinked.isEmpty()) "" else ". ${com.basil.grocyscanner.domain.model.TextIngredient.NOT_LINKED}: ${made.notLinked.joinToString()}"
-                sheetState.update { it.copy(snackbarMessage = "Imported $name$newOnes$loose$left") }
+                sheetState.update { it.copy(snackbarMessage = "Imported $name$newOnes$loose$staples${if (left) ". It's in Recipes" else ""}") }
+                // In another app: a notification, as for meal ideas
+                if (!appInFront) recipeNotifier.imported(name, "$newOnes$loose$staples")
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 sheetState.update { it.copy(snackbarMessage = "Couldn't import the recipe: ${e.localizedMessage ?: "Error"}") }
+                if (!appInFront) recipeNotifier.failed(e.localizedMessage ?: "Error")
             } finally {
                 _recipeImport.value = null
+                _recipeImportHidden.value = false
                 // A photo taken for it is done with
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                     com.basil.grocyscanner.ui.more.recipePhotoDir(appContext).listFiles()?.forEach { it.delete() }

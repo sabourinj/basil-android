@@ -3,6 +3,11 @@ package com.basil.grocyscanner.ui.screens
 import com.basil.grocyscanner.ui.components.PinnedFooterDefaults
 import com.basil.grocyscanner.ui.components.EditTitleRow
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.basil.grocyscanner.ui.PromptDialog
@@ -238,17 +243,18 @@ fun RestockScreen(
                         CollapsibleSectionHeader(
                             icon = Icons.Default.ShoppingCart,
                             iconTint = MaterialTheme.colorScheme.primary,
-                            title = "Shopping List",
+                            // The list's own name; with more than one list, tapping it switches lists
+                            title = shopListTitle(pickedList ?: shoppingNotes.firstOrNull()),
                             count = remainingShoppingCount,
                             countText = if (pickedStores.isNotEmpty()) "$shownRemainingCount of $remainingShoppingCount" else "$remainingShoppingCount",
                             countContainer = MaterialTheme.colorScheme.primaryContainer,
                             countContent = MaterialTheme.colorScheme.onPrimaryContainer,
-                            // The list always shows; which list it is, with more than one, sits where Collapse would
+                            // The list always shows, so there's no Collapse
                             expanded = true,
                             onToggle = {},
                             testTag = "shopping_list_toggle",
                             canToggle = false,
-                            trailing = pickedList?.let { list -> { ShopListPicker(list, shoppingNotes, onShopListChange) } },
+                            titleContent = pickedList?.let { list -> { ShopListHeading(list, shoppingNotes, onShopListChange) } },
                         )
 
                         // One row that scrolls sideways; it runs into the list's side padding so
@@ -1365,6 +1371,8 @@ private fun CollapsibleSectionHeader(
     countText: String = "$count",
     // Shown at the end in place of Expand/Collapse, e.g. the shopping list's store filter
     trailing: (@Composable () -> Unit)? = null,
+    // Shown in place of the title's text, e.g. the shopping list's name that switches lists
+    titleContent: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -1381,7 +1389,7 @@ private fun CollapsibleSectionHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-            Text(text = title, style = MaterialTheme.typography.titleLarge)
+            if (titleContent != null) titleContent() else Text(text = title, style = MaterialTheme.typography.titleLarge)
             if (count > 0) {
                 Surface(shape = RoundedCornerShape(10.dp), color = countContainer) {
                     Text(
@@ -1415,21 +1423,38 @@ private fun CollapsibleSectionHeader(
     }
 }
 
-/** Which shopping list Shop shows, on the header's right: a chip that opens the lists. */
+/** Shop's heading: the shopping list's own name, or "Shopping list" while it has none (as web words it). */
+private fun shopListTitle(list: ShoppingListNote?): String = list?.listName?.takeIf { it.isNotBlank() } ?: "Shopping list"
+
+/**
+ * Shop's heading with more than one shopping list: the list's name and a small chevron, which open the lists;
+ * picking one switches to it. With one list the heading is plain text.
+ */
 @Composable
-private fun ShopListPicker(picked: ShoppingListNote, lists: List<ShoppingListNote>, onPick: (Int) -> Unit) {
+private fun ShopListHeading(picked: ShoppingListNote, lists: List<ShoppingListNote>, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val name = shopListTitle(picked)
     Box {
-        androidx.compose.material3.AssistChip(
-            onClick = { open = true },
-            label = { Text(picked.listName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            modifier = Modifier.widthIn(max = 180.dp).testTag("shop_list_picker"),
-        )
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clearAndSetSemantics {
+                    contentDescription = "Shopping list: $name, switch list"
+                    role = Role.Button
+                    onClick(label = "Switch list") { open = true; true }
+                }
+                .clickable { open = true }
+                .padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
+                .testTag("shop_list_picker"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+            Icon(Icons.Default.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+        }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             lists.forEach { list ->
                 androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(list.listName) },
+                    text = { Text(shopListTitle(list)) },
                     onClick = { open = false; onPick(list.listId) },
                     modifier = Modifier.testTag("shop_list_${list.listId}"),
                 )

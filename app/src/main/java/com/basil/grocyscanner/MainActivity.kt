@@ -103,12 +103,15 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     private var openMealIdeasRequest by mutableStateOf(false)
     // An overdue chores notification was tapped: open Chores
     private var openChoresRequest by mutableStateOf(false)
+    // A recipe import's notification was tapped: open Recipes
+    private var openRecipesRequest by mutableStateOf(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(LowStockNotifier.EXTRA_OPEN_RESTOCK, false)) openRestockRequest = true
         if (intent.getBooleanExtra(MealIdeasNotifier.EXTRA_OPEN_MEAL_IDEAS, false)) openMealIdeasRequest = true
         if (intent.getBooleanExtra(com.basil.grocyscanner.notifications.ChoreCheckWorker.EXTRA_OPEN_CHORES, false)) openChoresRequest = true
+        if (intent.getBooleanExtra(com.basil.grocyscanner.notifications.RecipeImportNotifier.EXTRA_OPEN_RECIPES, false)) openRecipesRequest = true
     }
 
     // While scanning with the camera, either volume button starts it: on Scan it turns the
@@ -274,6 +277,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         openRestockRequest = intent?.getBooleanExtra(LowStockNotifier.EXTRA_OPEN_RESTOCK, false) == true
         openMealIdeasRequest = intent?.getBooleanExtra(MealIdeasNotifier.EXTRA_OPEN_MEAL_IDEAS, false) == true
         openChoresRequest = intent?.getBooleanExtra(com.basil.grocyscanner.notifications.ChoreCheckWorker.EXTRA_OPEN_CHORES, false) == true
+        openRecipesRequest = intent?.getBooleanExtra(com.basil.grocyscanner.notifications.RecipeImportNotifier.EXTRA_OPEN_RECIPES, false) == true
 
         val sharedPrefs = com.basil.grocyscanner.data.SecurePrefs.get(this)
         val savedUrl = sharedPrefs.getString("API_URL", null)
@@ -795,6 +799,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     deviceSettings = deviceSettings,
                                     openChores = openChoresRequest && !scanOnly,
                                     onOpenChoresHandled = { openChoresRequest = false },
+                                    openRecipes = openRecipesRequest && !scanOnly,
+                                    onOpenRecipesHandled = { openRecipesRequest = false },
                                     productSheet = { target, stock, onEdit, onDismiss, access ->
                                         ProductStockSheet(
                                             // Scan-only devices look things up; editing products is for the full app

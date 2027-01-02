@@ -609,6 +609,9 @@ class GrocyHouseholdSource(
     /** Not this one: Activity review stops offering [barcode]. */
     suspend fun offDecline(productId: Int, barcode: String): Result<Unit> = call { api -> api.declineOff(productId, barcode); Unit }
 
+    /** A product's picture, at the size it was saved, from the server's productpictures files. */
+    suspend fun productPicture(fileName: String): Result<ByteArray> = call { api -> api.productPicture(fileName) }
+
     /**
      * Saves a fix from To review: the product fields that changed ([changes], for PUT /objects/products)
      * and a new [picture] (a JPEG), then takes it off the list. Gives how many are still waiting.
