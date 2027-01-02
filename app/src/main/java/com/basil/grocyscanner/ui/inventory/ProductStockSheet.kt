@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Surface
@@ -158,9 +160,12 @@ fun ProductStockSheet(
         contentColor = BasilInk,
     ) {
         ForwardScannerKeys()
+        // Scrolls, so a short screen (a handheld scanner) can still reach the History row at the
+        // bottom instead of clipping it (sabourinj/Basil#64)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp)
                 .navigationBarsPadding(),
