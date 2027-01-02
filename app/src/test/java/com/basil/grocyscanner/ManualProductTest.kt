@@ -114,6 +114,22 @@ class ManualProductTest {
     }
 
     @Test
+    fun `with no device location, the default for new products, else Default, else the first added`() {
+        // Listed by name: Basement first, though it was added last
+        val byName = options.copy(locations = listOf(NewProductChoice(30, "Basement"), NewProductChoice(11, "Pantry"), NewProductChoice(12, "Shelf")))
+        assertEquals(11, ManualProduct.startingDraft("1", byName, deviceLocationId = null).locationId)
+        assertEquals(12, ManualProduct.startingDraft("1", byName.copy(presetLocationId = 12), null).locationId)
+        assertEquals(11, ManualProduct.startingDraft("1", byName.copy(presetLocationId = 99), null).locationId)
+        val withDefault = byName.copy(locations = byName.locations + NewProductChoice(40, "Default"))
+        assertEquals(40, ManualProduct.startingDraft("1", withDefault, null).locationId)
+        // The device's location still comes first
+        assertEquals(30, ManualProduct.startingDraft("1", withDefault.copy(presetLocationId = 12), deviceLocationId = 30).locationId)
+        // Not produce: a fridge isn't picked for it
+        val fridge = byName.copy(locations = byName.locations + NewProductChoice(50, "Fridge"))
+        assertEquals(11, ManualProduct.startingDraft("1", fridge, null).locationId)
+    }
+
+    @Test
     fun `with no count unit, the first unit, and with no units, none`() {
         assertEquals(20, ManualProduct.defaultUnit(listOf(NewProductChoice(20, "Pack"), NewProductChoice(22, "Gram")))?.id)
         assertEquals(23, ManualProduct.defaultUnit(listOf(NewProductChoice(22, "Gram"), NewProductChoice(23, "each")))?.id)

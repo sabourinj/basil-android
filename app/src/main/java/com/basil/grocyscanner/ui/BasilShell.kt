@@ -1124,6 +1124,7 @@ fun BasilShell(
             onToggleNotifications = viewModel::setNotificationsEnabled,
             onToggleExpiringAlerts = viewModel::setExpiringAlertsEnabled,
             onChangeExpiringSoonDays = viewModel::setExpiringSoonDays,
+            onNewProductLocationChange = viewModel::setNewProductLocation,
             onPlanDaysChange = viewModel::setPlanDays,
             onStockSortChange = viewModel::setStockSort,
             onStockViewChange = viewModel::setStockView,

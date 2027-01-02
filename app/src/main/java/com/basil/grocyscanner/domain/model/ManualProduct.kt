@@ -21,6 +21,8 @@ data class NewProductOptions(
     val rules: ManualProductRules = ManualProductRules(),
     // The server's unit conversions, for New product's weight helper (lb typed for an oz product)
     val conversions: List<WeightConversion> = emptyList(),
+    // The user's Default location for new products (product_presets_location_id); null is unset
+    val presetLocationId: Int? = null,
 )
 
 /**
@@ -141,15 +143,17 @@ object ManualProduct {
     )
 
     /**
-     * Where the sheet starts: the device's purchase location when it has one, else the first
-     * location; a count unit (Piece) when there is one, else the first; and no group.
+     * Where the sheet starts: the device's purchase location when it has one, else where a new
+     * product goes ([NewProductLocation]); a count unit (Piece) when there is one, else the
+     * first; and no group.
      */
     fun startingDraft(barcode: String, options: NewProductOptions, deviceLocationId: Int?): ManualProductDraft =
         ManualProductDraft(
             barcode = barcode,
             name = "",
             groupId = null,
-            locationId = options.locations.firstOrNull { it.id == deviceLocationId }?.id ?: options.locations.firstOrNull()?.id,
+            locationId = options.locations.firstOrNull { it.id == deviceLocationId }?.id
+                ?: NewProductLocation.pick(options.locations.map { it.id to it.name }, options.presetLocationId, produce = false),
             unitId = defaultUnit(options.units)?.id,
         )
 

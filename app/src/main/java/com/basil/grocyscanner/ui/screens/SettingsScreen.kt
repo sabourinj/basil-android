@@ -333,6 +333,8 @@ fun SettingsSheet(
     onToggleNotifications: (Boolean) -> Unit,
     onToggleExpiringAlerts: (Boolean) -> Unit,
     onChangeExpiringSoonDays: (Int) -> Unit,
+    // The Default location for new products, kept on the server; null for Automatic
+    onNewProductLocationChange: (Int?) -> Unit = {},
     // Plan's Days to show, on this device
     onPlanDaysChange: (Int) -> Unit = {},
     onStockSortChange: (StockSort) -> Unit,
@@ -383,6 +385,7 @@ fun SettingsSheet(
     var deleting by remember { mutableStateOf<ListEdit?>(null) }
     var showAll by rememberSaveable { mutableStateOf(false) }
     var showDueSoonPicker by remember { mutableStateOf(false) }
+    var showNewProductLocationPicker by remember { mutableStateOf(false) }
     var showChoresSoonPicker by remember { mutableStateOf(false) }
     var showApiKeys by remember { mutableStateOf(false) }
     var showActAs by remember { mutableStateOf(false) }
@@ -410,6 +413,8 @@ fun SettingsSheet(
     val canSuggest = server?.mealSuggest == true
     val meals = mealSections.map { ListEdit(GrocyEntity.MEAL_PLAN_SECTIONS, it.id, it.name, timeInfo = it.timeInfo.orEmpty(), suggest = it.suggest, canSuggest = canSuggest) }
     val dueSoonDays = uiState.settings.expiringSoonDays
+    // Unset, or a location the server no longer has, reads as Automatic
+    val newProductLocationId = uiState.settings.newProductLocationId?.takeIf { id -> locations.any { it.id == id } }
     val lists = server?.lists ?: ServerLists()
     val units = lists.sortedUnits.map {
         ListEdit(GrocyEntity.QUANTITY_UNITS, it.id, it.name, plural = it.plural, description = it.description, originalDescription = it.description)
@@ -593,7 +598,17 @@ fun SettingsSheet(
                 ThemeRow(device.theme, device.onThemeChange)
             },
         )))
-        if (stockManage) add(SettingBlock(SettingsSection.STOCK, "locations", "Locations", grocyListRows(
+        // Where a new product goes when nothing chooses one, as Basil Web and iOS offer it
+        val newProductLocationRow = SettingRow("Default location for new products automatic preset") {
+            ValueRow(
+                icon = Icons.Default.Place,
+                title = "Default location for new products",
+                subtitle = "Where a new product goes when nothing chooses one. Kept on the server, for every Basil app.",
+                value = newProductLocationId?.let { id -> locations.firstOrNull { it.id == id }?.name } ?: "Automatic",
+                onClick = { showNewProductLocationPicker = true },
+            )
+        }
+        if (stockManage) add(SettingBlock(SettingsSection.STOCK, "locations", "Locations", listOf(newProductLocationRow) + grocyListRows(
             entries = locations,
             icon = { if (it.isFreezer) Icons.Default.AcUnit else Icons.Default.Place },
             subtitle = { if (it.isFreezer) "Freezer" else null },
@@ -1027,6 +1042,44 @@ fun SettingsSheet(
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { showDueSoonPicker = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showNewProductLocationPicker) {
+        // 0 is Automatic: the setting's -1 on the server
+        val choices = listOf(ChoiceChip(0, "Automatic")) +
+            locations.mapNotNull { loc -> loc.id?.let { ChoiceChip(it, loc.name) } }
+        AlertDialog(
+            onDismissRequest = { showNewProductLocationPicker = false },
+            title = { Text("Default location for new products") },
+            text = {
+                Column {
+                    Text(
+                        "Where a new product goes when nothing chooses one. Kept on the server, for every Basil app.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                    Text(
+                        "Automatic: A location named Default, else the first one added; produce goes to a fridge",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    ChoiceChips(
+                        options = choices,
+                        selected = newProductLocationId ?: 0,
+                        onSelect = { id ->
+                            showNewProductLocationPicker = false
+                            val picked = id.takeIf { it > 0 }
+                            if (picked != newProductLocationId) onNewProductLocationChange(picked)
+                        },
+                        testTagPrefix = "new_product_location",
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showNewProductLocationPicker = false }) { Text("Cancel") } },
         )
     }
 

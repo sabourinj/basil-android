@@ -377,6 +377,9 @@ class InventoryRepository(
 
     suspend fun updateExpiringSoonDays(days: Int): Result<Unit> = grocyDataSource.setDueSoonDays(days)
 
+    /** The Default location for new products; null for Automatic. */
+    suspend fun updateNewProductLocation(locationId: Int?): Result<Unit> = grocyDataSource.setNewProductLocation(locationId)
+
     suspend fun updatePlanDays(days: Int) {
         settingsStore.setPlanDays(days)
     }
