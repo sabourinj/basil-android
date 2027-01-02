@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,12 @@ class FieldLookups internal constructor(
 ) {
     /** Fields whose code is being looked up. */
     val busy = mutableStateListOf<String>()
+
+    /**
+     * The notice each field's last lookup came with, by field name: TMDB's, for a movie it found. Its
+     * terms ask for its logo and notice where its data is shown, so the sheet keeps them under the field.
+     */
+    val credits = mutableStateMapOf<String, String>()
 
     /** What a lookup would replace in filled-in fields, waiting for an answer. */
     var asking by mutableStateOf<LookupFill?>(null)
@@ -86,7 +93,7 @@ class FieldLookups internal constructor(
                 .onSuccess { result ->
                     // Typed on while it was asked: this answer is for a code no longer there
                     if (keyOf(setting.source, values[field.name].orEmpty()) == key) {
-                        apply(FieldLookup.merge(entity.fields, setting, result, values.toMap(), baseline, pictures.keys - lookupPictures), result)
+                        apply(field, FieldLookup.merge(entity.fields, setting, result, values.toMap(), baseline, pictures.keys - lookupPictures), result)
                     }
                 }
                 .onFailure { e ->
@@ -98,12 +105,11 @@ class FieldLookups internal constructor(
         }
     }
 
-    private fun apply(fill: LookupFill, result: LookupResult) {
+    private fun apply(field: UserField, fill: LookupFill, result: LookupResult) {
+        if (result.attribution.isNotBlank()) credits[field.name] = result.attribution else credits.remove(field.name)
         fill.fill.forEach { (name, value) -> values[name] = value; baseline[name] = value }
         fetch(fill.pictures)
-        val found = if (result.foundIn.isNotBlank()) "Found in ${result.foundIn}" else "Found ${result.code}"
-        // TMDB's terms: its notice goes with its data
-        message(if (result.attribution.isNotBlank()) "$found. ${result.attribution}" else found, false)
+        message(if (result.foundIn.isNotBlank()) "Found in ${result.foundIn}" else "Found ${result.code}", false)
         if (fill.asksFirst) asking = fill
     }
 
