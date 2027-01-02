@@ -179,6 +179,16 @@ fun CreateProductChoiceDialog(
 data class NewProductMode(val printsLabels: Boolean)
 
 /**
+ * What Identify with Gemini read, for the sheet to fill in: [run] counts the times it was asked,
+ * so reading the same product twice still fills the sheet again after it was edited.
+ */
+data class IdentifiedProduct(val run: Int, val draft: ManualProductDraft) {
+    companion object {
+        fun next(previous: IdentifiedProduct?, draft: ManualProductDraft) = IdentifiedProduct((previous?.run ?: 0) + 1, draft)
+    }
+}
+
+/**
  * A product made by hand: for a scanned [barcode] no lookup knew (Create product), or with none
  * ([barcode] null, [newProduct] given: New product, a roast for the freezer, say). It asks for a
  * name (required), a brand where the server has brands, the product group, default location
@@ -206,6 +216,11 @@ fun ProductFormSheet(
     startPhoto: String? = null,
     // Said, with a spinner, in place of the choices while they wait on something (Gemini, identifying it)
     waiting: String? = null,
+    // New product's Identify with Gemini, where Gemini is reachable: the photo (taken now when there's
+    // none, and kept as its picture) and what the sheet holds; [identified] comes back to fill it in
+    onIdentify: ((photoPath: String, current: ManualProductDraft) -> Unit)? = null,
+    identifying: Boolean = false,
+    identified: IdentifiedProduct? = null,
 ) {
     val key = barcode ?: "new"
     var name by rememberSaveable(key) { mutableStateOf(start?.name.orEmpty()) }
@@ -230,23 +245,38 @@ fun ProductFormSheet(
             unitId = start.unitId
         }
     }
+    // Gemini's reading replaces what it names; the rest stays as picked
+    // Once each: turning the phone doesn't undo edits made since
+    var appliedRun by rememberSaveable(key) { mutableStateOf(0) }
+    LaunchedEffect(identified?.run) {
+        val read = identified?.takeIf { it.run != appliedRun } ?: return@LaunchedEffect
+        appliedRun = read.run
+        name = read.draft.name
+        if (read.draft.brand.isNotBlank()) brand = read.draft.brand
+        groupId = read.draft.groupId
+        locationId = read.draft.locationId
+        unitId = read.draft.unitId
+    }
     val focus = remember { FocusRequester() }
-    val ready = options != null && !saving
+    val ready = options != null && !saving && !identifying
     val stockFieldsOk = newProduct == null || !addToStock ||
         (NewProduct.amountError(amountText) == null && NewProduct.daysError(daysText) == null)
     val canCreate = ready && ManualProduct.nameError(name) == null && stockFieldsOk &&
         (options?.locations.isNullOrEmpty() || locationId != null)
     val prints = newProduct?.printsLabels == true && printLabel
+    val current = {
+        ManualProductDraft(
+            barcode = barcode.orEmpty(),
+            name = name,
+            groupId = groupId,
+            locationId = locationId,
+            unitId = unitId,
+            brand = brand.takeIf { options?.rules?.brand == true }.orEmpty(),
+        )
+    }
     val submit = {
         if (canCreate) {
-            val draft = ManualProductDraft(
-                barcode = barcode.orEmpty(),
-                name = name,
-                groupId = groupId,
-                locationId = locationId,
-                unitId = unitId,
-                brand = brand.takeIf { options?.rules?.brand == true }.orEmpty(),
-            )
+            val draft = current()
             val stock = if (newProduct != null && addToStock) {
                 NewProductStock(NewProduct.parseAmount(amountText) ?: NewProduct.DEFAULT_AMOUNT, NewProduct.parseDays(daysText))
             } else {
@@ -343,6 +373,16 @@ fun ProductFormSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("create_product_brand"),
+                )
+                if (onIdentify != null && options != null) IdentifyButton(
+                    photoPath = photoPath,
+                    identifying = identifying,
+                    enabled = !saving,
+                    onPhoto = { taken ->
+                        photoPath = taken
+                        onIdentify(taken, current())
+                    },
+                    onIdentify = { onIdentify(it, current()) },
                 )
                 when {
                     options == null && error != null -> {
@@ -503,6 +543,53 @@ private fun StockFields(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 supportingText = { Text("1 ${other.short} = ${Weights.format(Weights.convert(1.0, factor))} ${weight.short}") },
                 modifier = Modifier.fillMaxWidth().testTag("new_product_weight_helper"),
+            )
+        }
+    }
+}
+
+/**
+ * New product's Identify with Gemini: Gemini reads the product from its photo. With none yet, a
+ * tap offers taking or choosing one ([onPhoto]: it becomes the product's photo too); with one,
+ * Gemini reads that ([onIdentify]).
+ */
+@Composable
+private fun IdentifyButton(
+    photoPath: String?,
+    identifying: Boolean,
+    enabled: Boolean,
+    onPhoto: (String) -> Unit,
+    onIdentify: (String) -> Unit,
+) {
+    val takePhoto = rememberProductPhotoCapture(productId = 0, productName = "the new product", onPhotoTaken = onPhoto, announce = false)
+    val choosePhoto = rememberProductPhotoPick(productId = 0, productName = "the new product", onPhotoTaken = onPhoto, announce = false)
+    var choosing by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(
+            onClick = { if (photoPath != null) onIdentify(photoPath) else choosing = true },
+            enabled = enabled && !identifying,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("new_product_identify"),
+        ) {
+            if (identifying) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(if (identifying) "Gemini is identifying it..." else "Identify with Gemini")
+        }
+        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+            DropdownMenuItem(
+                text = { Text("Take photo") },
+                leadingIcon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
+                onClick = { choosing = false; takePhoto() },
+                modifier = Modifier.testTag("new_product_identify_camera"),
+            )
+            DropdownMenuItem(
+                text = { Text("Choose from gallery") },
+                leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                onClick = { choosing = false; choosePhoto() },
+                modifier = Modifier.testTag("new_product_identify_gallery"),
             )
         }
     }

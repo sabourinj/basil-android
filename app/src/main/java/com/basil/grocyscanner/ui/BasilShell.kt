@@ -1379,6 +1379,10 @@ fun BasilShell(
             onSubmit = { draft, stock, photo, print -> viewModel.saveNewProduct(draft, stock, photo, print = print) },
             onRetry = viewModel::retryNewProductOptions,
             onDismiss = viewModel::closeNewProduct,
+            // Only where Gemini is reachable (Basil Server's key, or this device's own on grocy)
+            onIdentify = if (remember { viewModel.aiFillsNewProducts() }) viewModel::identifyNewProduct else null,
+            identifying = sheet.identifying,
+            identified = sheet.identified,
         )
         // The group asks for a date (User entry, or AI estimate without Gemini): the Purchase scan's prompt
         sheet.askDate?.let { asking ->

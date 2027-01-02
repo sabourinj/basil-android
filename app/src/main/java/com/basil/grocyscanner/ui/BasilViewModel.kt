@@ -1877,6 +1877,8 @@ class BasilViewModel(
     /**
      * The New product sheet while it's open: [options] once the server's groups, locations and
      * units are in, [draft] to start from, [saving] while it's made, and [error] when it wasn't.
+     * Identify with Gemini: [identifying] while Gemini reads the photo, then [identified] is what
+     * it read, for the sheet to fill in (a new one each time it's asked).
      */
     data class NewProductSheet(
         val name: String = "",
@@ -1886,6 +1888,8 @@ class BasilViewModel(
         val error: String? = null,
         // Waiting on the date prompt before anything is made
         val askDate: PendingNewProduct? = null,
+        val identifying: Boolean = false,
+        val identified: com.basil.grocyscanner.ui.scan.IdentifiedProduct? = null,
     )
 
     /** A New product save held for its due date, which the group's rule says to ask for. */
@@ -1938,6 +1942,46 @@ class BasilViewModel(
     fun closeNewProduct() {
         if (_newProduct.value?.saving == true) return
         _newProduct.value = null
+    }
+
+    /**
+     * New product's Identify with Gemini: the product in the photo at [photoPath] (the sheet's
+     * photo, which stays its picture), read into the sheet from [current], what it holds now.
+     * Gemini goes through GeminiAccess, so on Basil Server it's the server's key. When Gemini can't
+     * tell, the sheet says so and keeps what was typed.
+     */
+    fun identifyNewProduct(photoPath: String, current: com.basil.grocyscanner.domain.model.ManualProductDraft) {
+        val sheet = _newProduct.value ?: return
+        val options = sheet.options ?: return
+        if (sheet.saving || sheet.identifying) return
+        val prefs = SecurePrefs.get(appContext)
+        val access = GeminiAccess.resolve(prefs) ?: return
+        if (!Connectivity.isOnline) {
+            _newProduct.value = sheet.copy(error = offlineMessage("Identifying with Gemini"))
+            return
+        }
+        _newProduct.value = sheet.copy(identifying = true, error = null)
+        viewModelScope.launch {
+            val read = try {
+                Result.success(
+                    com.basil.grocyscanner.data.NewProductGemini.identify(
+                        access, com.basil.grocyscanner.data.GeminiConfig.model(prefs), photoPath, options, current,
+                    ),
+                )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w("BasilViewModel", "Identify with Gemini failed: ${e.message}")
+                Result.failure(e)
+            }
+            _newProduct.update { now ->
+                if (now == null || !now.identifying) return@update now
+                read.fold(
+                    onSuccess = { now.copy(identifying = false, identified = com.basil.grocyscanner.ui.scan.IdentifiedProduct.next(now.identified, it)) },
+                    onFailure = { now.copy(identifying = false, error = com.basil.grocyscanner.domain.model.ProductIdentify.failure(it)) },
+                )
+            }
+        }
     }
 
     /**
