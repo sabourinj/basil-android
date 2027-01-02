@@ -100,6 +100,9 @@ data class GrocySystemInfoDto(
     /** A custom field's code can be looked up to fill the others (userfields.lookup, /basil/lookup). */
     val fieldLookup: Boolean get() = server?.features.orEmpty().contains("field_lookup")
 
+    /** The outside sources in use on the server, to credit in Attributions (/basil/attributions). */
+    val attributions: Boolean get() = server?.features.orEmpty().contains("attributions")
+
     /** A custom field can be a Log, adding up entries with who and when (userfields.log, /basil/field-log). */
     val fieldLog: Boolean get() = server?.features.orEmpty().contains("field_log")
 
@@ -170,6 +173,19 @@ data class CatalogHitDto(
     // "Package: 1 l" or "Size: 48 ct"
     val notes: String = "",
     @SerialName("image_url") val imageUrl: String = "",
+)
+
+/** Basil Server's /api/basil/attributions: the outside sources in use there, to credit. */
+@Serializable
+data class AttributionsDto(val attributions: List<AttributionDto> = emptyList())
+
+@Serializable
+data class AttributionDto(
+    val id: String = "",
+    val what: String = "",
+    val who: String = "",
+    val license: String = "",
+    val url: String = "",
 )
 
 /** Basil Server's /api/basil/lookup: the databases a custom field's code can be looked up in. */
@@ -1310,6 +1326,8 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     /** The databases a custom field's code can be looked up in (Basil Server). */
     suspend fun getLookupSources(): LookupSourcesDto = get("basil/lookup")
+
+    suspend fun getAttributions(): AttributionsDto = get("basil/attributions")
 
     /** [code] looked up in [source] (Basil Server); 400, 404 and 502 come back with the reason, not thrown. */
     suspend fun lookUpCode(source: String, code: String): GrocyReply =

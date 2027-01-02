@@ -119,6 +119,7 @@ class GrocyHouseholdSource(
             admin = admin,
             fieldScan = info?.fieldScan == true,
             fieldLookup = info?.fieldLookup == true,
+            attributions = info?.attributions == true,
             fieldLog = info?.fieldLog == true,
             userFields = info?.userFields == true,
             mealSuggest = info?.mealSuggest == true,
@@ -589,6 +590,13 @@ class GrocyHouseholdSource(
             ).orThrow()
         }
         Unit
+    }
+
+    /** The outside sources in use on Basil Server, to credit in Attributions. */
+    suspend fun attributions(): Result<List<com.basil.grocyscanner.ui.Attribution>> = call { api ->
+        api.getAttributions().attributions.filter { it.what.isNotBlank() }.map { a ->
+            com.basil.grocyscanner.ui.Attribution(a.what, a.who, a.license, a.url.takeIf { it.startsWith("https://") })
+        }
     }
 
     /** The databases a custom field's code can be looked up in (Basil Server). */

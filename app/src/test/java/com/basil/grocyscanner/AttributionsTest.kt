@@ -1,6 +1,7 @@
 package com.basil.grocyscanner
 
 import com.basil.grocyscanner.ui.ATTRIBUTIONS
+import com.basil.grocyscanner.ui.OPEN_FOOD_FACTS_VIA_GROCY
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +15,14 @@ class AttributionsTest {
             assertTrue("${a.what} needs an https link", a.url?.startsWith("https://") ?: (a.what == "Basil v1"))
             assertTrue("${a.what} needs a source and licence", a.who.isNotBlank() && a.license.isNotBlank())
         }
+    }
+
+    @Test
+    fun grocysBarcodeLookupCreditsOpenFoodFacts() {
+        // Shown on a grocy server only; basil-server lists its own sources
+        val off = OPEN_FOOD_FACTS_VIA_GROCY
+        assertTrue(off.url!!.startsWith("https://") && "ODbL" in off.license && "Open Food Facts" in off.who)
+        assertTrue(off !in ATTRIBUTIONS)
     }
 
     @Test

@@ -16,6 +16,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -42,16 +47,29 @@ val ATTRIBUTIONS = listOf(
     Attribution("JetBrains Mono", "JetBrains", "SIL Open Font License", "https://github.com/JetBrains/JetBrainsMono"),
 )
 
-/** Settings › About › Attributions: each one with a link opens its source. */
+/** On grocy, the product data its barcode lookup brings: its default plugin asks Open Food Facts. */
+val OPEN_FOOD_FACTS_VIA_GROCY = Attribution(
+    "Product data and pictures",
+    "Open Food Facts contributors, through grocy's barcode lookup",
+    "ODbL · photos CC BY-SA",
+    "https://world.openfoodfacts.org",
+)
+
+/**
+ * Settings › About › Attributions: each one with a link opens its source. [sources] adds the outside
+ * sources in use (MoreController.sourceCredits), read when the dialog opens, after Basil's own.
+ */
 @Composable
-fun AttributionsDialog(onDismiss: () -> Unit) {
+fun AttributionsDialog(onDismiss: () -> Unit, sources: suspend () -> List<Attribution> = { emptyList() }) {
     val uri = LocalUriHandler.current
+    var extra by remember { mutableStateOf(emptyList<Attribution>()) }
+    LaunchedEffect(Unit) { extra = runCatching { sources() }.getOrDefault(emptyList()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Attributions") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ATTRIBUTIONS.forEach { a ->
+                (ATTRIBUTIONS + extra).forEach { a ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
