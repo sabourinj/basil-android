@@ -162,9 +162,7 @@ class ScannerViewModel(
             val autoPrint: Boolean = false,
             val scanErrorTrigger: Long = 0L,
             // Days the prompt starts from: the freezer's shelf life when going into one
-            val shelfLifeDays: Int = product.default_best_before_days,
-            // The date a scanned GS1 code carried (ISO), which the prompt starts on
-            val scannedDue: String? = null
+            val shelfLifeDays: Int = product.default_best_before_days
         ) : AppState()
         data class Success(
             val message: String,
@@ -180,6 +178,8 @@ class ScannerViewModel(
             val lastScannedBarcode: String? = null,
             val lastPrice: Double? = null,
             val lastExpireDate: String? = null,
+            // lastExpireDate came from the scanned GS1 code: shown, with a tap to change it
+            val dueFromCode: Boolean = false,
             val parentStock: ParentStock? = null,
             // Grocy transaction of a consume, offered for Undo while this screen is up.
             val transactionId: String? = null,
@@ -294,8 +294,10 @@ class ScannerViewModel(
 
     private var lastScanTime = 0L
     private var lastScannedBarcode = ""
-    // The due date a scanned GS1 code carried (Gs1Code), offered when the purchase asks for one
+    // The due date a scanned GS1 code carried (Gs1Code), booked with the purchase without asking
     private var scannedDue: String? = null
+    // The purchase being booked has its GS1 code's date: the result shows it, to change if it's wrong
+    private var bookingDueFromCode = false
     private var scannedGtin: String? = null
 
     companion object {
@@ -603,12 +605,15 @@ class ScannerViewModel(
             )
         } else {
             val locationId = _deviceLocationId.value
-            val id = scans.queueScan(product.id, product.name, count, consume = false, locationId = locationId)
+            // A GS1 code's own date goes with it
+            val due = scannedDue.also { scannedDue = null }
+            val id = scans.queueScan(product.id, product.name, count, consume = false, locationId = locationId, bestBeforeDate = due)
             val now = found.stockAmount + count
             val nowText = if (now % 1.0 == 0.0) now.toInt().toString() else now.toString()
             _state.value = AppState.Success(
                 message = "Added $countText · saved offline",
                 stockMessage = "$nowText in stock · sent when you're back online",
+                lastExpireDate = due,
                 product = product,
                 currentStock = now,
                 addedAmount = count,
@@ -1257,6 +1262,34 @@ class ScannerViewModel(
      * when given, a new [locationId], then reloads the open product sheet. [onDone] runs once
      * Grocy has them, to refresh lists.
      */
+    /** Changes the due date a GS1 code gave the purchase on screen, when it was read wrong. */
+    fun changeScannedDue(due: String) {
+        val success = _state.value as? AppState.Success ?: return
+        val product = success.product ?: return
+        val stockId = success.stockId ?: return
+        if (offline("Changing stock")) return
+        viewModelScope.launch {
+            try {
+                val entry = api.getStockEntries(product.id).firstOrNull { it.stock_id == stockId } ?: run {
+                    showError("That stock entry is gone, so its date can't change.")
+                    return@launch
+                }
+                val update = mutableMapOf<String, Any>("amount" to entry.amount, "open" to (entry.open == 1), "best_before_date" to due)
+                entry.purchased_date?.let { update["purchased_date"] = it.take(10) }
+                entry.price?.let { update["price"] = it }
+                entry.location_id?.let { update["location_id"] = it }
+                entry.shopping_location_id?.let { update["shopping_location_id"] = it }
+                entry.note?.let { update["note"] = it }
+                api.updateStockEntry(entry.id, update)
+                (_state.value as? AppState.Success)?.takeIf { it.stockId == stockId }?.let { _state.value = it.copy(lastExpireDate = due) }
+            } catch (e: GrocyHttpException) {
+                showError("HTTP ${e.code}: Couldn't change the stock entry", e)
+            } catch (e: Exception) {
+                showError("Connection Error: Couldn't change the stock entry", e)
+            }
+        }
+    }
+
     fun setDueDate(productId: Int, entryIds: List<Int>, due: LocalDate?, locationId: Int? = null, onDone: () -> Unit = {}) {
         if (offline("Changing stock")) return
         if (entryIds.isEmpty()) return
@@ -1433,11 +1466,17 @@ class ScannerViewModel(
         // Going into a freezer (Device location setting) uses the frozen shelf life
         val shelfLife = DeviceLocation.forPurchase(product, deviceLocation()).shelfLifeDays
 
+        // A GS1 code's own date (expiry, else best before, else sell by) is booked as it is, with no prompt (nor
+        // #45's read-or-type choice): the result shows it, and tapping it changes it
+        scannedDue?.let { due ->
+            scannedDue = null
+            bookingDueFromCode = true
+            confirmAction(product.id, amount, due, price, autoPrint, scannedBarcode)
+            return
+        }
         when (expirationStrategy(product)) {
             "user_entry" -> {
-                // A GS1 code's own date starts the prompt, for one tap to confirm.
-                // (#45's AI-or-type choice comes before this prompt: a scanned date skips that choice.)
-                _state.value = AppState.NeedsDate(product, price, amount, autoPrint, shelfLifeDays = shelfLife, scannedDue = scannedDue)
+                _state.value = AppState.NeedsDate(product, price, amount, autoPrint, shelfLifeDays = shelfLife)
             }
             "ai_estimate" -> {
                 var days: Int? = shelfLife.takeIf { it > 0 }
@@ -1467,6 +1506,7 @@ class ScannerViewModel(
         stockEntryId: String? = null,
         unitShort: String? = null,
     ) {
+        val dueFromCode = bookingDueFromCode.also { bookingDueFromCode = false }
         if (offline("Changing stock")) return
         if (isProcessingAction) return
         isProcessingAction = true
@@ -1553,6 +1593,7 @@ class ScannerViewModel(
                     lastScannedBarcode = scannedBarcode,
                     lastPrice = price,
                     lastExpireDate = expireDate,
+                    dueFromCode = dueFromCode,
                     parentStock = parentStock,
                     transactionId = consumeTransactionId,
                     locationNote = target?.let { "Added to ${it.name}" } ?: consumedFrom?.let { "From $it" },
