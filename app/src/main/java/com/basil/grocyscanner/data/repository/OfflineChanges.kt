@@ -636,7 +636,7 @@ data class OfflineProduct(
 
 /** The Scan screen's way to buy and use up while offline (the app's repository gives it). */
 interface OfflineScans {
-    suspend fun offlineProduct(barcode: String): OfflineProduct?
+    suspend fun offlineProduct(barcode: String, gs1: Boolean = false): OfflineProduct?
 
     suspend fun queueScan(
         productId: Int,

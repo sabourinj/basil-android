@@ -1164,11 +1164,15 @@ class GrocyInventoryDataSource(
      * how many one scan counts for, and how many are in stock with the queued changes in.
      * Null if Basil never saw that barcode.
      */
-    suspend fun offlineProduct(barcode: String): OfflineProduct? {
+    /** [gs1]: [barcode] is a GS1 code's GTIN, which may be saved in another of its forms. */
+    suspend fun offlineProduct(barcode: String, gs1: Boolean = false): OfflineProduct? {
         val settings = settingsStore.getCurrentSettings()
         val raw = lastRaw ?: withContext(Dispatchers.IO) { cache.readInventory(settings.grocyServerUrl) } ?: return null
         val code = barcode.trim()
         val row = raw.barcodes.firstOrNull { it.barcode.trim() == code }
+            // A GS1 code's GTIN (Gs1Code) may be saved in another form: a UPC-A as its 13-digit EAN form, say
+            ?: if (gs1) com.basil.grocyscanner.domain.model.Gs1Code.barcodeForms(code).drop(1)
+                .firstNotNullOfOrNull { f -> raw.barcodes.firstOrNull { it.barcode.trim() == f } } else null
         val product = raw.products.firstOrNull { it.id == row?.productId }
             // Grocy's own codes for a product: "grcy:p:<id>", with more after on an entry's label
             ?: code.takeIf { it.startsWith("grcy:p:") }?.split(':')?.getOrNull(2)?.toIntOrNull()?.let { id -> raw.products.firstOrNull { it.id == id } }

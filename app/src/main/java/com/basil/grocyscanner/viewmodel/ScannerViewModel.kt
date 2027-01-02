@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.basil.grocyscanner.data.remote.GrocyHttpException
 import com.basil.grocyscanner.domain.model.FoundItem
+import com.basil.grocyscanner.domain.model.Gs1Code
 import com.basil.grocyscanner.domain.model.ItemLabels
 import com.basil.grocyscanner.domain.model.ManualProduct
 import com.basil.grocyscanner.domain.model.ManualProductDraft
@@ -178,6 +179,8 @@ class ScannerViewModel(
             val lastScannedBarcode: String? = null,
             val lastPrice: Double? = null,
             val lastExpireDate: String? = null,
+            // lastExpireDate came from the scanned GS1 code: shown, with a tap to change it
+            val dueFromCode: Boolean = false,
             val parentStock: ParentStock? = null,
             // Grocy transaction of a consume, offered for Undo while this screen is up.
             val transactionId: String? = null,
@@ -292,6 +295,11 @@ class ScannerViewModel(
 
     private var lastScanTime = 0L
     private var lastScannedBarcode = ""
+    // The due date a scanned GS1 code carried (Gs1Code), booked with the purchase without asking
+    private var scannedDue: String? = null
+    // The purchase being booked has its GS1 code's date: the result shows it, to change if it's wrong
+    private var bookingDueFromCode = false
+    private var scannedGtin: String? = null
 
     companion object {
         const val INVALID_SCAN_MESSAGE = "Not a product code"
@@ -395,7 +403,11 @@ class ScannerViewModel(
     private fun scansOffline(): Boolean =
         offlineScans != null && (_currentMode.value == AppMode.PURCHASE || _currentMode.value == AppMode.CONSUME)
 
-    fun onBarcodeScanned(barcode: String) {
+    fun onBarcodeScanned(scanned: String) {
+        // A GS1 QR (Digital Link) or Data Matrix code is looked up by the GTIN inside, on grocy and offline too.
+        // Any other web address is still refused below.
+        val gs1 = Gs1Code.parse(scanned)
+        val barcode = gs1?.gtin ?: scanned
         if (!scansOffline() && offline(if (_currentMode.value == AppMode.BATCH_MOVE) "Moving stock" else "Scanning")) return
         if (_state.value is AppState.Loading) {
             Log.d("BasilDebug", "Scan ignored: App is busy.")
@@ -440,6 +452,8 @@ class ScannerViewModel(
             return
         }
 
+        scannedDue = gs1?.due
+        scannedGtin = gs1?.gtin
         viewModelScope.launch {
             if (!Connectivity.isOnline) {
                 try { scanOffline(barcode) } finally { _nextScan.value = null }
@@ -554,7 +568,7 @@ class ScannerViewModel(
      */
     private suspend fun scanOffline(barcode: String, amount: Double? = null, name: String? = null) {
         val scans = offlineScans ?: return
-        val found = scans.offlineProduct(barcode) ?: run {
+        val found = scans.offlineProduct(barcode, gs1 = barcode == scannedGtin) ?: run {
             showError(
                 "${com.basil.grocyscanner.ui.components.OFFLINE_MESSAGE_PREFIX}${name ?: "This barcode"} isn't saved on this phone yet. Scan it again once you're back online.",
                 IOException("offline"),
@@ -592,12 +606,15 @@ class ScannerViewModel(
             )
         } else {
             val locationId = _deviceLocationId.value
-            val id = scans.queueScan(product.id, product.name, count, consume = false, locationId = locationId)
+            // A GS1 code's own date goes with it
+            val due = scannedDue.also { scannedDue = null }
+            val id = scans.queueScan(product.id, product.name, count, consume = false, locationId = locationId, bestBeforeDate = due)
             val now = found.stockAmount + count
             val nowText = if (now % 1.0 == 0.0) now.toInt().toString() else now.toString()
             _state.value = AppState.Success(
                 message = "Added $countText · saved offline",
                 stockMessage = "$nowText in stock · sent when you're back online",
+                lastExpireDate = due,
                 product = product,
                 currentStock = now,
                 addedAmount = count,
@@ -704,6 +721,22 @@ class ScannerViewModel(
         }
     }
 
+    /**
+     * The product with this barcode. A GS1 code's GTIN may be stored in another form (a UPC-A as its 13-digit
+     * EAN form, say), so those are tried too; any other scan is looked up only as it is.
+     */
+    private suspend fun productByBarcode(barcode: String): ProductResponse {
+        try {
+            return api.getProductByBarcode(barcode)
+        } catch (e: GrocyHttpException) {
+            if (barcode != scannedGtin || (e.code != 400 && e.code != 404)) throw e
+            for (form in Gs1Code.barcodeForms(barcode).drop(1)) {
+                try { return api.getProductByBarcode(form) } catch (_: GrocyHttpException) { }
+            }
+            throw e
+        }
+    }
+
     private suspend fun identifyAndProcessBarcode(barcode: String, isRetry: Boolean = false) {
         _state.value = AppState.Loading("Identifying product...", showBasil = true)
         if (!isRetry) delay(150)
@@ -715,7 +748,7 @@ class ScannerViewModel(
         var barcodeId: Int? = null
 
         try {
-            val response = api.getProductByBarcode(barcode)
+            val response = productByBarcode(barcode)
             currentProduct = response.product
             knownPrice = response.last_price ?: response.product.default_price
 
@@ -1202,6 +1235,34 @@ class ScannerViewModel(
      * when given, a new [locationId], then reloads the open product sheet. [onDone] runs once
      * Grocy has them, to refresh lists.
      */
+    /** Changes the due date a GS1 code gave the purchase on screen, when it was read wrong. */
+    fun changeScannedDue(due: String) {
+        val success = _state.value as? AppState.Success ?: return
+        val product = success.product ?: return
+        val stockId = success.stockId ?: return
+        if (offline("Changing stock")) return
+        viewModelScope.launch {
+            try {
+                val entry = api.getStockEntries(product.id).firstOrNull { it.stock_id == stockId } ?: run {
+                    showError("That stock entry is gone, so its date can't change.")
+                    return@launch
+                }
+                val update = mutableMapOf<String, Any>("amount" to entry.amount, "open" to (entry.open == 1), "best_before_date" to due)
+                entry.purchased_date?.let { update["purchased_date"] = it.take(10) }
+                entry.price?.let { update["price"] = it }
+                entry.location_id?.let { update["location_id"] = it }
+                entry.shopping_location_id?.let { update["shopping_location_id"] = it }
+                entry.note?.let { update["note"] = it }
+                api.updateStockEntry(entry.id, update)
+                (_state.value as? AppState.Success)?.takeIf { it.stockId == stockId }?.let { _state.value = it.copy(lastExpireDate = due) }
+            } catch (e: GrocyHttpException) {
+                showError("HTTP ${e.code}: Couldn't change the stock entry", e)
+            } catch (e: Exception) {
+                showError("Connection Error: Couldn't change the stock entry", e)
+            }
+        }
+    }
+
     fun setDueDate(productId: Int, entryIds: List<Int>, due: LocalDate?, locationId: Int? = null, onDone: () -> Unit = {}) {
         if (offline("Changing stock")) return
         if (entryIds.isEmpty()) return
@@ -1321,7 +1382,8 @@ class ScannerViewModel(
     }
 
     /** The Inventory tab's scan-to-search: the product with this barcode, any of its barcodes. */
-    fun showProductStockByBarcode(barcode: String) {
+    fun showProductStockByBarcode(scanned: String) {
+        val barcode = Gs1Code.barcodeOf(scanned)
         if (offline("Looking up products")) return
         viewModelScope.launch {
             _state.value = AppState.Loading("Looking up $barcode...", showBasil = true)
@@ -1377,6 +1439,14 @@ class ScannerViewModel(
         // Going into a freezer (Device location setting) uses the frozen shelf life
         val shelfLife = DeviceLocation.forPurchase(product, deviceLocation()).shelfLifeDays
 
+        // A GS1 code's own date (expiry, else best before, else sell by) is booked as it is, with no prompt (nor
+        // #45's read-or-type choice): the result shows it, and tapping it changes it
+        scannedDue?.let { due ->
+            scannedDue = null
+            bookingDueFromCode = true
+            confirmAction(product.id, amount, due, price, autoPrint, scannedBarcode)
+            return
+        }
         when (expirationStrategy(product)) {
             "user_entry" -> {
                 _state.value = AppState.NeedsDate(product, price, amount, autoPrint, shelfLifeDays = shelfLife)
@@ -1409,6 +1479,7 @@ class ScannerViewModel(
         stockEntryId: String? = null,
         unitShort: String? = null,
     ) {
+        val dueFromCode = bookingDueFromCode.also { bookingDueFromCode = false }
         if (offline("Changing stock")) return
         if (isProcessingAction) return
         isProcessingAction = true
@@ -1495,6 +1566,7 @@ class ScannerViewModel(
                     lastScannedBarcode = scannedBarcode,
                     lastPrice = price,
                     lastExpireDate = expireDate,
+                    dueFromCode = dueFromCode,
                     parentStock = parentStock,
                     transactionId = consumeTransactionId,
                     locationNote = target?.let { "Added to ${it.name}" } ?: consumedFrom?.let { "From $it" },

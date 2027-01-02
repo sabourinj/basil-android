@@ -53,12 +53,17 @@ fun ExpirationDatePrompt(
     defaultDays: Int = product.default_best_before_days,
     // The date camera is opening: a live camera behind the prompt (Scan's) must let go of it
     onReadingDate: () -> Unit = {},
+    // A date to start on instead (ISO): the one a scanned GS1 code carried
+    startDate: String? = null,
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit
 ) {
     var selectedCalendar by remember {
         mutableStateOf(Calendar.getInstance().apply {
-            if (defaultDays > 0) {
+            val start = startDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            if (start != null) {
+                set(start.year, start.monthValue - 1, start.dayOfMonth)
+            } else if (defaultDays > 0) {
                 add(Calendar.DAY_OF_YEAR, defaultDays)
             }
         })
@@ -69,7 +74,8 @@ fun ExpirationDatePrompt(
     val context = LocalContext.current
     val inPreview = LocalInspectionMode.current
     val canReadDate = remember { !inPreview && CameraScanning.hasCamera(context) }
-    var choosing by remember { mutableStateOf(canReadDate) }
+    // Correcting a date the code carried opens on that date, not the read-or-type choice
+    var choosing by remember { mutableStateOf(canReadDate && startDate == null) }
     var readingDate by remember { mutableStateOf(false) }
     var triedCamera by remember { mutableStateOf(false) }
     var readNote by remember { mutableStateOf<String?>(null) }
