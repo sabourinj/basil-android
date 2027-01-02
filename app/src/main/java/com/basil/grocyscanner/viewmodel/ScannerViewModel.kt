@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.basil.grocyscanner.data.remote.GrocyHttpException
@@ -190,7 +191,9 @@ class ScannerViewModel(
         /**
          * The Create product sheet for [barcode]: [options] once the server's groups, locations
          * and units are in, and [draft] to start from. [saving] while the server makes it;
-         * [error] is what went wrong, with the sheet still open.
+         * [error] is what went wrong, with the sheet still open. With Gemini, [asking] first: Identify
+         * with Gemini or Enter manually. Identifying, [photoPath] is the photo taken, which becomes
+         * the product's picture, and [identifying] holds the sheet until Gemini has read it.
          */
         data class CreatingProduct(
             val barcode: String,
@@ -198,6 +201,9 @@ class ScannerViewModel(
             val draft: ManualProductDraft? = null,
             val saving: Boolean = false,
             val error: String? = null,
+            val asking: Boolean = false,
+            val photoPath: String? = null,
+            val identifying: Boolean = false,
         ) : AppState()
         data class InventoryResult(
             val product: ProductDetails,
@@ -798,12 +804,91 @@ class ScannerViewModel(
     /** Gemini fills in a new product's shelf life, and its group when none is picked. */
     val aiFillsNewProducts: Boolean get() = geminiApiKey != null
 
-    /** Create product, from a not-found result: opens the sheet and reads what it picks from. */
+    /**
+     * Create product, from a not-found result: opens the sheet and reads what it picks from. With
+     * Gemini, it asks first whether Gemini identifies it from a photo ([identifyNewProduct]) or it's
+     * entered by hand ([createManually]), reading the options meanwhile.
+     */
     fun startCreateProduct() {
         val notFound = _state.value as? AppState.ProductNotFound ?: return
-        val opening = AppState.CreatingProduct(notFound.barcode)
+        val opening = AppState.CreatingProduct(notFound.barcode, asking = geminiApiKey != null)
         _state.value = opening
         viewModelScope.launch { loadNewProductOptions(opening) }
+    }
+
+    /** Create product's Enter manually: the sheet, as without Gemini. */
+    fun createManually() {
+        val creating = _state.value as? AppState.CreatingProduct ?: return
+        if (creating.asking) _state.value = creating.copy(asking = false)
+    }
+
+    /**
+     * Create product's Identify with Gemini, once the photo at [photoPath] is taken: the sheet opens
+     * with it as the product's picture, and Gemini reads the product's name, brand, group, location
+     * and unit from it (ProductIdentify has the prompt). When Gemini can't tell, the sheet says so and
+     * is filled in by hand.
+     */
+    fun identifyNewProduct(photoPath: String) {
+        val creating = _state.value as? AppState.CreatingProduct ?: return
+        if (!creating.asking) return
+        val access = geminiApiKey ?: return createManually()
+        _state.value = creating.copy(asking = false, photoPath = photoPath, identifying = true)
+        viewModelScope.launch {
+            // The groups, locations and units Gemini picks from, still being read
+            val loaded = _state.first { it !is AppState.CreatingProduct || it.barcode != creating.barcode || it.options != null || it.error != null }
+                as? AppState.CreatingProduct ?: return@launch
+            if (loaded.barcode != creating.barcode) return@launch
+            val options = loaded.options
+            if (options == null) {
+                _state.value = loaded.copy(identifying = false)
+                return@launch
+            }
+            val start = loaded.draft ?: ManualProduct.startingDraft(creating.barcode, options, _deviceLocationId.value)
+            val read = try {
+                Result.success(identifyFromPhoto(access, photoPath, options, start))
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w("BasilDebug", "Identify with Gemini failed: ${e.message}")
+                Result.failure(e)
+            }
+            val now = _state.value as? AppState.CreatingProduct ?: return@launch
+            if (now.barcode != creating.barcode || !now.identifying) return@launch
+            _state.value = read.fold(
+                onSuccess = { now.copy(draft = it, identifying = false, error = null) },
+                onFailure = { e ->
+                    val why = (e as? IllegalArgumentException)?.message
+                        ?: "Gemini couldn't identify it" + (e.message?.let { ": $it" } ?: "") + "."
+                    now.copy(draft = start, identifying = false, error = "$why Fill it in yourself.")
+                },
+            )
+        }
+    }
+
+    private suspend fun identifyFromPhoto(
+        access: GeminiAccess,
+        photoPath: String,
+        options: NewProductOptions,
+        start: ManualProductDraft,
+    ): ManualProductDraft {
+        val jpeg = withContext(Dispatchers.IO) {
+            com.basil.grocyscanner.work.ProductPictureWorker.shrink(
+                java.io.File(photoPath).readBytes(),
+                com.basil.grocyscanner.domain.model.ProductIdentify.MAX_PHOTO_EDGE,
+            )
+        } ?: throw IOException("The photo couldn't be read")
+        val reply = GeminiClient.shared.generateText(
+            access,
+            geminiModelName,
+            com.basil.grocyscanner.domain.model.ProductIdentify.buildPrompt(
+                groups = options.groups.map { it.name },
+                locations = options.locations.map { it.name },
+                units = options.units.map { it.name },
+            ),
+            schema = com.basil.grocyscanner.domain.model.ProductIdentify.SCHEMA,
+            attachments = listOf(GeminiAttachment.Inline("image/jpeg", jpeg)),
+        )
+        return com.basil.grocyscanner.domain.model.ProductIdentify.parse(reply, options, start)
     }
 
     /** Tries reading the sheet's groups, locations and units again, after it failed. */
