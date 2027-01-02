@@ -128,6 +128,17 @@ object ViewPrefs {
 
     fun choresMinePatch(on: Boolean) = JsonObject(mapOf("chores_mine" to JsonPrimitive(on)))
 
+    /** Chores' view as the server keeps it: Mine is chores_mine; the other two are chores_view, with Mine off. */
+    fun choresViewPatch(view: com.basil.grocyscanner.domain.model.ChoresView): JsonObject = when (view) {
+        com.basil.grocyscanner.domain.model.ChoresView.MINE -> choresMinePatch(true)
+        else -> JsonObject(
+            mapOf(
+                "chores_view" to JsonPrimitive(choresViewToServer(view == com.basil.grocyscanner.domain.model.ChoresView.PERSON)),
+                "chores_mine" to JsonPrimitive(false),
+            ),
+        )
+    }
+
     fun planDaysPatch(days: Int) = JsonObject(mapOf("plan_days" to JsonPrimitive(days)))
 
     fun entityViewPatch(entityId: Int, view: EntityView?) = JsonObject(

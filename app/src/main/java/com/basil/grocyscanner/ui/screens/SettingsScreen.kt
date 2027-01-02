@@ -338,8 +338,8 @@ fun SettingsSheet(
     onStockSortChange: (StockSort) -> Unit,
     // Stock's List, Grid or Tiles
     onStockViewChange: (com.basil.grocyscanner.domain.model.EntityView) -> Unit = {},
-    // Chores' By when or By person; null where Chores is off
-    onChoresByPersonChange: ((Boolean) -> Unit)?,
+    // Chores' By due date, By person or Mine; null where Chores is off
+    onChoresViewChange: ((com.basil.grocyscanner.domain.model.ChoresView) -> Unit)?,
     // Overdue chore alerts; null where Chores is off
     onChoreAlertsChange: ((com.basil.grocyscanner.data.local.ChoreAlerts) -> Unit)? = null,
     // Grocy's meal plan sections, in its order
@@ -736,7 +736,7 @@ fun SettingsSheet(
             testTagPrefix = "settings_meal",
         )))
 
-        onChoresByPersonChange?.let { onChange ->
+        onChoresViewChange?.let { onChange ->
             add(SettingBlock(SettingsSection.CHORES, "chores", "Chores", listOfNotNull(
                 server?.choresSoonDays?.let { soon ->
                     SettingRow("Due soon chores days coming up ahead") {
@@ -749,7 +749,7 @@ fun SettingsSheet(
                         )
                     }
                 },
-                SettingRow("Show chores view by when by person") { ChoresViewRow(uiState.settings.choresByPerson, onChange) },
+                SettingRow("Show chores view by due date by person mine") { ChoresViewRow(uiState.settings.choresView, onChange) },
             ) + listOfNotNull(onChoreAlertsChange?.let { onAlerts ->
                 SettingRow("Overdue chores alerts notifications mine everyone") { ChoreAlertsRow(uiState.settings.choreAlerts, onAlerts) }
             })))
@@ -1549,9 +1549,10 @@ private fun OrientationRow(current: ScreenOrientation, onChange: (ScreenOrientat
     }
 }
 
-//** Chores grouped by when they're due or by person: the same choice as the toggle on Chores. */
+//** Chores by due date, by person, or just this user's: the same choice as the toggle on Chores. */
 @Composable
-private fun ChoresViewRow(byPerson: Boolean, onChange: (Boolean) -> Unit) {
+private fun ChoresViewRow(view: com.basil.grocyscanner.domain.model.ChoresView, onChange: (com.basil.grocyscanner.domain.model.ChoresView) -> Unit) {
+    val views = com.basil.grocyscanner.domain.model.ChoresView.entries
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1560,15 +1561,19 @@ private fun ChoresViewRow(byPerson: Boolean, onChange: (Boolean) -> Unit) {
             RowIcon(Icons.Default.Groups)
             RowText(
                 "Show chores",
-                if (byPerson) "A card per person, once chores are assigned" else "Overdue, today, soon and later",
+                when (view) {
+                    com.basil.grocyscanner.domain.model.ChoresView.PERSON -> "A card per person, once chores are assigned"
+                    com.basil.grocyscanner.domain.model.ChoresView.MINE -> "Just your turns, once chores are assigned"
+                    else -> "Overdue, today, soon and later"
+                },
                 modifier = Modifier.weight(1f),
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
         ChoiceSegments(
-            labels = listOf("By when", "By person"),
-            selectedIndex = if (byPerson) 1 else 0,
-            onSelect = { onChange(it == 1) },
+            labels = views.map { it.label },
+            selectedIndex = views.indexOf(view),
+            onSelect = { onChange(views[it]) },
             modifier = Modifier.testTag("settings_chores_view"),
         )
     }

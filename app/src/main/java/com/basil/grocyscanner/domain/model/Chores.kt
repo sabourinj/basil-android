@@ -64,6 +64,25 @@ data class ChorePersonGroup(
 }
 
 /** Where a chore stands, as Chores groups them. */
+/**
+ * How Chores shows: by due date, a card per person, or just the chores that are the signed-in user's
+ * turn (by due date). Kept as two settings, as Basil Server keeps them: chores_view (By due date or By
+ * person) and chores_mine, which wins. Anything else saved is By due date.
+ */
+enum class ChoresView(val label: String) {
+    DUE("By due date"),
+    PERSON("By person"),
+    MINE("Mine");
+
+    companion object {
+        fun of(byPerson: Boolean, mine: Boolean): ChoresView = when {
+            mine -> MINE
+            byPerson -> PERSON
+            else -> DUE
+        }
+    }
+}
+
 enum class ChoreGroup(val label: String) {
     OVERDUE("Overdue"),
     TODAY("Today"),

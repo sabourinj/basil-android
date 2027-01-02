@@ -88,6 +88,7 @@ import com.basil.grocyscanner.domain.model.ChoreLogEntry
 import com.basil.grocyscanner.domain.model.ChorePerson
 import com.basil.grocyscanner.domain.model.ChorePersonGroup
 import com.basil.grocyscanner.domain.model.ChoreSchedule
+import com.basil.grocyscanner.domain.model.ChoresView
 import com.basil.grocyscanner.ui.components.FitText
 import com.basil.grocyscanner.ui.sheetBelowHeader
 import com.basil.grocyscanner.ui.theme.BasilSheet
@@ -105,14 +106,14 @@ import com.basil.grocyscanner.ui.theme.RedContent
 
 /**
  * Grocy's chores by when they're due, each marked done with a tap, and whose turn it is. Once
- * anyone is assigned a chore, By person groups them under each person instead, like Basil Web.
+ * anyone is assigned a chore, By person groups them under each person instead, and Mine shows just
+ * the chores that are this user's turn, like Basil Web.
  */
 @Composable
 fun ChoresScreen(
     state: ChoresUiState,
     onRetry: () -> Unit,
-    onOnlyMine: (Boolean) -> Unit,
-    onByPerson: (Boolean) -> Unit,
+    onView: (ChoresView) -> Unit,
     // Null hides the Done buttons: a user who can only view Chores (Basil Server)
     onDone: ((Int) -> Unit)?,
     onOpen: (Int) -> Unit,
@@ -136,16 +137,21 @@ fun ChoresScreen(
     ) { granted -> canNotify = granted }
     // Swiped away: gone, slot and all
     var alertsCardDismissed by com.basil.grocyscanner.ui.components.rememberAlertsCardDismissed("dismissed_chores")
-    val byPerson = state.byPerson && state.hasAssignments
+    // By person and Mine only mean something once chores are assigned to people, and Mine once Basil
+    // knows who is signed in; otherwise Chores shows By due date
     val canMine = state.hasAssignments && state.myUserId != null
-    // My turn works in both views: in By person it leaves just your own group
-    val onlyMine = state.onlyMine && canMine
+    val view = when {
+        !state.hasAssignments -> ChoresView.DUE
+        state.view == ChoresView.MINE && !canMine -> ChoresView.DUE
+        else -> state.view
+    }
+    val byPerson = view == ChoresView.PERSON
+    val onlyMine = view == ChoresView.MINE
     val groups = remember(state.chores, state.soonDays, onlyMine, state.myUserId) {
         ChoreSchedule.grouped(state.chores, now, state.soonDays, if (onlyMine) state.myUserId else null)
     }
-    val people = remember(state.chores, state.people, state.soonDays, state.myUserId, onlyMine) {
+    val people = remember(state.chores, state.people, state.soonDays, state.myUserId) {
         ChoreSchedule.byPerson(state.chores, state.people, now, state.soonDays, state.myUserId)
-            .let { all -> if (onlyMine) all.filter { it.me } else all }
     }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("chores_list"),
@@ -167,37 +173,20 @@ fun ChoresScreen(
                 )
             }
         }
-        // [By when | By person] and [Everyone's | My turn] on one row, like Basil Web; both only
-        // mean something once chores are assigned to people
+        // [By due date | By person | Mine], like Basil Web
         if (state.hasAssignments) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    SegmentToggle(
-                        options = listOf(false to "By when", true to "By person"),
-                        selected = byPerson,
-                        onSelect = onByPerson,
-                        testTagPrefix = "chores_view",
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (canMine) {
-                        SegmentToggle(
-                            options = listOf(false to "Everyone's", true to "My turn"),
-                            selected = onlyMine,
-                            onSelect = onOnlyMine,
-                            testTagPrefix = "chores_mine",
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
+                SegmentToggle(
+                    options = ChoresView.entries.filter { it != ChoresView.MINE || canMine }.map { it to it.label },
+                    selected = view,
+                    onSelect = onView,
+                    testTagPrefix = "chores_view",
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
         state.error?.let { error -> item { MoreErrorCard(error, onRetry) } }
         when {
-            byPerson && people.isEmpty() && state.loaded -> item {
-                MoreEmpty(Icons.Default.CheckCircle, "Nothing is your turn", "Everyone's chores are under Everyone's.")
-            }
             byPerson -> people.forEach { group ->
                 if (group.shared && people.size > 1) item(key = "shared_divider") { SharedDivider() }
                 item(key = "person_${group.person?.id ?: "anyone"}") {
@@ -208,7 +197,7 @@ fun ChoresScreen(
                         onDone = onDone,
                         canDone = canDone,
                         onOpen = onOpen,
-                        onMore = { onByPerson(false) },
+                        onMore = { onView(ChoresView.DUE) },
                     )
                 }
             }
@@ -238,7 +227,7 @@ fun ChoresScreen(
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
             state.chores.isNotEmpty() -> item {
-                MoreEmpty(Icons.Default.CheckCircle, "Nothing is your turn", "Everyone's chores are under Everyone's.")
+                MoreEmpty(Icons.Default.CheckCircle, "Nothing is your turn", "Everyone's chores are under By due date.")
             }
             state.loaded -> item {
                 MoreEmpty(
@@ -252,8 +241,8 @@ fun ChoresScreen(
 }
 
 /**
- * Pick one of two (or more), as Basil Web's segmented toggles: a sunken track with the chosen
- * segment raised. Labels shrink to fit, so two of these fit side by side on a phone.
+ * Pick one of a few, as Basil Web's segmented toggles: a sunken track with the chosen segment
+ * raised. Labels shrink to fit a phone.
  */
 @Composable
 private fun <T> SegmentToggle(

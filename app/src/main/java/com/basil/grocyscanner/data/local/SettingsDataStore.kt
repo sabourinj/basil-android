@@ -75,9 +75,9 @@ data class BasilSettings(
     // How many days Plan shows at a time, and its arrows move by: 1, 3, 5 or 7, as in Basil Web. Follows the
     // user on Basil Server 0.8.15 or later (ViewPrefs)
     val planDays: Int = DEFAULT_PLAN_DAYS,
-    // Chores grouped by person rather than by when they're due
+    // Chores' view (ChoresView), kept as Basil Server keeps it: grouped by person rather than by due date,
+    // and Mine, which wins over both
     val choresByPerson: Boolean = false,
-    // Chores shows only the ones whose turn is yours
     val choresMine: Boolean = false,
     // Alerts for overdue chores
     val choreAlerts: ChoreAlerts = ChoreAlerts.OFF,
@@ -97,6 +97,9 @@ data class BasilSettings(
 ) {
     val isGrocyConfigured: Boolean
         get() = grocyServerUrl.isNotBlank() && grocyApiKey.isNotBlank()
+
+    val choresView: com.basil.grocyscanner.domain.model.ChoresView
+        get() = com.basil.grocyscanner.domain.model.ChoresView.of(choresByPerson, choresMine)
 }
 
 class SettingsDataStore(private val context: Context) {
@@ -215,14 +218,14 @@ class SettingsDataStore(private val context: Context) {
         saveView(ViewPrefs.stockViewPatch(view))
     }
 
-    suspend fun setChoresByPerson(on: Boolean) {
-        context.basilSettingsStore.edit { it[Keys.CHORES_VIEW] = if (on) "person" else "due" }
-        saveView(ViewPrefs.choresViewPatch(on))
-    }
-
-    suspend fun setChoresMine(on: Boolean) {
-        context.basilSettingsStore.edit { it[Keys.CHORES_MINE] = on }
-        saveView(ViewPrefs.choresMinePatch(on))
+    suspend fun setChoresView(view: com.basil.grocyscanner.domain.model.ChoresView) {
+        context.basilSettingsStore.edit {
+            it[Keys.CHORES_MINE] = view == com.basil.grocyscanner.domain.model.ChoresView.MINE
+            if (view != com.basil.grocyscanner.domain.model.ChoresView.MINE) {
+                it[Keys.CHORES_VIEW] = if (view == com.basil.grocyscanner.domain.model.ChoresView.PERSON) "person" else "due"
+            }
+        }
+        saveView(ViewPrefs.choresViewPatch(view))
     }
 
     suspend fun setEntityView(entityId: Int, view: EntityView) {
