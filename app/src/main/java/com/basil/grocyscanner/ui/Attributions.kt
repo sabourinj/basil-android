@@ -40,6 +40,13 @@ val ATTRIBUTIONS = listOf(
     // res/font; the licence text is in assets/licenses
     Attribution("Plus Jakarta Sans", "Tokotype", "SIL Open Font License", "https://github.com/tokotype/PlusJakartaSans"),
     Attribution("JetBrains Mono", "JetBrains", "SIL Open Font License", "https://github.com/JetBrains/JetBrainsMono"),
+    // Basil Server's movies lookup, when its admin saved a TMDB key (TMDB's terms ask for this notice in About)
+    Attribution(
+        "Movie data",
+        "With a TMDB key on your server: this product uses the TMDB API but is not endorsed or certified by TMDB",
+        "TMDB",
+        "https://www.themoviedb.org",
+    ),
 )
 
 /** Settings › About › Attributions: each one with a link opens its source. */

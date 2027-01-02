@@ -195,7 +195,12 @@ data class LookupResultDto(
     val code: String = "",
     @SerialName("found_in") val foundIn: String = "",
     val values: Map<String, String?> = emptyMap(),
+    // TMDB's logo and notice, when the answer uses its data (its terms ask for them)
+    val attribution: LookupAttributionDto? = null,
 )
+
+@Serializable
+data class LookupAttributionDto(val name: String = "", val notice: String = "", val logo: String = "", val url: String = "")
 
 /** Basil Server's /api/basil/me: Scan only for this user, and whether AI is allowed at all. */
 @Serializable

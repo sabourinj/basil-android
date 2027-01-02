@@ -101,7 +101,9 @@ class FieldLookups internal constructor(
     private fun apply(fill: LookupFill, result: LookupResult) {
         fill.fill.forEach { (name, value) -> values[name] = value; baseline[name] = value }
         fetch(fill.pictures)
-        message(if (result.foundIn.isNotBlank()) "Found in ${result.foundIn}" else "Found ${result.code}", false)
+        val found = if (result.foundIn.isNotBlank()) "Found in ${result.foundIn}" else "Found ${result.code}"
+        // TMDB's terms: its notice goes with its data
+        message(if (result.attribution.isNotBlank()) "$found. ${result.attribution}" else found, false)
         if (fill.asksFirst) asking = fill
     }
 

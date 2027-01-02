@@ -65,6 +65,8 @@ data class LookupResult(
     // The database that knew it: "Open Library"
     val foundIn: String,
     val values: Map<String, String>,
+    // What the database asks to be shown with its data: TMDB's notice for a movie it found; '' for most
+    val attribution: String = "",
 )
 
 /**
@@ -106,6 +108,8 @@ object FieldCodes {
             "books" -> clean.length == 13 || !(clean.startsWith("978") || clean.startsWith("979"))
             "vehicles" -> true
             "music", "products" -> clean.length >= 13 && eanCheck(clean)
+            // Movies take a barcode or a typed title: a title waits for the field to be left
+            "movies" -> barcode(clean)?.let { it.length >= 13 && eanCheck(it) } == true
             else -> false
         }
     }
