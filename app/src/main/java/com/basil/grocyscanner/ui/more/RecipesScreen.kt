@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -160,7 +161,7 @@ fun RecipesScreen(
         state.error?.let { error -> item { MoreErrorCard(error, onRetry) } }
         val shown = state.shown
         when {
-            shown.isNotEmpty() -> items(shown, key = { it.id }) { recipe -> RecipeCard(recipe, state.requestOf(recipe.id), onClick = { onOpen(recipe.id) }) }
+            shown.isNotEmpty() -> items(shown, key = { it.id }) { recipe -> RecipeCard(recipe, state.requestOf(recipe.id), onPlan = recipe.id in state.planned, onClick = { onOpen(recipe.id) }) }
             !state.loaded && state.isLoading -> item {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
@@ -190,8 +191,15 @@ private fun RequestTag(request: RecipeRequest) {
     else Tag(request.label.uppercase(), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, icon = Icons.Outlined.ThumbUp)
 }
 
+// On the meal plan from today on, as on Basil Web
 @Composable
-private fun RecipeCard(recipe: Recipe, request: RecipeRequest?, onClick: () -> Unit) {
+private fun OnPlanTag() {
+    Tag("ON PLAN", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, icon = Icons.Default.CalendarMonth)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecipeCard(recipe: Recipe, request: RecipeRequest?, onPlan: Boolean, onClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -210,12 +218,15 @@ private fun RecipeCard(recipe: Recipe, request: RecipeRequest?, onClick: () -> U
             RecipePicture(recipe, 52.dp)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(recipe.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Wraps when the tags don't fit one line
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         RecipeList.servingsText(recipe.servings),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
+                    if (onPlan) OnPlanTag()
                     ReadinessTag(recipe)
                     request?.let { RequestTag(it) }
                     if (recipe.checkAmounts) Tag("CHECK AMOUNTS", AmberContainer, AmberContent)
@@ -343,6 +354,18 @@ fun RecipeSheet(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(recipe.name, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     ReadinessTag(recipe)
+                    state.planned[recipe.id]?.let { planned ->
+                        val section = mealSections?.firstOrNull { it.id == planned.sectionId }?.name
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("recipe_on_plan")) {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                            Text(
+                                "On the plan for ${RecipeList.planText(planned, LocalDate.now(), section)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
             // Cooking mode leads, where Use ingredients was; a recipe without steps offers to add them

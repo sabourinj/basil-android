@@ -17,6 +17,26 @@ object MealPlanMapper {
     fun weekFilters(start: LocalDate): List<String> =
         listOf("day>=${start.minusDays(1)}", "day<=${start.plusDays(6)}")
 
+    /** Grocy's filter for the plan from [today] on: Recipes' On plan chips. */
+    fun upcomingFilters(today: LocalDate): List<String> = listOf("day>=$today")
+
+    /**
+     * Recipes on the plan from [today] on and not marked done, each with the first day it's on: one fetch of
+     * the plan's coming days for the whole Recipes list. Grocy and Basil Server answer alike.
+     */
+    fun plannedRecipes(entries: List<GrocyMealPlanEntryDto>, today: LocalDate): Map<Int, com.basil.grocyscanner.domain.model.PlannedRecipe> {
+        val out = mutableMapOf<Int, com.basil.grocyscanner.domain.model.PlannedRecipe>()
+        for (e in entries) {
+            val id = e.recipeId ?: continue
+            if (e.type != "recipe" || id <= 0 || e.done == 1) continue
+            val day = runCatching { LocalDate.parse(e.day.take(10)) }.getOrNull() ?: continue
+            if (day < today) continue
+            val had = out[id]
+            if (had == null || day < had.day) out[id] = com.basil.grocyscanner.domain.model.PlannedRecipe(day, e.sectionId?.takeIf { it > 0 })
+        }
+        return out
+    }
+
     fun toWeek(
         start: LocalDate,
         entries: List<GrocyMealPlanEntryDto>,
