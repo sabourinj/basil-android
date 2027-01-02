@@ -177,7 +177,7 @@ fun RecipesScreen(
                 MoreEmpty(
                     Icons.Outlined.ThumbUp,
                     "Nothing requested",
-                    "Open a recipe and tap Request it to ask for it. Requests stay until it's marked done on the meal plan.",
+                    "Open a recipe and tap Request to ask for it. Requests stay until it's marked done on the meal plan.",
                 )
             }
             state.recipes.isNotEmpty() -> item { MoreEmpty(Icons.Default.Search, "No recipes match", "Try other words, or All.") }
@@ -336,7 +336,7 @@ fun RecipeSheet(
     onAmountCheck: ((Int, Boolean) -> Unit)? = { _, _ -> },
     // False hides Add steps and the pencil by the name (no Edit on Recipes)
     canEditSteps: Boolean = true,
-    // Request it / Requested: asks for the recipe, or takes it back; null without Basil Server's requests
+    // Request / Requested: asks for the recipe, or takes it back; null without Basil Server's requests
     onRequest: (() -> Unit)? = null,
     // Share / Shared: the recipe's public link, which [send] hands to the share sheet; null without Basil Server's
     // recipe_share or Edit on Recipes
@@ -445,14 +445,14 @@ fun RecipeSheet(
                     Text("Plan it", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
                 }
             }
-            // Request it and Share side by side; either fills the row alone
+            // Request and Share side by side; either fills the row alone
             val q = if (onRequest != null) state.requestOf(recipe.id) else null
             if (onRequest != null || onShare != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onRequest != null) {
                     val mine = q?.mine == true
                     val content: @Composable RowScope.() -> Unit = {
                         Icon(if (mine) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(if (mine) "Requested" else "Request it", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                        Text(if (mine) "Requested" else "Request", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
                     }
                     val tag = Modifier.weight(1f).height(48.dp).testTag("recipe_request")
                     if (mine) FilledTonalButton(onClick = onRequest, enabled = state.requesting == null, modifier = tag, content = content)
