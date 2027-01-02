@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -21,13 +22,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.basil.grocyscanner.domain.model.ManualProduct
@@ -85,7 +90,8 @@ private const val NO_GROUP = -1
 /**
  * Create product, for a scanned barcode no product has and the lookup didn't find: the product
  * form with the barcode shown. [onCreate] makes it and carries on with the purchase; the sheet
- * stays open, saying what went wrong, when the server refuses.
+ * stays open, saying what went wrong, when the server refuses. Identified with Gemini, it opens
+ * with the photo taken and waits, saying so, until Gemini has filled it in.
  */
 @Composable
 fun CreateProductSheet(
@@ -97,8 +103,8 @@ fun CreateProductSheet(
 ) {
     ProductFormSheet(
         barcode = state.barcode,
-        options = state.options,
-        start = state.draft,
+        options = state.options.takeUnless { state.identifying },
+        start = state.draft.takeUnless { state.identifying },
         saving = state.saving,
         error = state.error,
         aiFillsIn = aiFillsIn,
@@ -106,6 +112,66 @@ fun CreateProductSheet(
         onSubmit = { draft, _, photo, _ -> onCreate(draft, photo) },
         onRetry = onRetry,
         onDismiss = onDismiss,
+        startPhoto = state.photoPath,
+        waiting = if (state.identifying) "Gemini is identifying it..." else null,
+    )
+}
+
+/**
+ * Create product's first question, with Gemini on: Identify with Gemini, from a photo taken
+ * ([onPhoto] gets its path; it becomes the product's picture), or Enter manually ([onManual]).
+ * As Add recipe asks, importing from a photo or entering it by hand.
+ */
+@Composable
+fun CreateProductChoiceDialog(
+    barcode: String,
+    onPhoto: (String) -> Unit,
+    onManual: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val takePhoto = rememberProductPhotoCapture(productId = 0, productName = "the new product", onPhotoTaken = onPhoto, announce = false)
+    val choosePhoto = rememberProductPhotoPick(productId = 0, productName = "the new product", onPhotoTaken = onPhoto, announce = false)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Create product", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f), RoundedCornerShape(20.dp)),
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(34.dp))
+                }
+                Text(
+                    "Take a picture of it and Gemini fills in its name, brand, group, location and unit. The picture becomes its photo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    "Barcode $barcode",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                Button(onClick = takePhoto, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("identify_product_camera")) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Identify with Gemini")
+                }
+                OutlinedButton(onClick = choosePhoto, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("identify_product_gallery")) {
+                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Choose a picture")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onManual, modifier = Modifier.testTag("create_product_manual")) { Text("Enter manually") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -136,6 +202,10 @@ fun ProductFormSheet(
     onSubmit: (ManualProductDraft, NewProductStock?, photoPath: String?, print: Boolean) -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
+    // A photo it opens with (Identify with Gemini's)
+    startPhoto: String? = null,
+    // Said, with a spinner, in place of the choices while they wait on something (Gemini, identifying it)
+    waiting: String? = null,
 ) {
     val key = barcode ?: "new"
     var name by rememberSaveable(key) { mutableStateOf(start?.name.orEmpty()) }
@@ -145,7 +215,7 @@ fun ProductFormSheet(
     var locationId by rememberSaveable(key) { mutableStateOf<Int?>(null) }
     var unitId by rememberSaveable(key) { mutableStateOf<Int?>(null) }
     var seeded by rememberSaveable(key) { mutableStateOf(false) }
-    var photoPath by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var photoPath by rememberSaveable(key) { mutableStateOf(startPhoto) }
     var amountText by rememberSaveable(key) { mutableStateOf("1") }
     var daysText by rememberSaveable(key) { mutableStateOf(NewProduct.DEFAULT_DUE_DAYS.toString()) }
     var addToStock by rememberSaveable(key) { mutableStateOf(true) }
@@ -154,6 +224,7 @@ fun ProductFormSheet(
         if (start != null && !seeded) {
             seeded = true
             if (name.isBlank()) name = start.name
+            if (brand.isBlank()) brand = start.brand
             groupId = start.groupId
             locationId = start.locationId
             unitId = start.unitId
@@ -280,7 +351,7 @@ fun ProductFormSheet(
                     }
                     options == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text("Reading groups, locations and units...", style = MaterialTheme.typography.bodyMedium)
+                        Text(waiting ?: "Reading groups, locations and units...", style = MaterialTheme.typography.bodyMedium)
                     }
                     else -> {
                         if (newProduct != null) StockFields(

@@ -487,7 +487,12 @@ fun ScanScreen(
 
     // ---- Prompts slide up as sheets over everything ----
     when (val s = state) {
-        is AppState.CreatingProduct -> CreateProductSheet(
+        is AppState.CreatingProduct -> if (s.asking) CreateProductChoiceDialog(
+            barcode = s.barcode,
+            onPhoto = viewModel::identifyNewProduct,
+            onManual = viewModel::createManually,
+            onDismiss = { viewModel.resetState() },
+        ) else CreateProductSheet(
             state = s,
             aiFillsIn = viewModel.aiFillsNewProducts,
             onCreate = viewModel::createManualProduct,
