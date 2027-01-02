@@ -334,7 +334,7 @@ fun RecipeSheet(
     onDismiss: () -> Unit,
     // An ingredient's amount check, by its row: fixed (true) or kept as it is; null asks without the buttons
     onAmountCheck: ((Int, Boolean) -> Unit)? = { _, _ -> },
-    // False hides Add steps and Edit steps (no Edit on Recipes)
+    // False hides Add steps and the pencil by the name (no Edit on Recipes)
     canEditSteps: Boolean = true,
     // Request it / Requested: asks for the recipe, or takes it back; null without Basil Server's requests
     onRequest: (() -> Unit)? = null,
@@ -368,7 +368,30 @@ fun RecipeSheet(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 RecipePicture(recipe, 72.dp, zoom = false)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(recipe.name, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    // Edit, as a pencil right after the name (as on Basil Web, and as a custom list's Edit fields)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            recipe.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (state.steps != null && canEditSteps) {
+                            IconButton(
+                                onClick = { onEditSteps(true) },
+                                enabled = !state.isBusy,
+                                modifier = Modifier.size(40.dp).testTag("recipe_edit_steps"),
+                            ) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "Edit ${recipe.name}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
                     ReadinessTag(recipe)
                     state.planned[recipe.id]?.let { planned ->
                         val section = mealSections?.firstOrNull { it.id == planned.sectionId }?.name
@@ -422,32 +445,35 @@ fun RecipeSheet(
                     Text("Plan it", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
                 }
             }
-            if (onRequest != null) {
-                val q = state.requestOf(recipe.id)
-                val mine = q?.mine == true
-                val content: @Composable RowScope.() -> Unit = {
-                    Icon(if (mine) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(if (mine) "Requested" else "Request it", modifier = Modifier.padding(start = 6.dp))
-                }
-                val tag = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_request")
-                if (mine) FilledTonalButton(onClick = onRequest, enabled = state.requesting == null, modifier = tag, content = content)
-                else OutlinedButton(onClick = onRequest, enabled = state.requesting == null, modifier = tag, content = content)
-                q?.let {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.ThumbUp, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
-                        Text("Requested by ${it.who}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+            // Request it and Share side by side; either fills the row alone
+            val q = if (onRequest != null) state.requestOf(recipe.id) else null
+            if (onRequest != null || onShare != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (onRequest != null) {
+                    val mine = q?.mine == true
+                    val content: @Composable RowScope.() -> Unit = {
+                        Icon(if (mine) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(if (mine) "Requested" else "Request it", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
                     }
+                    val tag = Modifier.weight(1f).height(48.dp).testTag("recipe_request")
+                    if (mine) FilledTonalButton(onClick = onRequest, enabled = state.requesting == null, modifier = tag, content = content)
+                    else OutlinedButton(onClick = onRequest, enabled = state.requesting == null, modifier = tag, content = content)
+                }
+                if (onShare != null) {
+                    val shared = state.share?.shared == true
+                    val content: @Composable RowScope.() -> Unit = {
+                        Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(if (shared) "Shared" else "Share", modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                    }
+                    val tag = Modifier.weight(1f).height(48.dp).testTag("recipe_share")
+                    if (shared) FilledTonalButton(onClick = { onShare(send) }, enabled = !state.sharing, modifier = tag, content = content)
+                    else OutlinedButton(onClick = { onShare(send) }, enabled = !state.sharing, modifier = tag, content = content)
                 }
             }
-            if (onShare != null) {
-                val shared = state.share?.shared == true
-                val content: @Composable RowScope.() -> Unit = {
-                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(if (shared) "Shared" else "Share", modifier = Modifier.padding(start = 6.dp))
+            q?.let {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Filled.ThumbUp, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                    Text("Requested by ${it.who}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
                 }
-                val tag = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_share")
-                if (shared) FilledTonalButton(onClick = { onShare(send) }, enabled = !state.sharing, modifier = tag, content = content)
-                else OutlinedButton(onClick = { onShare(send) }, enabled = !state.sharing, modifier = tag, content = content)
             }
             ServingsStepper(recipe, enabled = !state.isBusy, onServings = onServings)
             Text("Ingredients", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -471,21 +497,8 @@ fun RecipeSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Steps",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                // Add steps is the card's first button when there are none
-                if (!state.steps.isNullOrEmpty() && canEditSteps) {
-                    TextButton(onClick = { onEditSteps(true) }, enabled = !state.isBusy, modifier = Modifier.testTag("recipe_edit_steps")) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("Edit steps", modifier = Modifier.padding(start = 6.dp))
-                    }
-                }
-            }
+            // Editing them is the pencil by the name, or Add steps when there are none
+            Text("Steps", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             when {
                 state.steps == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 state.steps.isEmpty() -> Text(
