@@ -1171,6 +1171,11 @@ fun BasilShell(
             onShopMissing = if (listEdit) ({ recipes.openId?.let(viewModel.more::addMissingToShoppingList) }) else null,
             canEditSteps = recipesEdit,
             onRequest = if (recipes.requestsOn) ({ recipes.openId?.let(viewModel.more::toggleRequest) }) else null,
+            // Sharing and stopping need Edit on Recipes, as Basil Server's PUT and DELETE do
+            onShare = if (recipes.shareOn && recipesEdit) ({ send -> recipes.openId?.let { viewModel.more.shareRecipe(it, send) } }) else null,
+            onStopSharing = { recipes.openId?.let(viewModel.more::stopSharing) },
+            onCloseShare = viewModel.more::closeShare,
+            onLinkCopied = viewModel.more::linkCopied,
             onPlan = { day, sectionId, whenText ->
                 recipes.openId?.let { id ->
                     viewModel.more.planRecipe(id, day, sectionId, whenText) {
