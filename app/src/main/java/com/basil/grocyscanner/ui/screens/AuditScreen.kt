@@ -474,16 +474,49 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewView(
     onKeepGoing: () -> Unit,
     onUndo: () -> Unit,
     onApply: () -> Unit,
+) = AuditReview(
+    intro = if (session.isFinished) {
+        "That's the whole deck. You swiped these gone; untick anything that's actually still there."
+    } else {
+        "You swiped these gone so far. Untick anything that's actually still there."
+    },
+    items = session.goneItems,
+    excluded = session.excluded,
+    isApplying = isApplying,
+    onToggle = onToggle,
+    backLabel = if (session.isFinished) "Back to last card" else "Keep auditing",
+    onBack = if (session.isFinished) onUndo else onKeepGoing,
+    onApply = onApply,
+)
+
+/**
+ * The review both audits end in: the rows about to leave stock, ticked, to untick anything
+ * that's actually still there; then what's left ticked is removed in one go.
+ */
+@Composable
+internal fun androidx.compose.foundation.layout.ColumnScope.AuditReview(
+    intro: String,
+    items: List<InventoryItem>,
+    excluded: Set<String>,
+    isApplying: Boolean,
+    onToggle: (String) -> Unit,
+    backLabel: String,
+    onBack: () -> Unit,
+    onApply: () -> Unit,
+    onToggleAll: (() -> Unit)? = null,
 ) {
-    val toRemove = session.toRemove.size
-    Text("Remove from stock?", style = MaterialTheme.typography.headlineSmall)
+    val toRemove = items.count { it.id !in excluded }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Remove from stock?", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        if (onToggleAll != null && items.size > 1) {
+            TextButton(onClick = onToggleAll, enabled = !isApplying, modifier = Modifier.testTag("audit_toggle_all")) {
+                Text(if (toRemove == 0) "Tick all" else "Untick all")
+            }
+        }
+    }
     Spacer(modifier = Modifier.height(4.dp))
     Text(
-        if (session.isFinished) {
-            "That's the whole deck. You swiped these gone; untick anything that's actually still there."
-        } else {
-            "You swiped these gone so far. Untick anything that's actually still there."
-        },
+        intro,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -495,8 +528,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewView(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(bottom = 8.dp),
     ) {
-        items(session.goneItems, key = { it.id }) { item ->
-            val checked = item.id !in session.excluded
+        items(items, key = { it.id }) { item ->
+            val checked = item.id !in excluded
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -536,13 +569,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewView(
     )
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
         OutlinedButton(
-            onClick = if (session.isFinished) onUndo else onKeepGoing,
+            onClick = onBack,
             enabled = !isApplying,
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp),
         ) {
-            Text(if (session.isFinished) "Back to last card" else "Keep auditing")
+            Text(backLabel)
         }
         Button(
             onClick = onApply,
@@ -568,7 +601,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewView(
 // ---------------------------------------------------------------- Done
 
 @Composable
-private fun DoneView(icon: ImageVector, title: String, body: String, onDone: () -> Unit) {
+internal fun DoneView(icon: ImageVector, title: String, body: String, onDone: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
