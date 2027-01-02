@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.NewReleases
@@ -85,6 +86,7 @@ import kotlinx.coroutines.withContext
  * the server leaves them out). Tapping one opens its name, brand, group, location and picture in place;
  * saving takes it off the list. Tick some and Dismiss them, or Dismiss with none ticked for all of them:
  * either way they come off the list for everyone, in every app.
+ * With [off] (the server has an Open Food Facts account), the fix card has Share with Open Food Facts.
  */
 @Composable
 fun RecentScreen(
@@ -101,8 +103,14 @@ fun RecentScreen(
     onRetry: () -> Unit,
     // Activity's filter chips, in place of the heading (none on a server before 0.8.32: To review alone)
     top: (@Composable () -> Unit)? = null,
+    // Share with Open Food Facts (Basil Server's off_contribute); null hides it
+    off: OffShareActions? = null,
     modifier: Modifier = Modifier,
 ) {
+    val showMessage = rememberBasilMessage()
+    var sharing by remember { mutableStateOf<RecentProduct?>(null) }
+    // Not this one, this visit: the button goes (the dialog says so on the next visit)
+    var declined by remember { mutableStateOf(emptySet<Int>()) }
     val groupName: (Int) -> String? = { id -> groups.firstOrNull { it.id == id.toString() }?.name }
     val locationName: (Int) -> String? = { id -> locations.firstOrNull { it.id == id.toString() }?.name }
     var confirmAll by remember { mutableStateOf(false) }
@@ -155,7 +163,8 @@ fun RecentScreen(
             else -> items(items, key = { it.id }) { product ->
                 val fix = state.fix?.takeIf { it.productId == product.id }
                 if (fix != null) {
-                    RecentFixCard(product, fix, groups, locations, onEditFix, onCancelFix, onSaveFix)
+                    RecentFixCard(product, fix, groups, locations, onEditFix, onCancelFix, onSaveFix,
+                        onShareOff = if (off != null && product.id !in declined) ({ sharing = product }) else null)
                 } else {
                     RecentRow(
                         product = product,
@@ -167,6 +176,14 @@ fun RecentScreen(
                     )
                 }
             }
+        }
+    }
+    val shared = sharing
+    if (shared != null && off != null) {
+        OffShareDialog(shared, off) { said, wasDeclined ->
+            sharing = null
+            if (wasDeclined) declined = declined + shared.id
+            if (said != null) showMessage(said, said.startsWith("Sent, but"))
         }
     }
     if (confirmAll) {
@@ -278,6 +295,7 @@ private fun RecentFixCard(
     onEdit: ((RecentFix) -> RecentFix) -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit,
+    onShareOff: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val showMessage = rememberBasilMessage()
@@ -354,6 +372,13 @@ private fun RecentFixCard(
                 onPick = { id -> onEdit { it.copy(locationId = id) } },
                 tag = "recent_fix_location",
             )
+            if (onShareOff != null) {
+                OutlinedButton(onClick = onShareOff, modifier = Modifier.fillMaxWidth().testTag("recent_fix_off")) {
+                    Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Share with Open Food Facts")
+                }
+            }
             Text("Saving takes it off the list.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).testTag("recent_fix_cancel")) { Text("Cancel") }

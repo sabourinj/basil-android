@@ -64,6 +64,8 @@ data class GrocyFeatures(
     val shoppingNoteDetails: Boolean = false,
     // Basil Server: To review, new products waiting to be looked over (product_review)
     val productReview: Boolean = false,
+    // Basil Server: To review's Share with Open Food Facts, where the admin set up an OFF account (off_contribute)
+    val offContribute: Boolean = false,
     // Basil Server: Activity, what's happened across the household (activity)
     val activity: Boolean = false,
     // Basil Server: Activity filtered by who and which device (activity_filters)
@@ -104,6 +106,9 @@ data class GrocyFeatures(
 
     /** To review shows where the server has it (Basil Server 0.8.30), for admins and anyone with Manage on Stock. */
     val recentPage: Boolean get() = productReview && can("stock", "manage")
+
+    /** Share with Open Food Facts shows on To review's fix card where the server has an OFF account (Basil Server 0.8.53). */
+    val offShare: Boolean get() = offContribute && recentPage
 
     /** This user manages some module; an admin manages them all, and so does anyone on a grocy (no levels). */
     val managesAny: Boolean get() = admin || modules?.let { m -> m.values.any { it == "manage" } } ?: true

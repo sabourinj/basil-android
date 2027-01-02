@@ -133,6 +133,7 @@ class GrocyHouseholdSource(
             chorePause = info?.chorePause == true,
             shoppingNoteDetails = info?.shoppingNoteDetails == true,
             productReview = info?.productReview == true,
+            offContribute = info?.offContribute == true,
             activity = info?.activity == true,
             activityFilters = info?.activityFilters == true,
             activityFilters2 = info?.activityFilters2 == true,
@@ -489,6 +490,19 @@ class GrocyHouseholdSource(
 
     /** Takes [ids] off To review for everyone; gives how many are still waiting. */
     suspend fun markReviewed(ids: List<Int>): Result<Int> = call { api -> api.markProductsReviewed(ids).count }
+
+    // ------------------------------------------------------------------ Share with Open Food Facts
+
+    /** What Open Food Facts has for [productId]'s barcodes, and what Basil would fill (Basil Server's off_contribute). */
+    suspend fun offPreview(productId: Int): Result<com.basil.grocyscanner.domain.model.OffPreview> =
+        call { api -> com.basil.grocyscanner.domain.model.OffShare.from(api.getOffPreview(productId)) }
+
+    /** Sends [send] to Open Food Facts through the server; the photos are JPEGs. */
+    suspend fun offSend(productId: Int, send: com.basil.grocyscanner.domain.model.OffSend): Result<com.basil.grocyscanner.data.remote.OffSentDto> =
+        call { api -> api.sendToOff(productId, com.basil.grocyscanner.domain.model.OffShare.body(send)) }
+
+    /** Not this one: Activity review stops offering [barcode]. */
+    suspend fun offDecline(productId: Int, barcode: String): Result<Unit> = call { api -> api.declineOff(productId, barcode); Unit }
 
     /**
      * Saves a fix from To review: the product fields that changed ([changes], for PUT /objects/products)

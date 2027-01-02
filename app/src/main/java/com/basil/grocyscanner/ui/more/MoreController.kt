@@ -506,6 +506,13 @@ class MoreController(
 
     fun closeRecentFix() = _recent.update { it.copy(fix = null) }
 
+    /** To review's Share with Open Food Facts, through Basil Server (feature "off_contribute"). */
+    val offShare: OffShareActions = object : OffShareActions {
+        override suspend fun preview(productId: Int) = source.offPreview(productId)
+        override suspend fun send(productId: Int, send: com.basil.grocyscanner.domain.model.OffSend) = source.offSend(productId, send)
+        override suspend fun decline(productId: Int, barcode: String) = source.offDecline(productId, barcode)
+    }
+
     /**
      * Takes [ids] off the list at once and tells the server, for everyone; puts them back if it refuses.
      * The ones on screen only: one made since the list was read still waits to be seen.
