@@ -217,6 +217,8 @@ fun BasilShell(
     // An overdue chores notification was tapped: open Chores
     openChores: Boolean = false,
     onOpenChoresHandled: () -> Unit = {},
+    openRecipes: Boolean = false,
+    onOpenRecipesHandled: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingSteps by viewModel.pendingSteps.collectAsStateWithLifecycle()
@@ -287,6 +289,8 @@ fun BasilShell(
     }
     val mealPlan by viewModel.mealPlan.collectAsStateWithLifecycle()
     val planNews by viewModel.planNews.collectAsStateWithLifecycle()
+    val recipeNews by viewModel.recipeNews.collectAsStateWithLifecycle()
+    val recipeImportHidden by viewModel.recipeImportHidden.collectAsStateWithLifecycle()
 
     // More: Grocy's feature flags decide which of its pages show
     val features by viewModel.more.features.collectAsStateWithLifecycle()
@@ -303,6 +307,21 @@ fun BasilShell(
         morePage = MorePage.CHORES
         onSelectTab(BasilTab.MORE)
         onOpenChoresHandled()
+    }
+    // A recipe import's notification was tapped: Recipes, where the new recipe opens
+    LaunchedEffect(openRecipes) {
+        if (!openRecipes) return@LaunchedEffect
+        if (features.recipes) {
+            morePage = MorePage.RECIPES
+            onSelectTab(BasilTab.MORE)
+        }
+        onOpenRecipesHandled()
+    }
+    // A recipe imported while you were elsewhere opens when you come to Recipes
+    LaunchedEffect(selectedTab, morePage, recipeNews) {
+        if (selectedTab == BasilTab.MORE && morePage == MorePage.RECIPES && recipeNews != null) {
+            viewModel.takeRecipeNews()?.let { viewModel.more.openRecipe(it) }
+        }
     }
     // The custom entity open under More
     var entityId by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -460,7 +479,7 @@ fun BasilShell(
         }
         // Meal ideas (or a planned meal) ready while Plan isn't showing: the icon turns green
         // and the AI sparkle twinkles around it until Plan is opened
-        val news = tab == BasilTab.PLAN && planNews && !selected
+        val news = ((tab == BasilTab.PLAN && planNews) || (tab == BasilTab.MORE && recipeNews != null)) && !selected
         if (news) {
             AiSparkle(color = BasilAccent) {
                 Icon(
@@ -1444,7 +1463,7 @@ fun BasilShell(
             onDismiss = { addRecipeOpen = false },
         )
     }
-    recipeImport?.let { RecipeImportProgress(it) }
+    if (!recipeImportHidden) recipeImport?.let { RecipeImportProgress(it, onLeave = viewModel::hideRecipeImport) }
 
     if (confirmDiscardScanAudit) {
         AlertDialog(
