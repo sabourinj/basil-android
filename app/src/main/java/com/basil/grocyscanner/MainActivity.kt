@@ -361,6 +361,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                 val extrasScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
                 val inventoryScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
                 val stockScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
+                // The scan audit's scans: each ticks its product off the list
+                val auditScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
                 // A custom entity's screen (More › Books) is up: scans search it (BasilShell says)
                 var listShown by remember { mutableStateOf(false) }
                 val listScans = remember { MutableSharedFlow<String>(extraBufferCapacity = 4) }
@@ -418,6 +420,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                         ScanRoute.LIST_SEARCH -> listScans.tryEmit(scannedText)
                         // Mid-audit a stray scan mustn't jump away and buy or consume
                         ScanRoute.IGNORE -> Unit
+                        ScanRoute.AUDIT_SCAN -> auditScans.tryEmit(scannedText)
                         ScanRoute.STOCK_SHEET -> {
                             // Scan only's Stock mode: the product's stock sheet, with its quick buttons
                             shellTab = BasilTab.SCAN
@@ -447,6 +450,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                     val scanCameraToggles = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
                     val searchCameraOpens = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
                     val listCameraOpens = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+                    val auditCameraOpens = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
                     var startScanCamera by remember { mutableStateOf(false) }
                     LaunchedEffect(Unit) {
                         cameraTriggers.collect {
@@ -455,6 +459,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                 shellTab == BasilTab.INVENTORY -> searchCameraOpens.tryEmit(Unit)
                                 // A list's screen: its own search camera, like Stock's
                                 shellTab == BasilTab.MORE && listShown -> listCameraOpens.tryEmit(Unit)
+                                // The scan audit: its own camera, so the audit stays on screen
+                                shellTab == BasilTab.SCAN_AUDIT -> auditCameraOpens.tryEmit(Unit)
                                 else -> {
                                     if (shellTab.inBar) lastBarTab = shellTab
                                     shellTab = BasilTab.SCAN
@@ -758,7 +764,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                 },
                             )
                             // Tab bar back steps to the scanner first, then the usual home handling
-                            BackHandler(enabled = shellTab != BasilTab.SCAN && shellTab != BasilTab.AUDIT) {
+                            BackHandler(enabled = shellTab != BasilTab.SCAN && shellTab != BasilTab.AUDIT && shellTab != BasilTab.SCAN_AUDIT) {
                                 // Back from Settings returns to where it was opened from
                                 shellTab = if (!shellTab.inBar) lastBarTab else BasilTab.SCAN
                             }
@@ -789,6 +795,15 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     listScans = listScans,
                                     listCameraOpens = if (volumeKeysActive) listCameraOpens else null,
                                     onListShown = { listShown = it },
+                                    auditScans = auditScans,
+                                    auditCameraOpens = if (volumeKeysActive) auditCameraOpens else null,
+                                    // Something the scan audit didn't expect: bought in through Scan's own
+                                    // Purchase, which knows new products, dates and labels
+                                    onAuditAdd = { code ->
+                                        it.setMode(AppMode.PURCHASE)
+                                        shellTab = BasilTab.SCAN
+                                        it.onBarcodeScanned(code)
+                                    },
                                     scanContent = {
                                         ScanScreen(
                                             viewModel = it,

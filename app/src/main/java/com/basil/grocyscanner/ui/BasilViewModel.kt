@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.basil.grocyscanner.domain.model.MealPlanWeek
 import com.basil.grocyscanner.domain.model.MealPlanEntry
+import com.basil.grocyscanner.domain.model.ScanAudit
 import com.basil.grocyscanner.domain.model.StockAudit
 import com.basil.grocyscanner.domain.model.MealRequest
 import kotlinx.coroutines.flow.first
@@ -185,6 +186,14 @@ data class StockAuditUiState(
     val session: StockAudit? = null,
     // The Stock screen's location and product group when the audit began, e.g.
     // "Fridge · Dairy"; null when it covers everything
+    val scope: String? = null,
+    val isApplying: Boolean = false,
+    val outcome: StockAuditOutcome? = null,
+)
+
+/** The scan audit: no session until one starts; an outcome once the review is applied. */
+data class ScanAuditUiState(
+    val session: ScanAudit? = null,
     val scope: String? = null,
     val isApplying: Boolean = false,
     val outcome: StockAuditOutcome? = null,
@@ -1632,14 +1641,19 @@ class BasilViewModel(
     fun startAudit() {
         if (needsServer("A stock audit")) return
         val state = uiState.value
-        val scope = listOfNotNull(
+        _audit.value = StockAuditUiState(session = StockAudit(deck = StockAudit.deal(state.filteredItems)), scope = auditScope())
+    }
+
+    /** What the Stock screen is narrowed to, e.g. "Fridge · Dairy"; null for everything. */
+    private fun auditScope(): String? {
+        val state = uiState.value
+        return listOfNotNull(
             state.selectedLocationFilter?.name,
             state.selectedCategoryId?.let { id -> state.categories.firstOrNull { it.id == id }?.name },
             state.searchQuery.trim().takeIf { it.isNotEmpty() }?.let { "\u201C$it\u201D" },
             "Due soon".takeIf { state.showDueSoonOnly },
             "Low stock".takeIf { state.showLowStockOnly },
         ).joinToString(" · ").ifEmpty { null }
-        _audit.value = StockAuditUiState(session = StockAudit(deck = StockAudit.deal(state.filteredItems)), scope = scope)
     }
 
     fun auditSwipe(gone: Boolean) = _audit.update { state ->
@@ -1683,6 +1697,82 @@ class BasilViewModel(
 
     fun endAudit() {
         _audit.value = StockAuditUiState()
+    }
+
+    // ---- Scan audit ----
+
+    private val _scanAudit = MutableStateFlow(ScanAuditUiState())
+    val scanAudit: StateFlow<ScanAuditUiState> = _scanAudit.asStateFlow()
+
+    /** Lists what the Stock screen shows right now (its location, group, search and chips) to be found by scanning. */
+    fun startScanAudit() {
+        if (needsServer("A stock audit")) return
+        _scanAudit.value = ScanAuditUiState(
+            session = ScanAudit(expected = ScanAudit.listFrom(uiState.value.filteredItems)),
+            scope = auditScope(),
+        )
+    }
+
+    /**
+     * A barcode scanned mid-audit. Basil's saved copy of every product's barcodes says which
+     * product it is, so a product found by any of its barcodes counts, with no wait on the server.
+     */
+    fun scanAuditScan(barcode: String) {
+        if (_scanAudit.value.session == null) return
+        viewModelScope.launch {
+            val product = runCatching { repository.offlineProduct(barcode)?.product }.getOrNull()
+            _scanAudit.update { state ->
+                val session = state.session ?: return@update state
+                state.copy(session = session.scan(barcode, product?.id?.takeIf { it > 0 }?.toString(), product?.name))
+            }
+        }
+    }
+
+    fun scanAuditFound(itemId: String) = _scanAudit.update { state ->
+        state.copy(session = state.session?.markFound(itemId))
+    }
+
+    fun scanAuditUnfind(itemId: String) = _scanAudit.update { state ->
+        state.copy(session = state.session?.unfind(itemId))
+    }
+
+    fun scanAuditAdded(barcode: String) = _scanAudit.update { state ->
+        state.copy(session = state.session?.markAdded(barcode))
+    }
+
+    fun scanAuditReview(reviewing: Boolean) = _scanAudit.update { state ->
+        state.copy(session = state.session?.copy(reviewing = reviewing))
+    }
+
+    fun scanAuditToggle(itemId: String) = _scanAudit.update { state ->
+        state.copy(session = state.session?.toggleExcluded(itemId))
+    }
+
+    fun scanAuditToggleAll() = _scanAudit.update { state ->
+        state.copy(session = state.session?.toggleAllExcluded())
+    }
+
+    /** Removes what's left ticked of the rows never found, as the swipe audit's review does. */
+    fun applyScanAudit() {
+        if (needsServer("A stock audit")) return
+        val session = _scanAudit.value.session ?: return
+        if (_scanAudit.value.isApplying) return
+        val items = session.toRemove
+        _scanAudit.update { it.copy(isApplying = true) }
+        viewModelScope.launch {
+            repository.removeStockForAudit(items)
+                .onSuccess { outcome -> _scanAudit.update { it.copy(isApplying = false, outcome = outcome) } }
+                .onFailure { error ->
+                    _scanAudit.update { it.copy(isApplying = false) }
+                    sheetState.update {
+                        it.copy(snackbarMessage = "Failed to update: ${error.localizedMessage ?: "Error"}")
+                    }
+                }
+        }
+    }
+
+    fun endScanAudit() {
+        _scanAudit.value = ScanAuditUiState()
     }
 
     private val _mealPlan = MutableStateFlow(MealPlanUiState(start = LocalDate.now()))

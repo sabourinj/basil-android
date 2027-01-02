@@ -51,6 +51,9 @@ import com.basil.grocyscanner.ui.more.rememberRecipeImportPickers
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import com.basil.grocyscanner.ui.screens.AuditScreen
+import com.basil.grocyscanner.ui.screens.ScanAuditScreen
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -154,6 +157,8 @@ enum class BasilTab(
     SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, inBar = false),
     // Opened from the Stock tab's header
     AUDIT(R.string.nav_audit, Icons.Filled.Style, Icons.Outlined.Style, inBar = false),
+    // The audit by scanning, opened from the same place
+    SCAN_AUDIT(R.string.nav_scan_audit, Icons.Filled.QrCodeScanner, Icons.Outlined.QrCodeScanner, inBar = false),
     ;
 
     companion object {
@@ -164,7 +169,7 @@ enum class BasilTab(
 /** Whether this user may see [tab] (Basil Server's module levels; everything on grocy). */
 fun com.basil.grocyscanner.data.remote.GrocyFeatures.shows(tab: BasilTab): Boolean = when (tab) {
     BasilTab.SCAN -> scan
-    BasilTab.INVENTORY, BasilTab.AUDIT -> stock
+    BasilTab.INVENTORY, BasilTab.AUDIT, BasilTab.SCAN_AUDIT -> stock
     BasilTab.PLAN -> mealPlan
     BasilTab.RESTOCK -> shoppingList
     BasilTab.MORE, BasilTab.SETTINGS -> true
@@ -202,6 +207,12 @@ fun BasilShell(
     listCameraOpens: Flow<Unit>? = null,
     // Told whether a custom entity's screen is up, so scans go to it rather than to Scan
     onListShown: (Boolean) -> Unit = {},
+    // Scans while the scan audit is up: each ticks its product off the list
+    auditScans: Flow<String>? = null,
+    // Volume presses there: each opens its camera
+    auditCameraOpens: Flow<Unit>? = null,
+    // A scan the audit didn't expect, to be bought in through Scan's Purchase
+    onAuditAdd: ((String) -> Unit)? = null,
     // An overdue chores notification was tapped: open Chores
     openChores: Boolean = false,
     onOpenChoresHandled: () -> Unit = {},
@@ -233,6 +244,28 @@ fun BasilShell(
         }
     }
     BackHandler(enabled = selectedTab == BasilTab.AUDIT) { closeAudit() }
+
+    var confirmDiscardScanAudit by remember { mutableStateOf(false) }
+    val scanAudit by viewModel.scanAudit.collectAsStateWithLifecycle()
+    // Leaving with rows found but the review not applied asks first
+    fun closeScanAudit() {
+        val session = scanAudit.session
+        if (session != null && scanAudit.outcome == null && session.foundCount > 0) {
+            confirmDiscardScanAudit = true
+        } else {
+            viewModel.endScanAudit()
+            onCloseSettings()
+        }
+    }
+    BackHandler(enabled = selectedTab == BasilTab.SCAN_AUDIT && scanAudit.session?.reviewing != true) { closeScanAudit() }
+    LaunchedEffect(selectedTab, scanAudit.session) {
+        if (selectedTab == BasilTab.SCAN_AUDIT && scanAudit.session == null) onCloseSettings()
+    }
+    LaunchedEffect(auditScans) { auditScans?.collect { viewModel.scanAuditScan(it) } }
+    val openAuditCamera = rememberCameraScanner(onScan = { viewModel.scanAuditScan(it) }, closeOnVolumeKeys = auditCameraOpens != null)
+    LaunchedEffect(auditCameraOpens, cameraSearch) {
+        if (cameraSearch) auditCameraOpens?.collect { openAuditCamera() }
+    }
     // After the app was closed in the middle of one, there's no audit left to show
     LaunchedEffect(selectedTab, audit.session) {
         if (selectedTab == BasilTab.AUDIT && audit.session == null) onCloseSettings()
@@ -626,6 +659,9 @@ fun BasilShell(
                                 BasilTab.AUDIT -> IconButton(onClick = { closeAudit() }, modifier = Modifier.testTag("header_close_audit")) {
                                     Icon(Icons.Default.Close, contentDescription = "Close the audit")
                                 }
+                                BasilTab.SCAN_AUDIT -> IconButton(onClick = { closeScanAudit() }, modifier = Modifier.testTag("header_close_scan_audit")) {
+                                    Icon(Icons.Default.Close, contentDescription = "Close the audit")
+                                }
                                 else -> {
                                     IconButton(onClick = { settingsOpen = true }, modifier = Modifier.testTag("header_settings")) {
                                         Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings))
@@ -650,19 +686,46 @@ fun BasilShell(
                                 Icon(Icons.Default.Add, contentDescription = "New product")
                             }
                         }
+                        // Two ways to audit what the Stock screen lists: swiping cards, or scanning the shelves
                         val auditAction: @Composable RowScope.() -> Unit = {
-                            IconButton(
-                                onClick = {
-                                    if (online) {
-                                        viewModel.startAudit()
-                                        onSelectTab(BasilTab.AUDIT)
-                                    } else {
-                                        offline("A stock audit")
-                                    }
-                                },
-                                modifier = Modifier.testTag("header_audit"),
-                            ) {
-                                Icon(Icons.Outlined.Style, contentDescription = "Stock audit")
+                            Box {
+                                var auditMenu by remember { mutableStateOf(false) }
+                                IconButton(
+                                    onClick = { if (online) auditMenu = true else offline("A stock audit") },
+                                    modifier = Modifier.testTag("header_audit"),
+                                ) {
+                                    Icon(Icons.Outlined.Style, contentDescription = "Stock audit")
+                                }
+                                DropdownMenu(expanded = auditMenu, onDismissRequest = { auditMenu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Swipe audit") },
+                                        leadingIcon = { Icon(Icons.Outlined.Style, contentDescription = null) },
+                                        onClick = {
+                                            auditMenu = false
+                                            viewModel.startAudit()
+                                            onSelectTab(BasilTab.AUDIT)
+                                        },
+                                        modifier = Modifier.testTag("audit_menu_swipe"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Scan audit") },
+                                        leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, contentDescription = null) },
+                                        onClick = {
+                                            auditMenu = false
+                                            viewModel.startScanAudit()
+                                            onSelectTab(BasilTab.SCAN_AUDIT)
+                                        },
+                                        modifier = Modifier.testTag("audit_menu_scan"),
+                                    )
+                                }
+                            }
+                        }
+                        // Bought in from the scan audit: the way back to it
+                        val backToAuditAction: @Composable RowScope.() -> Unit = {
+                            if (scanAudit.session != null && scanAudit.outcome == null) {
+                                IconButton(onClick = { onSelectTab(BasilTab.SCAN_AUDIT) }, modifier = Modifier.testTag("header_back_to_scan_audit")) {
+                                    Icon(Icons.Outlined.Style, contentDescription = "Back to the audit")
+                                }
                             }
                         }
                         val title = when {
@@ -689,6 +752,7 @@ fun BasilShell(
                                     BasilTab.INVENTORY -> if (stockEdit) auditAction()
                                     // Leftovers sit beside the gear, where Plan has them
                                     BasilTab.SCAN -> {
+                                        backToAuditAction()
                                         scanActions()
                                         transferAction()
                                         if (stockEdit) newProductAction()
@@ -704,7 +768,7 @@ fun BasilShell(
                                                 Icon(Icons.Default.History, contentDescription = "History")
                                             }
                                         }
-                                    BasilTab.RESTOCK, BasilTab.SETTINGS, BasilTab.AUDIT -> Unit
+                                    BasilTab.RESTOCK, BasilTab.SETTINGS, BasilTab.AUDIT, BasilTab.SCAN_AUDIT -> Unit
                                 }
                                 settingsAction()
                             },
@@ -941,6 +1005,26 @@ fun BasilShell(
                                 onApply = viewModel::applyAudit,
                                 onClose = { closeAudit() },
                             )
+
+                            BasilTab.SCAN_AUDIT -> ScanAuditScreen(
+                                state = scanAudit,
+                                onFound = viewModel::scanAuditFound,
+                                onUnfind = viewModel::scanAuditUnfind,
+                                onAdd = { scan ->
+                                    if (onAuditAdd != null) {
+                                        viewModel.scanAuditAdded(scan.barcode)
+                                        onAuditAdd(scan.barcode)
+                                    }
+                                },
+                                onReview = viewModel::scanAuditReview,
+                                onToggle = viewModel::scanAuditToggle,
+                                onToggleAll = viewModel::scanAuditToggleAll,
+                                onApply = viewModel::applyScanAudit,
+                                onClose = { closeScanAudit() },
+                                onCamera = if (cameraSearch) openAuditCamera else null,
+                                soundEnabled = deviceSettings.isSoundEnabled,
+                                vibrationEnabled = deviceSettings.isVibrationEnabled,
+                            )
                         }
                     }
                     }
@@ -1002,7 +1086,7 @@ fun BasilShell(
         val serverLists by viewModel.serverLists.collectAsStateWithLifecycle()
         SettingsSheet(
             mode = when (selectedTab) {
-                BasilTab.INVENTORY, BasilTab.AUDIT -> SettingsMode.STOCK
+                BasilTab.INVENTORY, BasilTab.AUDIT, BasilTab.SCAN_AUDIT -> SettingsMode.STOCK
                 BasilTab.RESTOCK -> SettingsMode.SHOP
                 BasilTab.PLAN -> SettingsMode.PLAN
                 BasilTab.MORE -> if (entities.entity(listOnScreen) != null) SettingsMode.LIST else SettingsMode.MORE
@@ -1333,6 +1417,30 @@ fun BasilShell(
         )
     }
     recipeImport?.let { RecipeImportProgress(it) }
+
+    if (confirmDiscardScanAudit) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscardScanAudit = false },
+            title = { Text("Leave the audit?") },
+            text = { Text("You've found ${scanAudit.session?.foundCount ?: 0} by scanning. Nothing has changed in stock yet, and leaving drops the list.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDiscardScanAudit = false
+                    viewModel.scanAuditReview(true)
+                }) { Text("Review the rest") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        confirmDiscardScanAudit = false
+                        viewModel.endScanAudit()
+                        onCloseSettings()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Leave") }
+            },
+        )
+    }
 
     if (confirmDiscardAudit) {
         AlertDialog(

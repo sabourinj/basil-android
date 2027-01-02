@@ -16,6 +16,8 @@ enum class ScanRoute {
     STOCK_SHEET,
     /** Mid-audit: dropped, so a stray scan can't jump away and buy or consume. */
     IGNORE,
+    /** The scan audit: ticks the product off its list. */
+    AUDIT_SCAN,
     /** Over to Scan, which acts on it in its current mode (Purchase, Consume...). */
     SCAN,
 }
@@ -45,6 +47,7 @@ object ScanRouting {
             geminiSheetOpen -> ScanRoute.EXTRAS_SHEET
             tab == BasilTab.INVENTORY -> ScanRoute.STOCK_SEARCH
             tab == BasilTab.AUDIT -> ScanRoute.IGNORE
+            tab == BasilTab.SCAN_AUDIT -> ScanRoute.AUDIT_SCAN
             // A list's screen searches it: a book scanned there must never be bought as groceries
             tab == BasilTab.MORE && listShown -> ScanRoute.LIST_SEARCH
             scanOnlyStock -> ScanRoute.STOCK_SHEET
