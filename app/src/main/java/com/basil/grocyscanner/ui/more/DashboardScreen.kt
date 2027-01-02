@@ -2,6 +2,7 @@ package com.basil.grocyscanner.ui.more
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,11 +20,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.BarChart
@@ -34,7 +36,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -54,7 +55,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,6 +70,7 @@ import com.basil.grocyscanner.domain.model.Dashboard
 import com.basil.grocyscanner.domain.model.DashboardChart
 import com.basil.grocyscanner.domain.model.DashboardKind
 import com.basil.grocyscanner.domain.model.DashboardKpi
+import com.basil.grocyscanner.domain.model.DashboardSection
 import com.basil.grocyscanner.domain.model.Dashboards
 import com.basil.grocyscanner.domain.model.Direction
 import com.basil.grocyscanner.domain.model.InsightTone
@@ -74,7 +80,7 @@ import com.basil.grocyscanner.ui.theme.LocalBasilPalette
 /**
  * Dashboards, as Basil Web's page shows them: a period to pick, then for stock and each custom entity
  * turned on for Dashboards, figures with an arrow against the period before, and charts. With more than
- * one, a dropdown picks which to show, one at a time.
+ * one, the heading picks which to show, one at a time.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -94,36 +100,24 @@ fun DashboardScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(key = "period") {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().testTag("dashboards_period")) {
-                Dashboards.PERIODS.forEachIndexed { i, (days, label) ->
-                    SegmentedButton(
-                        selected = days == state.days,
-                        onClick = { onDays(days) },
-                        shape = SegmentedButtonDefaults.itemShape(index = i, count = Dashboards.PERIODS.size),
-                        icon = {},
-                        modifier = Modifier.testTag("dashboards_days_$days"),
-                    ) { Text(label, maxLines = 1) }
-                }
+        // The heading is the name of the dashboard on screen, as Shop's is the list's; with more than one,
+        // tapping it switches. The period sits on the right of the same row, or below it on a phone, where
+        // the row is too narrow for both
+        item(key = "head") {
+            val named = picked ?: sections.singleOrNull()
+            val heading: (@Composable () -> Unit)? = named?.let { n ->
+                { if (picked != null) DashboardHeading(picked, sections, onSection) else Text(n.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-        }
-        // The dashboard picked, under the period on the right, as Shop's list picker and Basil Web
-        if (picked != null) item(key = "board") {
-            var choosing by remember { mutableStateOf(false) }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
-                Box {  // the menu opens from the button, not the row's left edge
-                    OutlinedButton(onClick = { choosing = true }, modifier = Modifier.testTag("dashboards_board")) {
-                        Text(picked.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth >= 600.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.weight(1f)) { heading?.invoke() }
+                        PeriodPicker(state.days, onDays, Modifier.widthIn(max = 380.dp))
                     }
-                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                        sections.forEach { s ->
-                            DropdownMenuItem(
-                                text = { Text(s.title) },
-                                onClick = { choosing = false; onSection(s.key) },
-                                modifier = Modifier.testTag("dashboards_board_${s.key}"),
-                            )
-                        }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        heading?.invoke()
+                        PeriodPicker(state.days, onDays, Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -138,8 +132,8 @@ fun DashboardScreen(
             }
             else -> {
                 (picked?.let { listOf(it) } ?: board.sections).forEach { section ->
-                    // The dropdown names the one picked
-                    if (picked == null) item(key = "label_${section.key}") {
+                    // The heading names the one on screen, where there's one
+                    if (picked == null && board.sections.size > 1) item(key = "label_${section.key}") {
                         Text(
                             section.title.uppercase(),
                             style = MaterialTheme.typography.labelLarge,
@@ -182,6 +176,59 @@ fun DashboardScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The period to show: 7 days, 30 days, 90 days or Year. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PeriodPicker(days: Int, onDays: (Int) -> Unit, modifier: Modifier = Modifier) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier.testTag("dashboards_period")) {
+        Dashboards.PERIODS.forEachIndexed { i, (d, label) ->
+            SegmentedButton(
+                selected = d == days,
+                onClick = { onDays(d) },
+                shape = SegmentedButtonDefaults.itemShape(index = i, count = Dashboards.PERIODS.size),
+                icon = {},
+                modifier = Modifier.testTag("dashboards_days_$d"),
+            ) { Text(label, maxLines = 1) }
+        }
+    }
+}
+
+/**
+ * Dashboards' heading with more than one dashboard: the name of the one on screen and a small chevron, which
+ * open the dashboards; picking one switches to it, as Shop's heading does lists.
+ */
+@Composable
+private fun DashboardHeading(picked: DashboardSection, sections: List<DashboardSection>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {  // the menu opens from the heading
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clearAndSetSemantics {
+                    contentDescription = "Dashboard: ${picked.title}, switch dashboard"
+                    role = Role.Button
+                    onClick(label = "Switch dashboard") { open = true; true }
+                }
+                .clickable { open = true }
+                .padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
+                .testTag("dashboards_board"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(picked.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+            Icon(Icons.Default.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            sections.forEach { s ->
+                DropdownMenuItem(
+                    text = { Text(s.title) },
+                    onClick = { open = false; onPick(s.key) },
+                    modifier = Modifier.testTag("dashboards_board_${s.key}"),
+                )
             }
         }
     }
