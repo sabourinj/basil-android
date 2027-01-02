@@ -66,10 +66,10 @@ object MoreSettings {
      */
     val SWITCHES = listOf(
         MoreSwitch("treat_opened_as_out_of_stock", "Opened counts as used up", "For the low alert, an opened one doesn’t count"),
-        MoreSwitch("cumulate_min_stock_amount_with_sub_products", "Sub-products count toward the low alert", "For a parent product"),
+        MoreSwitch("cumulate_min_stock_amount_with_sub_products", "Sub-products count toward the low alert", "For a generic product"),
         MoreSwitch("not_check_stock_fulfillment_for_recipes", "Don’t check stock for recipes", "Recipes treat it as always there, like salt"),
         MoreSwitch("disable_open", "Can’t be opened", "Hides Open for it"),
-        MoreSwitch("no_own_stock", "No stock of its own", "A parent that only gathers its sub-products"),
+        MoreSwitch("no_own_stock", "No stock of its own", "A generic product that only gathers its sub-products"),
         MoreSwitch("hide_on_stock_overview", "Hide on Stock", "Left out of the stock overview"),
         // Basil Server's own column (product_fields); grocy keeps it in a custom field
         MoreSwitch("bulk", "Bulk", "Shows on Basil Bulk’s touch panel"),

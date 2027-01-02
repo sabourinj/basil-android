@@ -671,7 +671,7 @@ class ScannerViewModel(
             if (e.code == 400) {
                 showError("Product not found.")
             } else if (e.code == 405) {
-                val detail = if (currentProduct?.is_parent == 1) " (Parent Product)" else ""
+                val detail = if (currentProduct?.is_parent == 1) " (Generic product)" else ""
                 showError("Move not allowed$detail. Check settings.")
             } else {
                 showError("Move failed: HTTP ${e.code}", e)

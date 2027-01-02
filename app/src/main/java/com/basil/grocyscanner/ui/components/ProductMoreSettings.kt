@@ -62,8 +62,34 @@ class ProductMoreActions(
 )
 
 /**
+ * The generic product this one is a kind of ("Tortilla Chips" for "Café Style Tortilla Chips"): grocy's
+ * parent product. Edit product shows it under Product Group, since both say what kind of thing it is
+ * (sabourinj/Basil#52). It edits [settings] like More settings' fields, so Save sends it only if changed.
+ */
+@Composable
+fun GenericProductPicker(
+    productId: Int,
+    data: MoreSettingsData,
+    settings: ProductMoreSettings,
+    onChange: (ProductMoreSettings) -> Unit,
+) {
+    if (!settings.has(MoreSettings.PARENT)) return
+    val generics = MoreSettings.parentChoices(data.products, productId)
+    val chosen = settings.id(MoreSettings.PARENT)
+    // Its generic product is named even if it isn't one offered now
+    val extra = data.products.firstOrNull { it.id == chosen && generics.none { p -> p.id == chosen } }
+    MorePicker(
+        label = "Generic product",
+        options = listOf<Pair<Int?, String>>(null to "None") + (generics + listOfNotNull(extra)).map { it.id to it.name },
+        selected = chosen,
+        onSelect = { onChange(settings.withId(MoreSettings.PARENT, it)) },
+        testTag = "edit_generic_product",
+    )
+}
+
+/**
  * More settings, folded like Notes and Barcodes, as Basil Web's: the units, the product's own unit
- * conversions, its usual store and parent, amounts, the Behaviour switches and labels. A field the
+ * conversions, its usual store, amounts, the Behaviour switches and labels. A field the
  * server's product lacks isn't shown. [settings] is as edited; Save sends only what changed. Conversions
  * save at once, apart from Save changes, and [onConversionsChanged] reads them again.
  */
@@ -200,20 +226,6 @@ private fun MoreSettingsFields(
                 selected = settings.id(MoreSettings.STORE),
                 onSelect = { onChange(settings.withId(MoreSettings.STORE, it)) },
                 testTag = "edit_more_store",
-            )
-        }
-
-        if (settings.has(MoreSettings.PARENT)) {
-            val parents = MoreSettings.parentChoices(data.products, productId)
-            val chosen = settings.id(MoreSettings.PARENT)
-            // Its parent is named even if it isn't one Parent product offers now
-            val extra = data.products.firstOrNull { it.id == chosen && parents.none { p -> p.id == chosen } }
-            MorePicker(
-                label = "Parent product",
-                options = listOf<Pair<Int?, String>>(null to "None") + (parents + listOfNotNull(extra)).map { it.id to it.name },
-                selected = chosen,
-                onSelect = { onChange(settings.withId(MoreSettings.PARENT, it)) },
-                testTag = "edit_more_parent",
             )
         }
 
