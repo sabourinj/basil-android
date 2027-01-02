@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.more
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,13 +62,16 @@ interface OffShareActions {
     suspend fun preview(productId: Int): Result<OffPreview>
     suspend fun send(productId: Int, send: OffSend): Result<OffSentDto>
     suspend fun decline(productId: Int, barcode: String): Result<Unit>
+    // The product's own picture, as the server has it, to start the front photo from
+    suspend fun picture(fileName: String): Result<ByteArray>
 }
 
 /**
  * Share with Open Food Facts, from To review's fix card, as Basil Web has it: what OFF has for the barcode
  * and what it lacks, the missing fields as printed on the package (started from Basil's), a front photo taken
  * now (required) and the ingredients and nutrition photos OFF lacks, and the person's word that they took the
- * photos and read the details off the package. Not this one stops the offer. Neither marks it looked over.
+ * photos and read the details off the package. The front photo starts as the product's own picture, when it
+ * has one big enough for OFF, and can be retaken. Not this one stops the offer. Neither marks it looked over.
  * [onDone] gets what to tell the person, or null for nothing (Cancel).
  */
 @Composable
@@ -84,6 +88,8 @@ fun OffShareDialog(product: RecentProduct, actions: OffShareActions, onDone: (me
     var busy by remember { mutableStateOf(false) }
     // Which tile the camera is taking
     var target by remember { mutableStateOf("front") }
+    // The front photo is the product's picture, not one taken now
+    var frontIsPicture by remember { mutableStateOf(false) }
 
     fun choose(p: OffPreview, b: OffBarcode) {
         barcode = b
@@ -94,6 +100,17 @@ fun OffShareDialog(product: RecentProduct, actions: OffShareActions, onDone: (me
             .onSuccess { p -> preview = p; OffShare.first(p)?.let { choose(p, it) } }
             .onFailure { e -> error = e.message ?: "Couldn't ask Open Food Facts" }
     }
+    LaunchedEffect(product.pictureFileName) {
+        val name = product.pictureFileName ?: return@LaunchedEffect
+        val jpeg = actions.picture(name).getOrNull()?.let { bytes ->
+            withContext(Dispatchers.Default) { ProductPictureWorker.shrink(bytes, 1600) }
+        }?.takeIf { jpegSize(it).let { (w, h) -> OffShare.fitsOff(w, h) } }
+        // A photo taken meanwhile stays
+        if (jpeg != null && "front" !in photos) {
+            photos = photos + ("front" to jpeg)
+            frontIsPicture = true
+        }
+    }
     val takePhoto = rememberProductPhotoCapture(productId = product.id, productName = product.name, announce = false, onPhotoTaken = { path ->
         val slot = target
         scope.launch {
@@ -101,7 +118,10 @@ fun OffShareDialog(product: RecentProduct, actions: OffShareActions, onDone: (me
                 val file = java.io.File(path)
                 runCatching { ProductPictureWorker.shrink(file.readBytes(), 1600) }.getOrNull().also { file.delete() }
             }
-            if (jpeg != null) photos = photos + (slot to jpeg) else showMessage("Couldn't read that photo", true)
+            if (jpeg != null) {
+                photos = photos + (slot to jpeg)
+                if (slot == "front") frontIsPicture = false
+            } else showMessage("Couldn't read that photo", true)
         }
     })
 
@@ -162,6 +182,9 @@ fun OffShareDialog(product: RecentProduct, actions: OffShareActions, onDone: (me
                                     )
                                 }
                             }
+                            if (frontIsPicture) {
+                                Text(OffShare.PICTURE_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("I took these photos and read these details off the package.", fontWeight = FontWeight.SemiBold)
@@ -217,6 +240,13 @@ fun OffShareDialog(product: RecentProduct, actions: OffShareActions, onDone: (me
             }
         } else null,
     )
+}
+
+/** A JPEG's width and height, read without decoding it. */
+private fun jpegSize(bytes: ByteArray): Pair<Int, Int> {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    return bounds.outWidth to bounds.outHeight
 }
 
 /** A photo to take: the camera icon and its label, or the photo once taken (tap again to retake). */
