@@ -385,12 +385,14 @@ fun InventoryScreen(
                             modifier = gap.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            // Cards without a due date drop the track; the row keeps its height if any has one
+                            val tall = StockCards.rowKeepsTrackSpace(row)
                             row.forEach { group ->
                                 Box(Modifier.weight(1f)) {
                                     if (view == EntityView.TILES) {
-                                        StockTile(group, soonDays, onList = group.productKey in listed, onClick = { onOpenProduct(group) })
+                                        StockTile(group, soonDays, onList = group.productKey in listed, tall = tall, onClick = { onOpenProduct(group) })
                                     } else {
-                                        StockCard(group, soonDays, onList = group.productKey in listed, onClick = { onOpenProduct(group) })
+                                        StockCard(group, soonDays, onList = group.productKey in listed, tall = tall, onClick = { onOpenProduct(group) })
                                     }
                                 }
                             }
@@ -683,7 +685,10 @@ private fun StockPicture(item: InventoryItem, modifier: Modifier, iconSize: Dp =
     }
 }
 
-/** The lifespan as a thin track, always there so every card keeps its height; empty with no dates. */
+/**
+ * The lifespan as a thin track, drawn only for stock with a due date ([StockCards.hasDueDate]); empty
+ * until there's a purchase date too.
+ */
 @Composable
 private fun LifespanTrack(lifespan: LifespanState?, productKey: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(2.dp)
@@ -825,12 +830,14 @@ private fun brandAndPlaces(brand: String?, places: String?): AnnotatedString {
 }
 
 /**
- * Grid: a card the same height whatever the product has. One line each for the name, the brand and
- * where it is, and the amount with one status (and "+N" for the rest); the lifespan track at the bottom.
+ * Grid: one line each for the name, the brand and where it is, and the amount with one status (and
+ * "+N" for the rest); the lifespan track at the bottom when it has a due date. [tall] keeps the track's
+ * height even without one, so a row with a due card stays one height; otherwise the card ends below its
+ * last line.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StockCard(group: StockGroup, expiringSoonDays: Int, onList: Boolean, onClick: () -> Unit) {
+private fun StockCard(group: StockGroup, expiringSoonDays: Int, onList: Boolean, tall: Boolean, onClick: () -> Unit) {
     val item = group.primary
     val facts = rememberStockFacts(group, expiringSoonDays)
     val tip = rememberTooltipState()
@@ -841,14 +848,15 @@ private fun StockCard(group: StockGroup, expiringSoonDays: Int, onList: Boolean,
         border = BorderStroke(1.dp, stockBorder(group)),
         modifier = Modifier
             .fillMaxWidth()
-            .height(104.dp)
+            .then(if (tall) Modifier.height(104.dp) else Modifier)
             .clip(shape)
             .stockClick(onClick, tip)
             .testTag("inventory_item_card_${group.productKey}"),
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .then(if (tall) Modifier.fillMaxHeight() else Modifier)
                 .padding(start = 16.dp, end = 16.dp, top = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -872,7 +880,7 @@ private fun StockCard(group: StockGroup, expiringSoonDays: Int, onList: Boolean,
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
+                    .then(if (tall) Modifier.fillMaxHeight() else Modifier)
                     .padding(bottom = 12.dp),
             ) {
                 NameLine(item.name, tip, MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), onList, group.productKey)
@@ -904,8 +912,10 @@ private fun StockCard(group: StockGroup, expiringSoonDays: Int, onList: Boolean,
                     facts.statuses.firstOrNull()?.let { StatusChip(it, group.productKey) }
                     StockCards.more(facts.statuses)?.let { MoreChip(it) }
                 }
-                Spacer(Modifier.weight(1f))
-                LifespanTrack(facts.lifespan, group.productKey)
+                if (StockCards.hasDueDate(group)) {
+                    Spacer(Modifier.weight(1f))
+                    LifespanTrack(facts.lifespan, group.productKey)
+                }
             }
         }
     }
@@ -914,11 +924,12 @@ private fun StockCard(group: StockGroup, expiringSoonDays: Int, onList: Boolean,
 /**
  * Tiles: the picture first, cropped to fill, with the status and amount over it. Below, the brand
  * (its line kept when there's none), the name in two lines however short, then where it is with the
- * other statuses; the lifespan track at the bottom. Every tile the same size.
+ * other statuses; the lifespan track at the bottom when it has a due date. [tall] keeps the track's
+ * height without one, as [StockCard] does.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StockTile(group: StockGroup, expiringSoonDays: Int, onList: Boolean, onClick: () -> Unit) {
+private fun StockTile(group: StockGroup, expiringSoonDays: Int, onList: Boolean, tall: Boolean, onClick: () -> Unit) {
     val item = group.primary
     val facts = rememberStockFacts(group, expiringSoonDays)
     val tip = rememberTooltipState()
@@ -926,7 +937,7 @@ private fun StockTile(group: StockGroup, expiringSoonDays: Int, onList: Boolean,
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(272.dp)
+            .then(if (tall) Modifier.height(272.dp) else Modifier)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, stockBorder(group), shape)
@@ -966,7 +977,7 @@ private fun StockTile(group: StockGroup, expiringSoonDays: Int, onList: Boolean,
         }
         Column(
             modifier = Modifier
-                .weight(1f)
+                .then(if (tall) Modifier.weight(1f) else Modifier)
                 .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
         ) {
             Text(
@@ -998,8 +1009,10 @@ private fun StockTile(group: StockGroup, expiringSoonDays: Int, onList: Boolean,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            Spacer(Modifier.weight(1f))
-            LifespanTrack(facts.lifespan, group.productKey)
+            if (StockCards.hasDueDate(group)) {
+                Spacer(Modifier.weight(1f))
+                LifespanTrack(facts.lifespan, group.productKey)
+            }
         }
     }
 }

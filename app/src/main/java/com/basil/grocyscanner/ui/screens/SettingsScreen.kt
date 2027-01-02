@@ -237,13 +237,11 @@ class DeviceSettings(
  */
 enum class SettingsMode { SCAN, STOCK, SHOP, PLAN, MORE, LIST }
 
-/** The custom list on screen, for its own card at the top of Settings: how it shows, and its fields. */
+/** The custom list on screen, for its own card at the top of Settings: how it shows. Its fields are the header's pencil. */
 class ListSettings(
     val label: String,
     val view: com.basil.grocyscanner.domain.model.EntityView,
     val onViewChange: (com.basil.grocyscanner.domain.model.EntityView) -> Unit,
-    // Its name and fields; null for a user without Manage on it
-    val onFields: (() -> Unit)?,
 )
 
 private enum class SettingsSection { LIST, MENU, SCANNING, STOCK, SHOP, NOTIFICATIONS, MEAL_PLANNER, CHORES, INTELLIGENCE, DEVICE, GROCY, ABOUT }
@@ -428,21 +426,10 @@ fun SettingsSheet(
 
     // Every setting, as headed cards of rows, each with the words a search finds it by
     val blocks = buildList {
-        // The custom list on screen: List, Grid or Tiles, and its fields
+        // The custom list on screen: List, Grid or Tiles
         list?.let { l ->
             add(SettingBlock(SettingsSection.LIST, "list", l.label, buildList {
                 add(SettingRow("View list grid tiles layout") { ListViewRow(l.view, l.onViewChange) })
-                l.onFields?.let { onFields ->
-                    add(SettingRow("Fields edit rename name") {
-                        NavRow(
-                            icon = Icons.Default.Edit,
-                            title = "Fields",
-                            subtitle = "Rename ${l.label} and change the fields each item has",
-                            onClick = onFields,
-                            testTag = "settings_list_fields",
-                        )
-                    })
-                }
             }))
         }
 

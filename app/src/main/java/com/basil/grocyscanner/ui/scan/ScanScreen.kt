@@ -508,6 +508,8 @@ fun ScanScreen(
             estimatedPrice = s.estimatedPrice,
             scanErrorTrigger = s.scanErrorTrigger,
             defaultDays = s.shelfLifeDays,
+            // The date camera needs the camera this screen's live view holds
+            onReadingDate = { cameraOn = false },
             onSubmit = { date -> viewModel.confirmAction(s.product.id, s.amount, date, s.estimatedPrice, s.autoPrint) },
             onCancel = { viewModel.resetState() },
         )
@@ -1128,6 +1130,30 @@ private fun ColumnScope.SuccessSheetContent(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Filled.Place, contentDescription = "Location", tint = BasilAccent, modifier = Modifier.size(16.dp))
                     Text(it, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            // The due date read from a GS1 code, booked without asking: a tap changes it
+            val codeDue = state.lastExpireDate?.takeIf { state.dueFromCode && !state.isUndone && state.stockId != null }
+            if (codeDue != null && product != null) {
+                var changingDue by remember(state.stockId) { mutableStateOf(false) }
+                val dueText = runCatching {
+                    java.time.LocalDate.parse(codeDue).format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.getDefault()))
+                }.getOrDefault(codeDue)
+                TextButton(
+                    onClick = { changingDue = true },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                    modifier = Modifier.testTag("scanned_due"),
+                ) {
+                    Text("Due $dueText · from the code", style = MaterialTheme.typography.labelLarge)
+                }
+                if (changingDue) {
+                    ExpirationDatePrompt(
+                        product = product,
+                        estimatedPrice = null,
+                        startDate = codeDue,
+                        onSubmit = { date -> changingDue = false; viewModel.changeScannedDue(date) },
+                        onCancel = { changingDue = false },
+                    )
                 }
             }
             // Related stock (others under the same parent), under the new stock level

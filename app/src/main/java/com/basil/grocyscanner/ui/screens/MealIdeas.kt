@@ -95,8 +95,22 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * The Plan tab's way in to meal ideas: recipes stock covers ([cookable]), each opened by a tap
- * ([onOpenRecipe]) or planned ([onPlanRecipe]), and Gemini's ideas from what's in stock.
+ * Leftovers still good, leading What to eat's row ([MealIdeasCard]): for the meal [forMeal] names, each put in
+ * it by [onPlan]; [planned] holds the product keys already sent to the plan, whose buttons stay off.
+ */
+class LeftoverLead(
+    val items: List<com.basil.grocyscanner.domain.model.InventoryItem>,
+    val forMeal: String?,
+    val today: LocalDate,
+    val planned: Set<String> = emptySet(),
+    val onPlan: (com.basil.grocyscanner.domain.model.InventoryItem) -> Unit = {},
+)
+
+/**
+ * The Plan tab's What to eat, as on Basil Web: one card with one row, the leftovers still good first
+ * ([leftovers], marked Leftover on their picture), then Gemini's Suggest, then the recipes stock covers
+ * ([cookable]), each opened by a tap ([onOpenRecipe]) or planned ([onPlanRecipe]). With no leftovers it's
+ * What can I make?.
  */
 @Composable
 fun MealIdeasCard(
@@ -108,32 +122,36 @@ fun MealIdeasCard(
     requests: List<com.basil.grocyscanner.domain.model.RecipeRequest> = emptyList(),
     onOpenRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)? = null,
     onPlanRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)? = null,
+    leftovers: LeftoverLead? = null,
 ) {
+    val lead = leftovers?.takeIf { it.items.isNotEmpty() }
     // Sunk into the page, not outlined: a helper beside the meals, quieter than they are
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("plan_what_to_eat"),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // The sparkle is Gemini's: without AI, a card of recipes you can make has none (as on web and iOS)
-            if (aiAvailable || cookable.isEmpty()) {
+            // The sparkle is Gemini's: without AI, a card of recipes you can make, or leftovers, has none (as on web and iOS)
+            if (aiAvailable || (cookable.isEmpty() && lead == null)) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("What can I make?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                if (cookable.isEmpty()) Text(
-                    if (aiAvailable) "Meal ideas from your stock, using what's expiring first" else "Turn on Gemini AI in Settings for meal ideas",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(if (lead != null) "What to eat" else "What can I make?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                val sub = when {
+                    lead != null -> "Leftovers first" + (lead.forMeal?.let { ", for $it" } ?: "")
+                    cookable.isNotEmpty() -> null
+                    aiAvailable -> "Meal ideas from your stock, using what's expiring first"
+                    else -> "Turn on Gemini AI in Settings for meal ideas"
+                }
+                if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            // With recipes to show, Suggest is the row's first card instead
-            if (cookable.isEmpty()) FilledTonalButton(
+            // With tiles to show, Suggest is the row's card after the leftovers instead
+            if (cookable.isEmpty() && lead == null) FilledTonalButton(
                 onClick = onSuggest,
                 enabled = aiAvailable && !isLoading,
                 colors = HelperButtonColors(),
@@ -146,13 +164,14 @@ fun MealIdeasCard(
                 Text("Suggest")
             }
         }
-        if (cookable.isNotEmpty()) CookableShelf(cookable, requests, aiAvailable, isLoading, onSuggest, onOpenRecipe, onPlanRecipe)
+        if (cookable.isNotEmpty() || lead != null) CookableShelf(cookable, requests, aiAvailable, isLoading, onSuggest, onOpenRecipe, onPlanRecipe, lead)
     }
 }
 
 /**
- * Recipes stock covers, as picture cards in a row that scrolls sideways, after a Suggest card
- * when Gemini is on: tapping one opens its recipe, as a meal on the plan does; Plan puts it in a meal.
+ * Leftovers still good ([lead]), then a Suggest card when Gemini is on, then recipes stock covers, as picture
+ * cards in a row that scrolls sideways: tapping a recipe opens it, as a meal on the plan does; Plan puts one
+ * in a meal.
  */
 @Composable
 private fun CookableShelf(
@@ -163,6 +182,7 @@ private fun CookableShelf(
     onSuggest: () -> Unit,
     onOpenRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)?,
     onPlanRecipe: ((com.basil.grocyscanner.domain.model.Recipe) -> Unit)?,
+    lead: LeftoverLead?,
 ) {
     val cardShape = RoundedCornerShape(18.dp)
     val outline = MaterialTheme.colorScheme.outline
@@ -171,6 +191,9 @@ private fun CookableShelf(
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
         modifier = Modifier.fillMaxWidth().testTag("plan_cookable"),
     ) {
+        if (lead != null) items(lead.items, key = { "leftover_${it.productKey}" }) { item ->
+            LeftoverTile(item, lead)
+        }
         if (aiAvailable) item(key = "ask") {
             Card(
                 onClick = onSuggest,
@@ -244,6 +267,67 @@ private fun CookableShelf(
                         Text("Plan")
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A leftover still good, first in What to eat's row: its picture marked Leftover, how long it's good, and Plan. */
+@Composable
+private fun LeftoverTile(item: com.basil.grocyscanner.domain.model.InventoryItem, lead: LeftoverLead) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        modifier = Modifier.width(CookableCardWidth).height(CookableCardHeight).testTag("plan_leftover_tile_${item.productKey}"),
+    ) {
+        val fallback: @Composable () -> Unit = {
+            Box(modifier = Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
+            }
+        }
+        Box(modifier = Modifier.fillMaxWidth().height(96.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            if (item.imageUrl != null) {
+                coil.compose.SubcomposeAsyncImage(
+                    model = item.imageUrl,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    loading = { fallback() },
+                    error = { fallback() },
+                    modifier = Modifier.matchParentSize(),
+                )
+            } else {
+                fallback()
+            }
+            // What sets it apart from the recipes after it in the row
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
+                    Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Leftover", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+        Column(modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp).weight(1f)) {
+            Text(item.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            com.basil.grocyscanner.domain.model.Leftovers.dueDate(item)?.let { due ->
+                Text(goodUntil(due, lead.today), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            }
+            Spacer(Modifier.weight(1f))
+            FilledTonalButton(
+                onClick = { lead.onPlan(item) },
+                enabled = item.productKey !in lead.planned,
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                modifier = Modifier.height(36.dp).testTag("plan_leftover_${item.productKey}"),
+            ) {
+                Icon(Icons.Default.EventAvailable, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Plan")
             }
         }
     }

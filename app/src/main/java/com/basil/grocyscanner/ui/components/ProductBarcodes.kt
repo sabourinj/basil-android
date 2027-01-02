@@ -227,7 +227,8 @@ private fun BarcodeDialog(
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var unitMenu by remember { mutableStateOf(false) }
-    val scan = rememberCameraScanner(onScan = { code = it.trim() })
+    // A GS1 QR or Data Matrix code fills in the GTIN inside, which every scan of the product finds
+    val scan = rememberCameraScanner(onScan = { code = com.basil.grocyscanner.domain.model.Gs1Code.barcodeOf(it.trim()) })
     val context = LocalContext.current
     val canScan = remember { CameraScanning.hasCamera(context) }
     val finished: (String?) -> Unit = { message -> busy = false; error = message }

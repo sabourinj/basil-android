@@ -1,7 +1,15 @@
 package com.basil.grocyscanner.data
 
+import com.basil.grocyscanner.domain.model.ManualProductDraft
+import com.basil.grocyscanner.domain.model.NewProductOptions
 import com.basil.grocyscanner.domain.model.NewProductShelfLife
+import com.basil.grocyscanner.domain.model.ProductIdentify
 import com.basil.grocyscanner.work.EnrichmentWorker
+import com.basil.grocyscanner.work.ProductPictureWorker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 
 /**
  * Gemini's part in New product, once the product is made: its shelf life, as for a scanned
@@ -59,5 +67,34 @@ object NewProductGemini {
             days = json.optInt("default_best_before_days", 0),
             frozenDays = json.optInt("default_best_before_days_after_freezing", 0),
         ).takeIf { it.days > 0 || it.frozenDays > 0 }
+    }
+
+    /**
+     * Identify with Gemini: the product in the photo at [photoPath], read into the sheet's fields
+     * from [start] (ProductIdentify has the prompt). Both Create product (an unknown barcode) and
+     * New product (none) ask this. Throws [IllegalArgumentException] when Gemini found no product.
+     */
+    suspend fun identify(
+        access: GeminiAccess,
+        model: String,
+        photoPath: String,
+        options: NewProductOptions,
+        start: ManualProductDraft,
+    ): ManualProductDraft {
+        val jpeg = withContext(Dispatchers.IO) {
+            ProductPictureWorker.shrink(File(photoPath).readBytes(), ProductIdentify.MAX_PHOTO_EDGE)
+        } ?: throw IOException("The photo couldn't be read")
+        val reply = GeminiClient.shared.generateText(
+            access,
+            model,
+            ProductIdentify.buildPrompt(
+                groups = options.groups.map { it.name },
+                locations = options.locations.map { it.name },
+                units = options.units.map { it.name },
+            ),
+            schema = ProductIdentify.SCHEMA,
+            attachments = listOf(GeminiAttachment.Inline("image/jpeg", jpeg)),
+        )
+        return ProductIdentify.parse(reply, options, start)
     }
 }

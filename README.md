@@ -133,7 +133,7 @@ For a wall-mounted or fridge-side screen that should always show Basil:
 * **Background work:** WorkManager (picture uploads, product enrichment, notifications)
 * **Storage:** DataStore preferences
 * **Images:** Coil
-* **Camera scanning:** CameraX + ML Kit barcode scanning (bundled, so it works without Google Play Services)
+* **Camera scanning:** CameraX + ML Kit barcode scanning and text recognition (both bundled, so they work without Google Play Services); the date prompt reads a package's printed due date on the phone
 * **AI:** Google Gemini over its REST API (optional), with the device's own key or through Basil Server's shared key
 
 ### API implementation

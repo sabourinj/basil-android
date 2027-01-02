@@ -66,6 +66,19 @@ object StockCards {
     fun laterDue(group: StockGroup, soonDays: Int, today: LocalDate = LocalDate.now()): String? =
         dueLabel(group, today, soonDays)?.takeIf { it.first > soonDays.coerceIn(0, 365) }?.second
 
+    /**
+     * Whether what's in stock has a due date, so its card draws the lifespan track. A product that never
+     * expires has none: no date, grocy's 2999-12-31, or a new product's 0 default due days (which
+     * basil-server books as 2999-12-31). [StockGroup.soonestDue] already leaves those out.
+     */
+    fun hasDueDate(group: StockGroup): Boolean = group.quantity > 0 && group.soonestDue != null
+
+    /**
+     * Whether a row of Grid cards or Tiles keeps the track's height: when any of them has a due date, so
+     * the row stays one height. A row with none leaves the space out, as Basil Web's grid does.
+     */
+    fun rowKeepsTrackSpace(row: List<StockGroup>): Boolean = row.any(::hasDueDate)
+
     /** Grid's chips: the first status, and "+N" for how many more there are (null when none). */
     fun more(statuses: List<StockStatus>): String? = (statuses.size - 1).takeIf { it > 0 }?.let { "+$it" }
 

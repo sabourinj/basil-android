@@ -157,7 +157,7 @@ import kotlinx.coroutines.withContext
 /**
  * One of Grocy's custom entities, like a library: its items, searched, each opened to change.
  * As in Basil Web they show three ways, kept per entity: a list of compact rows, a grid of cards,
- * or tiles with the picture first. The view and the Fields sheet are in Settings (the header's gear).
+ * or tiles with the picture first. The view is in Settings (the header's gear), the fields the header's pencil.
  */
 @Composable
 fun EntityScreen(
@@ -170,7 +170,7 @@ fun EntityScreen(
     // False for a user with View on this entity (Basil Server); the shell's + button adds
     canEdit: Boolean = true,
     // Opens the entity's own sheet: its name and fields; null for a user without Manage on it.
-    // Only a list with no fields yet shows it here; otherwise it's in Settings (the header's gear).
+    // Only a list with no fields yet shows it here; otherwise it's the header's pencil (Edit fields).
     onFields: (() -> Unit)? = null,
     // List, Grid or Tiles, chosen in Settings (the header's gear) and kept per entity
     view: EntityView = EntityView.DEFAULT,
