@@ -60,6 +60,8 @@ data class GrocyFeatures(
     val recipeShare: Boolean = false,
     // Basil Server: a recipe keeps ingredients linked to no product, and an import makes no products (recipe_text_ingredients)
     val recipeTextIngredients: Boolean = false,
+    // Basil Server: an imported PDF's dish photo can be the recipe's picture (recipe_pdf_picture)
+    val recipePdfPicture: Boolean = false,
     // Basil Server: Dashboards, and a custom entity's Show on Dashboards (dashboards)
     val dashboards: Boolean = false,
     // Basil Server: Gemini's insights on Dashboards, where it has a key and this user may use AI (dashboard_insights)

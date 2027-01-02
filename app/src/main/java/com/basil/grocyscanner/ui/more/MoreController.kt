@@ -939,6 +939,10 @@ class MoreController(
     /** The household's products, a generic one marked, for a recipe import's prompt; empty if they can't be read. */
     suspend fun importProducts(): List<com.basil.grocyscanner.domain.model.ImportProduct> = source.productChoices().getOrDefault(emptyList())
 
+    /** An imported PDF's dish photo as [recipeId]'s picture, where the server can; whether it worked. */
+    suspend fun pictureFromPdf(recipeId: Int, page: Int?, pdf: ByteArray): Boolean =
+        _features.value.recipePdfPicture && source.pictureFromPdf(recipeId, page, pdf).isSuccess
+
     /** Reads the products to link a text-only ingredient to, for its picker. */
     fun loadProductChoices() {
         if (_recipes.value.productChoices != null) return

@@ -1405,7 +1405,18 @@ class BasilViewModel(
                 val made = repository.createRecipeFromIdea(
                     MealSuggestion(title = name, steps = read.steps, ingredients = read.ingredients), read.servings, picture, createProducts = !textOn,
                 ).getOrThrow()
-                // The new recipe in Recipes, open, and any new products in stock
+                // A photo in a PDF can't be cut out here: Basil Server takes the largest one in it (no page: Gemini's
+                // photo.page counts attachments, not the PDF's pages, and a recipe card's dish photo is its biggest). A nicety, so
+                // the recipe stays without a picture if it fails
+                if (picture == null) read.photo?.let { photo ->
+                    val (index, _) = com.basil.grocyscanner.domain.model.RecipeImport.pdfPhoto(
+                        photo,
+                        parts.map { (it.first as? com.basil.grocyscanner.data.GeminiAttachment.Inline)?.mimeType.orEmpty() },
+                    ) ?: return@let
+                    val pdf = parts[index].first as com.basil.grocyscanner.data.GeminiAttachment.Inline
+                    if (!more.pictureFromPdf(made.recipeId, null, pdf.bytes)) Log.i(TAG, "No picture from the PDF")
+                }
+                // The new recipe in Recipes, open (with its picture), and any new products in stock
                 more.loadRecipes()
                 if (made.newProducts.isNotEmpty()) refreshBackend(silent = true)
                 more.openRecipe(made.recipeId)
