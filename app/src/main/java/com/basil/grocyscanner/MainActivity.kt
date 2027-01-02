@@ -1078,7 +1078,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
             Log.d("BasilDebug", "Injecting parent_product field...")
             api.createUserfield(UserfieldCreateRequest(
                 name = "parent_product",
-                caption = "Parent Product",
+                caption = "Generic Product",
                 type = "checkbox",
                 entity = "products",
                 config = null

@@ -450,6 +450,16 @@ fun EditItemSheet(
                         },
                         onOpenAll = { showGroupPicker = true },
                     )
+                    val loadedMore = moreData
+                    val editedMore = moreEdited
+                    if (moreActions != null && moreProductId != null && loadedMore != null && editedMore != null) {
+                        GenericProductPicker(
+                            productId = moreProductId,
+                            data = loadedMore,
+                            settings = editedMore,
+                            onChange = { moreEdited = it },
+                        )
+                    }
                 } else {
                     val catOptions = remember {
                         ItemCategory.entries.map { cat ->
