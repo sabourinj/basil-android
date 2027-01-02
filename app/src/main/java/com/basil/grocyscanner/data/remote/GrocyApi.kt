@@ -138,6 +138,8 @@ data class GrocySystemInfoDto(
 
     /** Activity's filters as a custom list's (0.8.50): several people and devices, none, days and words. */
     val activityFilters2: Boolean get() = server?.features.orEmpty().contains("activity_filters_2")
+    // A purchase lowers or ticks its shopping list item, and undoing it puts the item back (sabourinj/Basil#40)
+    val purchaseSettlesList: Boolean get() = server?.features.orEmpty().contains("purchase_settles_list")
 
     /** A chore can be paused for a stretch of days (Basil Server's chores.paused_from and paused_until). */
     val chorePause: Boolean get() = server?.features.orEmpty().contains("chore_pause")

@@ -588,6 +588,12 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                 it.findsItems = moreFeatures.itemLabels && !scanOnly
                                 it.foundItems.collect { found -> basilVm.more.showFoundItem(found) }
                             }
+                            // Basil Server settles the shopping list when Scan buys something, and puts it back
+                            // on its undo: the list (and its count on the tab) is read again, as on changing tabs
+                            LaunchedEffect(it, moreFeatures.purchaseSettlesList) {
+                                it.settlesList = moreFeatures.purchaseSettlesList
+                                it.listChanged.collect { basilVm.refreshBackend(silent = true) }
+                            }
                             val vmLocations by it.locations.collectAsState()
                             val deviceSettings = DeviceSettings(
                                 isAiEnabled = aiEnabledState && aiAllowed,

@@ -70,6 +70,9 @@ data class GrocyFeatures(
     val activityFilters: Boolean = false,
     // Basil Server 0.8.50: Activity's filters as a custom list's, with a search (activity_filters_2)
     val activityFilters2: Boolean = false,
+    // Basil Server: a purchase lowers or ticks its shopping list item, and its undo puts it back
+    // (purchase_settles_list), so Scan has the list read again after either. Grocy leaves the list be.
+    val purchaseSettlesList: Boolean = false,
     // Grocy's several shopping lists (FEATURE_FLAG_SHOPPINGLIST_MULTIPLE_LISTS) and stores with prices
     // (FEATURE_FLAG_STOCK_PRICE_TRACKING): Settings lists them, as Basil Web does
     val multipleLists: Boolean = true,

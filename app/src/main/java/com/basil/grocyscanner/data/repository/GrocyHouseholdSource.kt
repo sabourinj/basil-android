@@ -136,6 +136,7 @@ class GrocyHouseholdSource(
             activity = info?.activity == true,
             activityFilters = info?.activityFilters == true,
             activityFilters2 = info?.activityFilters2 == true,
+            purchaseSettlesList = info?.purchaseSettlesList == true,
             basilServer = info?.server != null,
             actAs = info?.actAs == true,
             myUserId = me,

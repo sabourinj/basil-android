@@ -92,6 +92,21 @@ class ScannerViewModel(
     @Volatile
     var createsProducts: Boolean = true
 
+    /**
+     * The server settles the shopping list when something's bought, and puts it back when that's undone
+     * (Basil Server's purchase_settles_list). The app sets it; with it, [listChanged] fires after either.
+     */
+    @Volatile
+    var settlesList: Boolean = false
+
+    // A purchase or an undo changed the shopping list on the server: the app reads it again
+    private val _listChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val listChanged: SharedFlow<Unit> = _listChanged
+
+    private fun listMayHaveChanged() {
+        if (settlesList) _listChanged.tryEmit(Unit)
+    }
+
     // Items a scan found, for the app to open in their entity under More
     private val _foundItems = MutableSharedFlow<FoundItem>(extraBufferCapacity = 1)
     val foundItems: SharedFlow<FoundItem> = _foundItems
@@ -1449,6 +1464,7 @@ class ScannerViewModel(
                 if (_currentMode.value == AppMode.PURCHASE) {
                     val result = api.addStock(productId, GrocyStockAddRequest(amount, bestBeforeDate = expireDate, price = price, locationId = target?.id))
                     lastStockUuid = result.firstOrNull()?.stockId
+                    listMayHaveChanged()
                 } else if (opening) {
                     val result = api.openStock(productId, GrocyStockOpenRequest(amount))
                     consumeTransactionId = result.firstNotNullOfOrNull { it.transactionId }
@@ -1921,6 +1937,7 @@ class ScannerViewModel(
                 val extraToAdd = quantity - previousAddedAmount
                 if (extraToAdd > 0) {
                     api.addStock(productId, GrocyStockAddRequest(extraToAdd, bestBeforeDate = previousExpire, price = previousPrice, locationId = deviceLocation()?.id))
+                    listMayHaveChanged()
                 }
 
                 // 4. Final Success State
