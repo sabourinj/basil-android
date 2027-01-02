@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -760,14 +761,20 @@ fun BasilShell(
                                     }
                                     // Leftovers from the meal just eaten, where the meals are
                                     BasilTab.PLAN -> if (stockEdit) leftoverAction()
-                                    // A list with Log fields: its History, as on Basil Web
-                                    BasilTab.MORE -> entities.entity(listOnScreen)
-                                        ?.takeIf { e -> features.fieldLog && e.fields.any { it.log != null } }
-                                        ?.let { e ->
+                                    // A custom list: Edit fields for whoever manages it, as the pencil by the
+                                    // list's name on Basil Web, and its History when it has Log fields
+                                    BasilTab.MORE -> entities.entity(listOnScreen)?.let { e ->
+                                        if (features.canEntity(e.id, "manage")) {
+                                            IconButton(onClick = { viewModel.more.openSetup(e.id) }, modifier = Modifier.testTag("entity_edit_fields")) {
+                                                Icon(Icons.Default.Edit, contentDescription = "Edit fields")
+                                            }
+                                        }
+                                        if (features.fieldLog && e.fields.any { it.log != null }) {
                                             IconButton(onClick = { historyFor = e.id }, modifier = Modifier.testTag("entity_log_report_open")) {
                                                 Icon(Icons.Default.History, contentDescription = "History")
                                             }
                                         }
+                                    }
                                     BasilTab.RESTOCK, BasilTab.SETTINGS, BasilTab.AUDIT, BasilTab.SCAN_AUDIT -> Unit
                                 }
                                 settingsAction()
@@ -1092,16 +1099,12 @@ fun BasilShell(
                 BasilTab.MORE -> if (entities.entity(listOnScreen) != null) SettingsMode.LIST else SettingsMode.MORE
                 BasilTab.SCAN, BasilTab.SETTINGS -> SettingsMode.SCAN
             },
-            // A custom list's view and fields, which its screen leaves to the gear
+            // A custom list's view, which its screen leaves to the gear (its fields are the header's pencil)
             list = entities.entity(listOnScreen)?.let { entity ->
                 ListSettings(
                     label = entity.label,
                     view = com.basil.grocyscanner.domain.model.EntityView.of(uiState.settings.entityViews, entity.id),
                     onViewChange = { viewModel.setEntityView(entity.id, it) },
-                    onFields = if (features.canEntity(entity.id, "manage")) ({
-                        settingsOpen = false
-                        viewModel.more.openSetup(entity.id)
-                    }) else null,
                 )
             },
             // Where Basil opens, and arranging the bar; a scan-only device has neither
