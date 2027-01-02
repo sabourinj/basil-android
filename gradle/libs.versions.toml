@@ -1,5 +1,5 @@
 [versions]
-app-version-name = "3.13.2"
+app-version-name = "3.13.3"
 app-version-code = "41"
 agp = "9.5.3"
 coreKtx = "1.10.1"
