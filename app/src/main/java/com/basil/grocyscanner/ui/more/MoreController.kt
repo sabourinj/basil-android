@@ -554,6 +554,33 @@ class MoreController(
         }
     }
 
+    /** Delete's warning for a product on To review: what goes with it, starting with what's in stock. */
+    suspend fun recentDeleteWarning(product: com.basil.grocyscanner.domain.model.RecentProduct): String =
+        (source.deleteImpact(product.id).getOrNull() ?: com.basil.grocyscanner.domain.model.DeleteImpact()).warning(product.name)
+
+    /** To review's Delete: deletes the product, taking it off the list at once; puts it back if the server refuses. */
+    fun deleteRecent(id: Int) {
+        if (needsServer("Deleting a product")) return
+        val before = _recent.value
+        val product = before.items.firstOrNull { it.id == id } ?: return
+        _recent.update { s ->
+            s.copy(items = s.items.filter { it.id != id }, count = (s.count - 1).coerceAtLeast(0), picked = s.picked - id,
+                fix = s.fix?.takeIf { it.productId != id })
+        }
+        scope.launch {
+            source.deleteProduct(id)
+                .onSuccess {
+                    lookedOver(listOf(id))
+                    message("Deleted ${product.name}")
+                    onStockChanged()
+                }
+                .onFailure { e ->
+                    _recent.value = before
+                    message(e.message ?: "Couldn't delete ${product.name}")
+                }
+        }
+    }
+
     /** Saves the open fix (what changed, and a new picture), which also takes the product off the list. */
     fun saveRecentFix() {
         val before = _recent.value

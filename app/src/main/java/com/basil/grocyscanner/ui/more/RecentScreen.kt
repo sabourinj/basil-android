@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.NewReleases
@@ -38,6 +39,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +74,7 @@ import com.basil.grocyscanner.domain.model.InventoryLocationOption
 import com.basil.grocyscanner.domain.model.RecentFix
 import com.basil.grocyscanner.domain.model.RecentProduct
 import com.basil.grocyscanner.domain.model.RecentlyAdded
+import com.basil.grocyscanner.ui.components.DeleteProductPrompt
 import com.basil.grocyscanner.ui.components.rememberBasilMessage
 import com.basil.grocyscanner.ui.productImageUrl
 import com.basil.grocyscanner.ui.scan.rememberProductPhotoCapture
@@ -85,7 +89,9 @@ import kotlinx.coroutines.withContext
  * newest first, each with its brand, group and location and when, who and how it was made (never a parent:
  * the server leaves them out). Tapping one opens its name, brand, group, location and picture in place;
  * saving takes it off the list. Tick some and Dismiss them, or Dismiss with none ticked for all of them:
- * either way they come off the list for everyone, in every app.
+ * either way they come off the list for everyone, in every app. Each row's Delete deletes the product, after
+ * Edit product's warning, which starts with what's in stock ([deleteWarning] reads it). Produce from the
+ * produce picker never waits: the server leaves out a product with a PLU barcode.
  * With [off] (the server has an Open Food Facts account), the fix card has Share with Open Food Facts.
  */
 @Composable
@@ -105,8 +111,12 @@ fun RecentScreen(
     top: (@Composable () -> Unit)? = null,
     // Share with Open Food Facts (Basil Server's off_contribute); null hides it
     off: OffShareActions? = null,
+    // Delete: the warning for a product (read from the server), and deleting it; null hides it
+    deleteWarning: (suspend (RecentProduct) -> String)? = null,
+    onDelete: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    var deleting by remember { mutableStateOf<RecentProduct?>(null) }
     val showMessage = rememberBasilMessage()
     var sharing by remember { mutableStateOf<RecentProduct?>(null) }
     // Not this one, this visit: the button goes (the dialog says so on the next visit)
@@ -173,6 +183,7 @@ fun RecentScreen(
                         origin = RecentlyAdded.origin(product),
                         onPick = { onPick(product.id) },
                         onFix = { onFix(product.id) },
+                        onDelete = if (onDelete != null && deleteWarning != null) ({ deleting = product }) else null,
                     )
                 }
             }
@@ -185,6 +196,18 @@ fun RecentScreen(
             if (wasDeclined) declined = declined + shared.id
             if (said != null) showMessage(said, said.startsWith("Sent, but"))
         }
+    }
+    val doomed = deleting
+    if (doomed != null && onDelete != null && deleteWarning != null) {
+        // What goes with it, read once the prompt opens (null while reading: Delete waits)
+        var warning by remember(doomed.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(doomed.id) { warning = deleteWarning(doomed) }
+        DeleteProductPrompt(
+            productName = doomed.name,
+            message = warning,
+            onConfirm = { deleting = null; onDelete(doomed.id) },
+            onCancel = { deleting = null },
+        )
     }
     if (confirmAll) {
         val ids = items.map { it.id }
@@ -222,6 +245,7 @@ private fun RecentRow(
     origin: String,
     onPick: () -> Unit,
     onFix: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     RecentCard(highlight = picked) {
         Row(
@@ -244,6 +268,11 @@ private fun RecentRow(
                     if (origin.isNotEmpty()) {
                         Text(origin, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
                     }
+                }
+            }
+            if (onDelete != null) {
+                IconButton(onClick = onDelete, modifier = Modifier.testTag("recent_delete_${product.id}")) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete ${product.name}", tint = MaterialTheme.colorScheme.error)
                 }
             }
         }

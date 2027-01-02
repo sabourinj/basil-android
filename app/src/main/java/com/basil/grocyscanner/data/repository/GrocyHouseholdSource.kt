@@ -571,6 +571,21 @@ class GrocyHouseholdSource(
     /** Takes [ids] off To review for everyone; gives how many are still waiting. */
     suspend fun markReviewed(ids: List<Int>): Result<Int> = call { api -> api.markProductsReviewed(ids).count }
 
+    /**
+     * What deleting [productId] from To review takes with it, with what's in stock read now (someone may
+     * have added some since it was made). Stock that can't be read counts as none.
+     */
+    suspend fun deleteImpact(productId: Int): Result<com.basil.grocyscanner.domain.model.DeleteImpact> = call { api ->
+        val details = runCatchingIo { api.getProductDetails(productId) }
+        val unit = details?.quantityUnitStock
+        readDeleteImpact(api, productId).copy(
+            stock = com.basil.grocyscanner.domain.model.DeleteImpact.stockText(details?.stockAmount ?: 0.0, unit?.name, unit?.namePlural),
+        )
+    }
+
+    /** Deletes [productId] and all its stock (To review's Delete). */
+    suspend fun deleteProduct(productId: Int): Result<Unit> = call { api -> api.deleteProduct(productId).orThrow(); Unit }
+
     // ------------------------------------------------------------------ Share with Open Food Facts
 
     /** What Open Food Facts has for [productId]'s barcodes, and what Basil would fill (Basil Server's off_contribute). */
