@@ -50,6 +50,10 @@ class LowStockNotifier(private val context: Context) {
         private const val BANNER_HEIGHT = 480
         private const val IMAGE_LOAD_TIMEOUT_MS = 4_000L
         private const val PILL_HEIGHT = 54f
+        private const val FEATURED_COUNT = 3
+        private const val ALERT_PREFS = "basil_alerts"
+        private const val ROTATION_LOW_STOCK = "rotation_low_stock"
+        private const val ROTATION_EXPIRING = "rotation_expiring"
     }
 
     fun ensureChannel() {
@@ -136,6 +140,7 @@ class LowStockNotifier(private val context: Context) {
             .filter { it.hasDefinedMinimum && it.isLowStock }
             .distinctBy { it.productKey }
             .sortedWith(compareBy<InventoryItem> { it.quantity }.thenBy { it.name.lowercase() })
+            .let { sorted -> rotate(ROTATION_LOW_STOCK, sorted) { it.productKey } }
         if (alertItems.isEmpty() || !mayNotify()) return
         ensureChannel()
 
@@ -178,13 +183,12 @@ class LowStockNotifier(private val context: Context) {
             return
         }
 
-        val featuredItems = alertItems.take(3)
+        val featuredItems = alertItems.take(FEATURED_COUNT)
         val featuredBitmaps = loadProductBitmaps(featuredItems)
         val banner = withContext(Dispatchers.Default) {
             renderMultiLowStockCollage(
                 featuredItems = featuredItems,
                 featuredBitmaps = featuredBitmaps,
-                totalCount = alertItems.size,
             )
         }
 
@@ -237,6 +241,7 @@ class LowStockNotifier(private val context: Context) {
                 days?.let { item to it }
             }
             .sortedWith(compareBy<Pair<InventoryItem, Int>> { it.second }.thenBy { it.first.name.lowercase() })
+            .let { sorted -> rotate(ROTATION_EXPIRING, sorted) { it.first.id } }
 
         if (expiringWithDays.isEmpty() || !mayNotify()) return
         ensureChannel()
@@ -279,13 +284,12 @@ class LowStockNotifier(private val context: Context) {
             return
         }
 
-        val featured = expiringWithDays.take(3)
+        val featured = expiringWithDays.take(FEATURED_COUNT)
         val featuredBitmaps = loadProductBitmaps(featured.map { it.first })
         val banner = withContext(Dispatchers.Default) {
             renderMultiExpiringCollage(
                 featured = featured,
                 featuredBitmaps = featuredBitmaps,
-                totalCount = expiringWithDays.size,
                 hasExpired = hasExpired,
             )
         }
@@ -334,6 +338,20 @@ class LowStockNotifier(private val context: Context) {
         } catch (_: SecurityException) {
             // Permission revoked
         }
+    }
+
+    /**
+     * Puts the items whose turn it is to lead the alert first (see [AlertRotation]) and remembers
+     * them, so the same few don't lead it every day. Only when the alert will actually be shown.
+     */
+    private fun <T> rotate(prefKey: String, sorted: List<T>, key: (T) -> String): List<T> {
+        if (sorted.isEmpty() || !mayNotify()) return sorted
+        val prefs = context.getSharedPreferences(ALERT_PREFS, Context.MODE_PRIVATE)
+        val shown = prefs.getStringSet(prefKey, emptySet()).orEmpty()
+        val byKey = sorted.associateBy(key)
+        val turn = AlertRotation.next(sorted.map(key), shown, FEATURED_COUNT)
+        prefs.edit().putStringSet(prefKey, turn.shown).apply()
+        return turn.order.mapNotNull { byKey[it] }
     }
 
     private suspend fun loadProductBitmaps(items: List<InventoryItem>): List<Bitmap?> = coroutineScope {
@@ -478,7 +496,6 @@ class LowStockNotifier(private val context: Context) {
     private fun renderMultiLowStockCollage(
         featuredItems: List<InventoryItem>,
         featuredBitmaps: List<Bitmap?>,
-        totalCount: Int,
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(BANNER_WIDTH, BANNER_HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -490,15 +507,6 @@ class LowStockNotifier(private val context: Context) {
             startColor = Color.parseColor("#21182B"),
             endColor = Color.parseColor("#372244"),
             accentGlowColor = accent,
-        )
-
-        drawCollageHeader(
-            canvas = canvas,
-            badgeText = "LOW STOCK",
-            badgeBgColor = accent,
-            badgeTextColor = if (hasOut) Color.WHITE else Color.parseColor("#1E1204"),
-            headline = "$totalCount items running low",
-            extraCount = (totalCount - featuredItems.size).coerceAtLeast(0),
         )
 
         drawProductCardStrip(
@@ -618,7 +626,6 @@ class LowStockNotifier(private val context: Context) {
     private fun renderMultiExpiringCollage(
         featured: List<Pair<InventoryItem, Int>>,
         featuredBitmaps: List<Bitmap?>,
-        totalCount: Int,
         hasExpired: Boolean,
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(BANNER_WIDTH, BANNER_HEIGHT, Bitmap.Config.ARGB_8888)
@@ -630,15 +637,6 @@ class LowStockNotifier(private val context: Context) {
             startColor = if (hasExpired) Color.parseColor("#2B1316") else Color.parseColor("#2A1B10"),
             endColor = if (hasExpired) Color.parseColor("#471C21") else Color.parseColor("#472A14"),
             accentGlowColor = accent,
-        )
-
-        drawCollageHeader(
-            canvas = canvas,
-            badgeText = if (hasExpired) "EXPIRY ALERT" else "EXPIRING SOON",
-            badgeBgColor = accent,
-            badgeTextColor = Color.WHITE,
-            headline = "$totalCount items to use soon",
-            extraCount = (totalCount - featured.size).coerceAtLeast(0),
         )
 
         drawProductCardStrip(
@@ -690,68 +688,16 @@ class LowStockNotifier(private val context: Context) {
         canvas.drawCircle(BANNER_WIDTH - 90f, 60f, 240f, glowPaint)
     }
 
-    private fun drawCollageHeader(
-        canvas: Canvas,
-        badgeText: String,
-        badgeBgColor: Int,
-        badgeTextColor: Int,
-        headline: String,
-        extraCount: Int,
-    ) {
-        // The picture is shown about as wide as the screen, near 2.8 bitmap pixels
-        // to a dp, so text sizes here are roughly 2.8 times their size in sp.
-        val pillTop = 24f
-        val pillEnd = drawPillBadge(
-            canvas = canvas,
-            text = badgeText,
-            left = 28f,
-            top = pillTop,
-            bgColor = badgeBgColor,
-            textColor = badgeTextColor,
-        )
-        val headerCenterY = pillTop + PILL_HEIGHT / 2f
-
-        val headlinePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 42f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val extraLabel = if (extraCount > 0) "+$extraCount more" else null
-        val extraPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E5DCF0")
-            textSize = 32f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.RIGHT
-        }
-        val extraWidth = extraLabel?.let { extraPaint.measureText(it) + 24f } ?: 0f
-        val rightLimit = BANNER_WIDTH - 28f - extraWidth
-        val availableWidth = (rightLimit - (pillEnd + 20f)).coerceAtLeast(100f)
-        val clippedHeadline = TextUtils.ellipsize(
-            headline,
-            headlinePaint,
-            availableWidth,
-            TextUtils.TruncateAt.END,
-        ).toString()
-        canvas.drawText(clippedHeadline, pillEnd + 20f, centeredBaseline(headlinePaint, headerCenterY), headlinePaint)
-
-        if (extraLabel != null) {
-            canvas.drawText(extraLabel, BANNER_WIDTH - 28f, centeredBaseline(extraPaint, headerCenterY), extraPaint)
-        }
-    }
-
-    private fun centeredBaseline(paint: Paint, centerY: Float): Float {
-        val fm = paint.fontMetrics
-        return centerY - (fm.ascent + fm.descent) / 2f
-    }
-
     private fun drawProductCardStrip(
         canvas: Canvas,
         count: Int,
         drawCard: (index: Int, rect: RectF) -> Unit,
     ) {
+        // No header row: the notification's text already counts the items, so the
+        // cards take the whole picture's height.
         val marginX = 28f
         val gap = 18f
-        val top = 96f
+        val top = 24f
         val bottom = BANNER_HEIGHT - 24f
         val usableWidth = BANNER_WIDTH - marginX * 2 - gap * (count - 1)
         val cardWidth = usableWidth / count.coerceAtLeast(1)
