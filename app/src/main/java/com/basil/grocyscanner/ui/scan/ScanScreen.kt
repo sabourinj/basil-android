@@ -32,6 +32,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -331,6 +334,19 @@ fun ScanScreen(
     // sit in the same place with the same room under them. Then 20dp between the camera, the
     // modes and the tab bar: the 12dp spacing plus 8dp over the modes, and 20dp under them.
     val focusManager = LocalFocusManager.current
+    // The bottom rows each mode shows; the rest keep their space, hidden (see below)
+    val locationShown = deviceLocationName != null &&
+        (currentMode == AppMode.PURCHASE || currentMode == AppMode.CONSUME)
+    val consumeShown = currentMode == AppMode.CONSUME
+    var locationRowPx by remember { mutableIntStateOf(0) }
+    var consumeRowPx by remember { mutableIntStateOf(0) }
+    val hiddenRowsHeight = with(LocalDensity.current) {
+        val row = 12.dp.roundToPx()
+        if (currentMode == AppMode.BATCH_MOVE) 0.dp else (
+            (if (deviceLocationName != null && !locationShown) locationRowPx + row else 0) +
+                (if (!consumeShown) consumeRowPx + row else 0)
+            ).toDp()
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -395,6 +411,13 @@ fun ScanScreen(
                 animationSpec = tween(RESULT_SLIDE_MILLIS, easing = FastOutSlowInEasing),
                 label = "cameraInset",
             )
+            // The card reaches down over the bottom rows this mode hides, but not while a
+            // result card sits under it
+            val overhang by animateDpAsState(
+                targetValue = if (result != null) 0.dp else hiddenRowsHeight,
+                animationSpec = tween(RESULT_SLIDE_MILLIS, easing = FastOutSlowInEasing),
+                label = "overhang",
+            )
             Column(
                 modifier = Modifier.fillMaxSize().padding(bottom = cameraInset),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -402,7 +425,9 @@ fun ScanScreen(
                 ViewfinderCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .extendDown(overhang),
+                    overhang = overhang,
                     hasCameraScanning = hasCameraScanning,
                     permissionGranted = permissionGranted,
                     onRequestPermission = requestPermission,
@@ -467,19 +492,34 @@ fun ScanScreen(
                 },
             )
             else -> {
-                // Every mode lays out the same rows, and hides the ones it doesn't use, so
-                // this section keeps one height and the camera card above (with its
-                // "Ready to Scan") stays put as the mode changes (sabourinj/Basil#28)
-                if (deviceLocationName != null) {
-                    LocationLine(
-                        text = if (currentMode == AppMode.CONSUME) "Consumes from $deviceLocationName first" else "Purchases go to $deviceLocationName",
-                        modifier = Modifier.shownIf(currentMode == AppMode.PURCHASE || currentMode == AppMode.CONSUME),
-                    )
+                // Every mode lays out the same rows, so this section keeps one height and the
+                // "Ready to Scan" above stays put as the mode changes (sabourinj/Basil#28). The
+                // rows a mode doesn't use go hidden at the top, and the camera card reaches
+                // down over their space rather than leaving a gap
+                val location: @Composable () -> Unit = {
+                    if (deviceLocationName != null) {
+                        LocationLine(
+                            text = if (currentMode == AppMode.CONSUME) "Consumes from $deviceLocationName first" else "Purchases go to $deviceLocationName",
+                            modifier = Modifier
+                                .onSizeChanged { locationRowPx = it.height }
+                                .shownIf(locationShown),
+                        )
+                    }
                 }
-                ConsumeChoice(nextScan, active = currentMode == AppMode.CONSUME) { choice ->
-                    tick()
-                    viewModel.tapNextScan(choice)
+                val consume: @Composable () -> Unit = {
+                    ConsumeChoice(
+                        nextScan,
+                        active = consumeShown,
+                        modifier = Modifier.onSizeChanged { consumeRowPx = it.height },
+                    ) { choice ->
+                        tick()
+                        viewModel.tapNextScan(choice)
+                    }
                 }
+                if (!locationShown) location()
+                if (!consumeShown) consume()
+                if (locationShown) location()
+                if (consumeShown) consume()
                 ModeSelector(currentMode, withStock = scanOnly) { mode ->
                     if (mode != currentMode) tick()
                     viewModel.setMode(mode)
@@ -570,7 +610,12 @@ fun ScanScreen(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ConsumeChoice(next: NextScan?, active: Boolean = true, onTap: (NextScan) -> Unit) {
+internal fun ConsumeChoice(
+    next: NextScan?,
+    active: Boolean = true,
+    modifier: Modifier = Modifier,
+    onTap: (NextScan) -> Unit,
+) {
     val consume = AppMode.CONSUME.accent()
     val colors = FilterChipDefaults.filterChipColors(
         selectedContainerColor = consume.copy(alpha = 0.16f),
@@ -578,7 +623,7 @@ internal fun ConsumeChoice(next: NextScan?, active: Boolean = true, onTap: (Next
         selectedLeadingIconColor = consume,
     )
     FlowRow(
-        modifier = Modifier.fillMaxWidth().shownIf(active),
+        modifier = modifier.fillMaxWidth().shownIf(active),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         Text(
@@ -670,6 +715,21 @@ internal fun ModeSelector(current: AppMode, withStock: Boolean, onSelect: (AppMo
 private fun Modifier.shownIf(shown: Boolean): Modifier =
     if (shown) this else this.alpha(0f).clearAndSetSemantics {}
 
+/**
+ * Draws the element [extra] taller than its slot, running on down past it, while the layout
+ * around it still sees the slot's height
+ */
+private fun Modifier.extendDown(extra: Dp): Modifier = layout { measurable, constraints ->
+    val px = extra.roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(
+            minHeight = constraints.minHeight + px,
+            maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + px else constraints.maxHeight,
+        ),
+    )
+    layout(placeable.width, (placeable.height - px).coerceAtLeast(0)) { placeable.place(0, 0) }
+}
+
 @Composable
 private fun LocationLine(text: String, modifier: Modifier = Modifier) {
     Row(
@@ -717,6 +777,8 @@ private fun TransferBanner(locationName: String?, onEnd: () -> Unit) {
 @Composable
 private fun ViewfinderCard(
     modifier: Modifier,
+    // How far the card runs on below its slot; what it shows stays centred on the slot
+    overhang: Dp,
     hasCameraScanning: Boolean,
     permissionGranted: Boolean,
     onRequestPermission: () -> Unit,
@@ -756,6 +818,7 @@ private fun ViewfinderCard(
                 title = "Ready to Scan",
                 body = null,
                 accent = accent,
+                modifier = Modifier.padding(bottom = overhang),
             )
             // Each message steps aside while a status takes the middle
             !permissionGranted -> if (loading == null) CardMessage(
@@ -765,11 +828,13 @@ private fun ViewfinderCard(
                 accent = accent,
                 actionLabel = "Allow camera",
                 onAction = onRequestPermission,
+                modifier = Modifier.padding(bottom = overhang),
             )
             !cameraOn -> Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable(onClick = onWakeCamera),
+                    .clickable(onClick = onWakeCamera)
+                    .padding(bottom = overhang),
                 contentAlignment = Alignment.Center,
             ) {
                 if (loading == null) CardMessage(
@@ -807,7 +872,8 @@ private fun ViewfinderCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (cameraLive) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier),
+                    .then(if (cameraLive) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
+                    .padding(bottom = overhang),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -843,9 +909,10 @@ private fun CardMessage(
     accent: Color,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier.padding(24.dp),
+        modifier = modifier.padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(56.dp))
