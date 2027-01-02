@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -143,6 +144,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import com.basil.grocyscanner.R
 import com.basil.grocyscanner.data.ProductDetails
@@ -393,14 +395,17 @@ fun ScanScreen(
             )
         }
 
-        // Middle: the camera, with results sliding up over its lower part
+        // Middle: the camera, with results sliding up over its lower part. Drawn over the
+        // bottom rows, since the camera card and the result card both reach down over the ones
+        // this mode hides
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .zIndex(1f),
         ) {
             val areaHeight = maxHeight
-            val sheetMaxHeight = areaHeight * 0.78f
+            val sheetMaxHeight = (areaHeight + hiddenRowsHeight) * 0.78f
             val result = state.takeIf { hasResult }
             // The camera's bottom edge rises with the result card, in step with its slide,
             // so the card sits under the camera rather than over it
@@ -411,10 +416,11 @@ fun ScanScreen(
                 animationSpec = tween(RESULT_SLIDE_MILLIS, easing = FastOutSlowInEasing),
                 label = "cameraInset",
             )
-            // The card reaches down over the bottom rows this mode hides, but not while a
-            // result card sits under it
+            // The camera card and the result card reach down over the bottom rows this mode
+            // hides, so the result card sits just above the rows that show, where it did
+            // before every mode kept every row's space (sabourinj/Basil#28)
             val overhang by animateDpAsState(
-                targetValue = if (result != null) 0.dp else hiddenRowsHeight,
+                targetValue = hiddenRowsHeight,
                 animationSpec = tween(RESULT_SLIDE_MILLIS, easing = FastOutSlowInEasing),
                 label = "overhang",
             )
@@ -457,6 +463,7 @@ fun ScanScreen(
                 exit = slideOutVertically(tween(RESULT_SLIDE_MILLIS, easing = FastOutSlowInEasing)) { it } + fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .offset(y = overhang)
                     .onSizeChanged { size ->
                         // Kept while the card slides away, so the camera follows it down
                         if (size.height > 0) sheetHeight = with(density) { size.height.toDp() }
