@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -51,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -93,6 +96,54 @@ private const val OFFER_GEMINI_AFTER_MS = 4_000L
 
 // As the barcode viewfinders: an open camera that reads nothing turns itself off
 private const val DUE_DATE_CAMERA_TIMEOUT_MS = 45_000L
+
+/**
+ * The date prompt's first question, where the camera can read the date: Read the date ([onRead],
+ * the camera below) or Type it ([onType], the date entry). Asked as Create product asks
+ * Identify with Gemini or Enter manually (CreateProductChoiceDialog), in the same shape.
+ */
+@Composable
+fun DueDateChoiceDialog(productName: String, onRead: () -> Unit, onType: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Set Expiration", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f), RoundedCornerShape(20.dp)),
+                ) {
+                    Icon(Icons.Filled.DocumentScanner, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(34.dp))
+                }
+                Text(
+                    "Point the camera at the date printed on the package and Basil reads it. You check it before it's saved.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    productName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                Button(onClick = onRead, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("due_date_read")) {
+                    Icon(Icons.Filled.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Read the date")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onType, modifier = Modifier.testTag("due_date_type")) { Text("Type it") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
 
 /**
  * The date prompt's camera: a live view that reads the package's printed due date on the phone

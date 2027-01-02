@@ -64,14 +64,19 @@ fun ExpirationDatePrompt(
         })
     }
 
-    // The camera reads the package's printed date; it fills the date, and Save confirms it
+    // First, where the camera can read it: read the date, or type it. The camera reads the
+    // package's printed date; it fills the date below, and Save confirms it
     val context = LocalContext.current
     val inPreview = LocalInspectionMode.current
     val canReadDate = remember { !inPreview && CameraScanning.hasCamera(context) }
+    var choosing by remember { mutableStateOf(canReadDate) }
     var readingDate by remember { mutableStateOf(false) }
+    var triedCamera by remember { mutableStateOf(false) }
     var readNote by remember { mutableStateOf<String?>(null) }
     val openCamera = rememberCameraPermission {
         onReadingDate()
+        choosing = false
+        triedCamera = true
         readingDate = true
     }
     if (readingDate) {
@@ -83,6 +88,10 @@ fun ExpirationDatePrompt(
             },
             onDismiss = { readingDate = false },
         )
+    }
+    if (choosing) {
+        DueDateChoiceDialog(productName = product.name, onRead = openCamera, onType = { choosing = false }, onDismiss = onCancel)
+        return
     }
 
     // A scan that can't be used here flashes the sheet's handle
@@ -144,7 +153,8 @@ fun ExpirationDatePrompt(
             )
         }
 
-        if (canReadDate) {
+        // After the camera: what it read, and another go
+        if (triedCamera) {
             readNote?.let {
                 Text(
                     text = it,
@@ -157,7 +167,7 @@ fun ExpirationDatePrompt(
             TextButton(onClick = openCamera, modifier = Modifier.testTag("read_due_date")) {
                 Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.size(8.dp))
-                Text(if (readNote == null) "Read the date with the camera" else "Read it again")
+                Text("Read it again")
             }
         }
 
