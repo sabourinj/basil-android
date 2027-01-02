@@ -40,6 +40,9 @@ data class Attribution(val what: String, val who: String, val license: String, v
 
 const val TMDB_URL = "https://www.themoviedb.org"
 
+/** TMDB's terms ask for its logo with its notice: Basil Server lists TMDB (id "tmdb") while a movies field uses it. */
+fun logoFor(sourceId: String): Int? = if (sourceId == "tmdb") R.drawable.tmdb_logo else null
+
 val ATTRIBUTIONS = listOf(
     // Where Basil came from: the 2010 original, and grocy, which brought it back
     Attribution("Basil v1", "Justin Sabourin's 2010 hobby project, where Basil began", "2010", null),
@@ -51,15 +54,8 @@ val ATTRIBUTIONS = listOf(
     // res/font; the licence text is in assets/licenses
     Attribution("Plus Jakarta Sans", "Tokotype", "SIL Open Font License", "https://github.com/tokotype/PlusJakartaSans"),
     Attribution("JetBrains Mono", "JetBrains", "SIL Open Font License", "https://github.com/JetBrains/JetBrainsMono"),
-    // Basil Server's movies lookup, when its admin saved a TMDB key (TMDB's terms ask for this notice in About)
-    Attribution(
-        "Movie data",
-        "With a TMDB key on your server: this product uses the TMDB API but is not endorsed or certified by TMDB",
-        "TMDB",
-        TMDB_URL,
-        R.drawable.tmdb_logo,
-    ),
 )
+
 
 /** On grocy, the product data its barcode lookup brings: its default plugin asks Open Food Facts. */
 val OPEN_FOOD_FACTS_VIA_GROCY = Attribution(
