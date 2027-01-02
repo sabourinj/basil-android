@@ -1,6 +1,14 @@
 package com.basil.grocyscanner.ui.more
 
 import com.basil.grocyscanner.domain.model.RecipeRequest
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.outlined.ThumbUp
@@ -330,9 +338,17 @@ fun RecipeSheet(
     canEditSteps: Boolean = true,
     // Request it / Requested: asks for the recipe, or takes it back; null without Basil Server's requests
     onRequest: (() -> Unit)? = null,
+    // Share / Shared: the recipe's public link, which [send] hands to the share sheet; null without Basil Server's
+    // recipe_share or Edit on Recipes
+    onShare: ((send: (name: String, link: String) -> Unit) -> Unit)? = null,
+    onStopSharing: () -> Unit = {},
+    onCloseShare: () -> Unit = {},
+    onLinkCopied: () -> Unit = {},
 ) {
     val recipe = state.open ?: return
     var planning by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val send = remember(context) { { name: String, link: String -> sendRecipeLink(context, name, link) } }
     val ingredients = state.ingredients
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -422,6 +438,16 @@ fun RecipeSheet(
                         Text("Requested by ${it.who}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
+            }
+            if (onShare != null) {
+                val shared = state.share?.shared == true
+                val content: @Composable RowScope.() -> Unit = {
+                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(if (shared) "Shared" else "Share", modifier = Modifier.padding(start = 6.dp))
+                }
+                val tag = Modifier.fillMaxWidth().height(48.dp).testTag("recipe_share")
+                if (shared) FilledTonalButton(onClick = { onShare(send) }, enabled = !state.sharing, modifier = tag, content = content)
+                else OutlinedButton(onClick = { onShare(send) }, enabled = !state.sharing, modifier = tag, content = content)
             }
             ServingsStepper(recipe, enabled = !state.isBusy, onServings = onServings)
             Text("Ingredients", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -519,6 +545,97 @@ fun RecipeSheet(
             onDismiss = { planning = false },
         )
     }
+
+    if (state.shareOpen && state.share?.shared == true) {
+        RecipeShareDialog(
+            name = recipe.name,
+            link = state.shareLink,
+            path = state.share.path,
+            onSend = { link -> onCloseShare(); send(recipe.name, link) },
+            onStop = onStopSharing,
+            onCopied = { onCloseShare(); onLinkCopied() },
+            onDismiss = onCloseShare,
+        )
+    }
+}
+
+/** Android's share sheet with a recipe's public link, as Basil Web's Send…. */
+private fun sendRecipeLink(context: Context, name: String, link: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, name)
+        putExtra(Intent.EXTRA_TITLE, name)
+        putExtra(Intent.EXTRA_TEXT, "$name, from Basil\n$link")
+    }
+    context.startActivity(Intent.createChooser(intent, name))
+}
+
+/**
+ * A shared recipe, as Basil Web's dialog: what anyone with the link sees, the link, and Stop sharing (which asks
+ * first), Send and Copy link. Without a link to give, it says to set the server's Public address.
+ */
+@Composable
+private fun RecipeShareDialog(
+    name: String,
+    link: String?,
+    path: String?,
+    onSend: (String) -> Unit,
+    onStop: () -> Unit,
+    onCopied: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var confirmStop by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    if (confirmStop) {
+        AlertDialog(
+            onDismissRequest = { confirmStop = false },
+            icon = { Icon(Icons.Default.Link, contentDescription = null) },
+            title = { Text("Stop sharing $name?") },
+            text = { Text("The link stops working for anyone who has it. Sharing again makes a new link.") },
+            confirmButton = {
+                TextButton(onClick = { confirmStop = false; onStop() }, modifier = Modifier.testTag("recipe_share_stop_confirm")) {
+                    Text("Stop sharing", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Link, contentDescription = null) },
+        title = { Text("$name is shared") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Anyone with the link can see the recipe and cook it step by step, without signing in. They see its name, picture, ingredients and steps, nothing else of yours.")
+                if (link != null) {
+                    SelectionContainer {
+                        Text(link, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("recipe_share_link"))
+                    }
+                } else {
+                    Text(
+                        "Set Basil Server's public address (on its admin page, under Public address) to get a link others can open." +
+                            (path?.let { " The recipe's page is at $it on the server." } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { confirmStop = true }, modifier = Modifier.testTag("recipe_share_stop")) {
+                    Text("Stop sharing", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            if (link != null) TextButton(onClick = {
+                clipboard.setText(AnnotatedString(link))
+                onCopied()
+            }, modifier = Modifier.testTag("recipe_share_copy")) { Text("Copy link") }
+            else TextButton(onClick = onDismiss) { Text("Done") }
+        },
+        dismissButton = {
+            if (link != null) TextButton(onClick = { onSend(link) }, modifier = Modifier.testTag("recipe_share_send")) { Text("Send…") }
+        },
+    )
 }
 
 @Composable

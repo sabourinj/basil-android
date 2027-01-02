@@ -5,6 +5,7 @@ import com.basil.grocyscanner.domain.model.ManualProductRules
 import com.basil.grocyscanner.domain.model.NewProductChoice
 import com.basil.grocyscanner.domain.model.NewProductOptions
 import com.basil.grocyscanner.domain.model.ProductIdentify
+import com.basil.grocyscanner.ui.scan.IdentifiedProduct
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -76,5 +77,29 @@ class ProductIdentifyTest {
         assertTrue(prompt.contains("[Dairy, Pantry]"))
         assertTrue(prompt.contains("[Fridge]"))
         assertTrue(prompt.contains("[(none)]"))
+    }
+
+    @Test
+    fun failureSaysWhyAndToFillItIn() {
+        assertEquals(
+            "Gemini couldn't tell what it is: It's a cat. Fill it in yourself.",
+            ProductIdentify.failure(IllegalArgumentException("Gemini couldn't tell what it is: It's a cat.")),
+        )
+        assertEquals(
+            "Gemini couldn't identify it: timeout. Fill it in yourself.",
+            ProductIdentify.failure(java.io.IOException("timeout")),
+        )
+        assertEquals("Gemini couldn't identify it. Fill it in yourself.", ProductIdentify.failure(RuntimeException()))
+    }
+
+    @Test
+    fun eachIdentifyIsANewRunEvenForTheSameProduct() {
+        val read = start.copy(name = "Oat Milk")
+        val first = IdentifiedProduct.next(null, read)
+        val second = IdentifiedProduct.next(first, read)
+        assertEquals(1, first.run)
+        assertEquals(2, second.run)
+        assertTrue(first != second)
+        assertEquals(read, second.draft)
     }
 }

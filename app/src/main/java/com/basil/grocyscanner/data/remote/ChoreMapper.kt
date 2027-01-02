@@ -56,6 +56,8 @@ data class GrocyFeatures(
     val recipeAmountChecks: Boolean = false,
     // Basil Server: people ask for recipes to be made, and Recipes has a Requested filter (recipe_requests)
     val recipeRequests: Boolean = false,
+    // Basil Server: a recipe can be shared as a public link (recipe_share)
+    val recipeShare: Boolean = false,
     // Basil Server: Dashboards, and a custom entity's Show on Dashboards (dashboards)
     val dashboards: Boolean = false,
     // Basil Server: Gemini's insights on Dashboards, where it has a key and this user may use AI (dashboard_insights)

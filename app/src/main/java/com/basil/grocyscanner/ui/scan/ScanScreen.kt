@@ -508,6 +508,8 @@ fun ScanScreen(
             estimatedPrice = s.estimatedPrice,
             scanErrorTrigger = s.scanErrorTrigger,
             defaultDays = s.shelfLifeDays,
+            // The date camera needs the camera this screen's live view holds
+            onReadingDate = { cameraOn = false },
             onSubmit = { date -> viewModel.confirmAction(s.product.id, s.amount, date, s.estimatedPrice, s.autoPrint) },
             onCancel = { viewModel.resetState() },
         )
