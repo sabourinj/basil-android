@@ -287,7 +287,7 @@ class InventoryRepository(
     override suspend fun cancelQueuedChange(changeId: String): Boolean = grocyDataSource.cancelQueuedChange(changeId)
 
     /** The product with [barcode] as Basil last saved it, for a scan made offline. */
-    override suspend fun offlineProduct(barcode: String): OfflineProduct? = grocyDataSource.offlineProduct(barcode)
+    override suspend fun offlineProduct(barcode: String, gs1: Boolean): OfflineProduct? = grocyDataSource.offlineProduct(barcode, gs1)
 
     /** Asks the server something small, so a failed request earlier can be found to have passed. */
     suspend fun pingServer(): Boolean = grocyDataSource.ping()

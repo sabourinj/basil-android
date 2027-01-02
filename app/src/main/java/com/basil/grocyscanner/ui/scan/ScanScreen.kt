@@ -508,6 +508,7 @@ fun ScanScreen(
             estimatedPrice = s.estimatedPrice,
             scanErrorTrigger = s.scanErrorTrigger,
             defaultDays = s.shelfLifeDays,
+            startDate = s.scannedDue,
             onSubmit = { date -> viewModel.confirmAction(s.product.id, s.amount, date, s.estimatedPrice, s.autoPrint) },
             onCancel = { viewModel.resetState() },
         )

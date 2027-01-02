@@ -45,12 +45,17 @@ fun ExpirationDatePrompt(
     scanErrorTrigger: Long = 0L,
     // Where the date starts: the product's shelf life, or its frozen one going into a freezer
     defaultDays: Int = product.default_best_before_days,
+    // A date to start on instead (ISO): the one a scanned GS1 code carried
+    startDate: String? = null,
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit
 ) {
     var selectedCalendar by remember {
         mutableStateOf(Calendar.getInstance().apply {
-            if (defaultDays > 0) {
+            val start = startDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            if (start != null) {
+                set(start.year, start.monthValue - 1, start.dayOfMonth)
+            } else if (defaultDays > 0) {
                 add(Calendar.DAY_OF_YEAR, defaultDays)
             }
         })
