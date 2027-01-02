@@ -8,7 +8,9 @@ import com.basil.grocyscanner.domain.model.StockGroup
 import com.basil.grocyscanner.domain.model.StockStatus.Kind
 import com.basil.grocyscanner.domain.model.StockTone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -119,5 +121,32 @@ class StockCardsTest {
         // Rows and cards as a custom list's
         assertEquals(1, StockCards.columns(EntityView.LIST, 688))
         assertEquals(1, StockCards.columns(EntityView.GRID, 379))
+    }
+
+    private fun group(vararg rows: InventoryItem) = StockGroup(rows.toList())
+
+    @Test
+    fun onlyStockWithADueDateHasTheTrack() {
+        assertTrue(StockCards.hasDueDate(group(item(dueInDays = 30, boughtDaysAgo = 5))))
+        // A due date with no purchase date still has the (empty) track
+        assertTrue(StockCards.hasDueDate(group(item(dueInDays = 30))))
+        // Never expires: no date, a blank one, grocy's 2999-12-31 (what a 0 default due days books on basil-server)
+        assertFalse(StockCards.hasDueDate(group(item())))
+        assertFalse(StockCards.hasDueDate(group(item().copy(bestBeforeDate = ""))))
+        assertFalse(StockCards.hasDueDate(group(item(boughtDaysAgo = 5).copy(bestBeforeDate = "2999-12-31"))))
+        assertFalse(StockCards.hasDueDate(group(item().copy(bestBeforeDate = "2999-12-31 23:59:59"))))
+        // Out of stock shows no due date either
+        assertFalse(StockCards.hasDueDate(group(item(quantity = 0, dueInDays = 3))))
+        // One location with a date is enough
+        assertTrue(StockCards.hasDueDate(group(item(id = "1").copy(bestBeforeDate = "2999-12-31"), item(id = "2", location = "Pantry", dueInDays = 9))))
+    }
+
+    @Test
+    fun aRowKeepsTheTrackSpaceWhenAnyCardIsDue() {
+        val due = group(item(dueInDays = 4, boughtDaysAgo = 2))
+        val never = group(item().copy(bestBeforeDate = "2999-12-31"))
+        assertTrue(StockCards.rowKeepsTrackSpace(listOf(never, due)))
+        assertFalse(StockCards.rowKeepsTrackSpace(listOf(never, never)))
+        assertFalse(StockCards.rowKeepsTrackSpace(listOf(never)))
     }
 }
