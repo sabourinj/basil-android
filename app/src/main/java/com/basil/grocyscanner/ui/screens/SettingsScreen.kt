@@ -356,6 +356,8 @@ fun SettingsSheet(
     // (GrocyFeatures.can): a module's settings show to those who can see it, its lists (locations,
     // shopping lists, the meals of a day) to those who can set it up. Everything, on grocy
     can: (module: String, level: String) -> Boolean = { _, _ -> true },
+    // The outside sources whose data the household keeps, for Attributions (MoreController.sourceCredits)
+    sourceCredits: suspend () -> List<com.basil.grocyscanner.ui.Attribution> = { emptyList() },
 ) {
     var showStartPicker by remember { mutableStateOf(false) }
     // Turning an alert on asks Android to allow notifications, if it hasn't yet (the cards that
@@ -884,7 +886,7 @@ fun SettingsSheet(
                     onClick = null,
                 )
             },
-            SettingRow("Attributions PLU codes sounds fonts") {
+            SettingRow("Attributions PLU codes sounds fonts product data Open Food Facts") {
                 NavRow(
                     icon = null,
                     title = "Attributions",
@@ -1197,7 +1199,7 @@ fun SettingsSheet(
         )
     }
     if (showAttributions) {
-        AttributionsDialog(onDismiss = { showAttributions = false })
+        AttributionsDialog(onDismiss = { showAttributions = false }, sources = sourceCredits)
     }
     if (showLicenses) {
         OpenSourceLicensesDialog(onDismiss = { showLicenses = false })

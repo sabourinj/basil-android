@@ -1150,6 +1150,7 @@ fun BasilShell(
                 onActAs = viewModel::changeActing,
             ),
             can = features::can,
+            sourceCredits = { viewModel.more.sourceCredits() },
         )
     }
 

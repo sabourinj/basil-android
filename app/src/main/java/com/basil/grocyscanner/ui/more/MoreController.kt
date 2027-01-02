@@ -1477,6 +1477,20 @@ class MoreController(
         }
     }
 
+    /**
+     * The outside sources whose data this household keeps, for Attributions after Basil's own: those
+     * Basil Server lists as in use. On grocy, its barcode lookup is Open Food Facts unless its admin
+     * changed the plugin, and the app asks no source itself.
+     */
+    suspend fun sourceCredits(): List<com.basil.grocyscanner.ui.Attribution> {
+        val f = _features.value
+        return when {
+            f.attributions -> source.attributions().getOrDefault(emptyList())
+            !f.basilServer -> listOf(com.basil.grocyscanner.ui.OPEN_FOOD_FACTS_VIA_GROCY)
+            else -> emptyList()
+        }
+    }
+
     /** [code] looked up in [sourceId], for an item's sheet to fill its fields from. */
     suspend fun lookUp(sourceId: String, code: String): Result<LookupResult> = source.lookUp(sourceId, code)
 

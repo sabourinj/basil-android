@@ -35,6 +35,8 @@ data class GrocyFeatures(
     // Basil Server: custom fields that scan a barcode, and that look their code up (grocy has neither)
     val fieldScan: Boolean = false,
     val fieldLookup: Boolean = false,
+    // Basil Server lists the outside sources in use, for Attributions (/basil/attributions)
+    val attributions: Boolean = false,
     // Basil Server: a custom field can be a Log (field_log)
     val fieldLog: Boolean = false,
     // Basil Server: a custom field can hold people (user_fields)
