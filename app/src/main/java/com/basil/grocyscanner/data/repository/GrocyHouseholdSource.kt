@@ -452,8 +452,13 @@ class GrocyHouseholdSource(
         query: com.basil.grocyscanner.domain.model.ActivityQuery,
         before: String? = null,
     ): Result<com.basil.grocyscanner.domain.model.ActivityPage> = call { api ->
-        com.basil.grocyscanner.domain.model.Activity.from(api.getActivity(query, before))
+        // The household's people, read again with the first page: /users leaves out service accounts
+        if (before == null || activityHousehold == null) activityHousehold = runCatchingIo { api.getUsers().map { it.id }.toSet() }
+        com.basil.grocyscanner.domain.model.Activity.from(api.getActivity(query, before), activityHousehold)
     }
+
+    // Who /users listed with Activity's first page, for the pages after it
+    @Volatile private var activityHousehold: Set<Int>? = null
 
     /** Activity's who, which device and when: this device's only, like its sources. */
     fun activityFilters(): kotlinx.coroutines.flow.Flow<com.basil.grocyscanner.domain.model.ActivityFilters> =
