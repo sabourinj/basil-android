@@ -618,7 +618,9 @@ class GrocyHouseholdSource(
     /** The outside sources in use on Basil Server, to credit in Attributions. */
     suspend fun attributions(): Result<List<com.basil.grocyscanner.ui.Attribution>> = call { api ->
         api.getAttributions().attributions.filter { it.what.isNotBlank() }.map { a ->
-            com.basil.grocyscanner.ui.Attribution(a.what, a.who, a.license, a.url.takeIf { it.startsWith("https://") })
+            com.basil.grocyscanner.ui.Attribution(
+                a.what, a.who, a.license, a.url.takeIf { it.startsWith("https://") }, com.basil.grocyscanner.ui.logoFor(a.id),
+            )
         }
     }
 

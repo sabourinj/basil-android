@@ -2,6 +2,7 @@ package com.basil.grocyscanner
 
 import com.basil.grocyscanner.ui.ATTRIBUTIONS
 import com.basil.grocyscanner.ui.OPEN_FOOD_FACTS_VIA_GROCY
+import com.basil.grocyscanner.ui.logoFor
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,13 @@ class AttributionsTest {
         val off = OPEN_FOOD_FACTS_VIA_GROCY
         assertTrue(off.url!!.startsWith("https://") && "ODbL" in off.license && "Open Food Facts" in off.who)
         assertTrue(off !in ATTRIBUTIONS)
+    }
+
+    @Test
+    fun tmdbIsCreditedOnlyWhenTheServerListsIt() {
+        // No static entry: Basil Server lists TMDB while a movies field uses it, and it shows with TMDB's logo
+        assertTrue(ATTRIBUTIONS.none { "TMDB" in it.license || "TMDB" in it.who })
+        assertTrue(logoFor("tmdb") != null && logoFor("wikidata") == null)
     }
 
     @Test
