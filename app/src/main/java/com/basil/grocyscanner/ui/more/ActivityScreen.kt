@@ -113,6 +113,8 @@ fun ActivityScreen(
     onCancelFix: () -> Unit,
     onSaveFix: () -> Unit,
     onRetry: () -> Unit,
+    // To review's Share with Open Food Facts; null where the server has no OFF account
+    off: OffShareActions? = null,
     modifier: Modifier = Modifier,
 ) {
     val iconOf: (String) -> ImageVector = { id -> iconForSource(id, sourceIcon) }
@@ -138,6 +140,7 @@ fun ActivityScreen(
             onSaveFix = onSaveFix,
             onRetry = onRetry,
             top = filters,
+            off = off,
             modifier = modifier,
         )
         return

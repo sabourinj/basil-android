@@ -130,6 +130,9 @@ data class GrocySystemInfoDto(
     /** To review: new products waiting to be looked over (Basil Server's /basil/products/recent). */
     val productReview: Boolean get() = server?.features.orEmpty().contains("product_review")
 
+    /** Share with Open Food Facts from To review: the server has an OFF account (Basil Server's /basil/off/products/{id}). */
+    val offContribute: Boolean get() = server?.features.orEmpty().contains("off_contribute")
+
     /** Activity: what's happened across the household (Basil Server's /basil/activity, 0.8.32). */
     val activity: Boolean get() = server?.features.orEmpty().contains("activity")
 
@@ -956,6 +959,68 @@ data class ProductsReviewedRequest(@SerialName("product_ids") val productIds: Li
 @Serializable
 data class ProductsReviewedDto(val reviewed: Int = 0, val count: Int = 0)
 
+/**
+ * Basil Server's /api/basil/off/products/{id}: what Open Food Facts has for a product's barcodes, and what
+ * Basil would fill (feature "off_contribute").
+ */
+@Serializable
+data class OffPreviewDto(
+    @SerialName("product_id") val productId: Int = 0,
+    val name: String? = null,
+    val server: String = "",
+    val prefill: OffFieldsDto = OffFieldsDto(),
+    val barcodes: List<OffBarcodeDto> = emptyList(),
+    val offer: Boolean = false,
+)
+
+@Serializable
+data class OffFieldsDto(
+    @SerialName("product_name") val productName: String? = null,
+    val brands: String? = null,
+    val quantity: String? = null,
+)
+
+@Serializable
+data class OffProductStateDto(
+    val fields: Map<String, String?> = emptyMap(),
+    val images: Map<String, Boolean> = emptyMap(),
+)
+
+@Serializable
+data class OffContributionDto(
+    val id: Int = 0,
+    val status: String = "",
+    val created: String = "",
+    @SerialName("created_by_name") val createdByName: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class OffBarcodeDto(
+    val barcode: String,
+    val reachable: Boolean = true,
+    val error: String? = null,
+    val known: Boolean? = null,
+    val off: OffProductStateDto? = null,
+    @SerialName("missing_fields") val missingFields: List<String> = emptyList(),
+    @SerialName("missing_images") val missingImages: List<String> = emptyList(),
+    @SerialName("would_fill") val wouldFill: Map<String, String> = emptyMap(),
+    val contributions: List<OffContributionDto> = emptyList(),
+    val declined: Boolean = false,
+    val offer: Boolean = false,
+)
+
+/** What POST /api/basil/off/products/{id} answers. */
+@Serializable
+data class OffSentDto(
+    val status: String = "",
+    val barcode: String = "",
+    val created: Boolean = false,
+    val images: List<String> = emptyList(),
+    val skipped: List<String> = emptyList(),
+    val error: String? = null,
+)
+
 @Serializable
 data class BasilRecipeRequestsDto(val requests: List<BasilRecipeRequestDto> = emptyList())
 
@@ -1587,6 +1652,17 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** Takes [productIds] off To review, for everyone. */
     suspend fun markProductsReviewed(productIds: List<Int>): ProductsReviewedDto =
         send(HttpMethod.Post, "basil/products/recent/reviewed", json(ProductsReviewedRequest(productIds))).orThrow().decode()
+
+    /** What Open Food Facts has for [productId]'s barcodes, and what Basil would fill (one OFF read each). */
+    suspend fun getOffPreview(productId: Int): OffPreviewDto = get("basil/off/products/$productId")
+
+    /** Sends Open Food Facts what the package says ([body]: barcode, fields, photos as data: URLs, confirmed). */
+    suspend fun sendToOff(productId: Int, body: JsonObject): OffSentDto =
+        send(HttpMethod.Post, "basil/off/products/$productId", json(body), socketTimeoutMillis = 120_000).orThrow().decode()
+
+    /** Not this one: stops offering [barcode] of [productId]. */
+    suspend fun declineOff(productId: Int, barcode: String): GrocyReply =
+        send(HttpMethod.Post, "basil/off/products/$productId/decline", json(JsonObject(mapOf("barcode" to JsonPrimitive(barcode))))).orThrow()
 
     /** Asks for [recipeId] to be made ([on]), once, or takes the caller's request back. -> its requests now */
     suspend fun setRecipeRequest(recipeId: Int, on: Boolean): BasilRecipeRequestDto =
