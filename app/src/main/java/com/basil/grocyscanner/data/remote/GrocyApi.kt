@@ -87,6 +87,8 @@ data class GrocySystemInfoDto(
     // A recipe's ingredients linked to no product (/basil/recipes/{id}/text-ingredients); POST /basil/recipes
     // takes "create_products": false and keeps what no product matches as those
     val recipeTextIngredients: Boolean get() = server?.features.orEmpty().contains("recipe_text_ingredients")
+    // The household's pantry staples for meal ideas and recipe import, one list for every app (/basil/pantry-staples)
+    val pantryStaples: Boolean get() = server?.features.orEmpty().contains("pantry_staples")
     // A recipe's picture from a PDF's page: the largest photo on it (POST /basil/recipes/{id}/picture-from-pdf)
     val recipePdfPicture: Boolean get() = server?.features.orEmpty().contains("recipe_pdf_picture")
     // An admin may act as another user with the BASIL-ACT-AS header (ActAs)
@@ -1123,6 +1125,17 @@ data class BasilTextIngredientDto(
 @Serializable
 data class BasilRecipePictureDto(@SerialName("picture_file_name") val pictureFileName: String? = null)
 
+/** Basil Server's /api/basil/pantry-staples: the household's pantry staples, and the common items to tick. */
+@Serializable
+data class BasilPantryStaplesDto(
+    val staples: List<String> = emptyList(),
+    val choices: List<String> = emptyList(),
+    val saved: Boolean = false,
+)
+
+@Serializable
+data class BasilPantryStaplesChangeDto(val staples: List<String>)
+
 @Serializable
 data class BasilTextIngredientsDto(val ingredients: List<BasilTextIngredientDto> = emptyList())
 
@@ -1703,6 +1716,12 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     /** [recipeId]'s ingredients linked to no product (recipe_text_ingredients). */
     suspend fun getTextIngredients(recipeId: Int): BasilTextIngredientsDto = get("basil/recipes/$recipeId/text-ingredients")
+
+    /** The household's pantry staples (pantry_staples). */
+    suspend fun getPantryStaples(): BasilPantryStaplesDto = get("basil/pantry-staples")
+
+    suspend fun putPantryStaples(staples: List<String>): BasilPantryStaplesDto =
+        send(HttpMethod.Put, "basil/pantry-staples", json(BasilPantryStaplesChangeDto(staples))).orThrow().decode()
 
     /**
      * The largest photo embedded in [pdf] (or in its [page], from 0) becomes [recipeId]'s picture (recipe_pdf_picture);

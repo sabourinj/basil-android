@@ -98,7 +98,7 @@ object RecipeImport {
     fun produceNames(items: List<PluItem>): List<String> =
         items.map { it.commodityLabel.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
 
-    fun buildPrompt(products: List<ImportProduct>, produce: List<String> = emptyList()): String {
+    fun buildPrompt(products: List<ImportProduct>, produce: List<String> = emptyList(), staples: List<String> = Staples.DEFAULT): String {
         val listed = products.take(MAX_PRODUCTS).map { if (it.generic) it.name + GENERIC else it.name }
         return (
             listOf(
@@ -120,7 +120,7 @@ object RecipeImport {
                 "- \"stock_item\": when the ingredient is plainly one of the household's products listed below, that product's name exactly as listed, without \" (generic)\"; otherwise \"\". Only the same food: not \"Butter\" for margarine or \"Milk\" for buttermilk.",
                 "  A product marked \"(generic)\" stands for every brand and kind of that food. Whenever a generic product fits, give it rather than a brand or a particular kind: \"Eggs\" for eggs, not \"Large Brown Eggs\".",
                 "  Fresh produce goes by its plain name, as in the produce names below: \"Roma tomatoes\" are Tomatoes and \"Granny Smith apples\" are Apples, so a listed \"Tomatoes\" or \"Apples\" fits them.",
-                "- \"from\": \"stock\" when \"stock_item\" is set; otherwise \"staple\" for salt, pepper, cooking oil and water; otherwise \"buy\".",
+                "- \"from\": \"stock\" when \"stock_item\" is set; otherwise \"staple\" for ${Staples.words(staples)}; otherwise \"buy\".",
                 "",
                 "\"steps\": the method, in order: one step for each numbered step or paragraph, worded as the recipe words it, without the numbers. Keep the amounts, times and temperatures in them. Leave out stories, tips, nutrition and serving suggestions that aren't part of making it.",
                 "",

@@ -134,6 +134,7 @@ class GrocyHouseholdSource(
             recipeRequests = info?.recipeRequests == true,
             recipeShare = info?.recipeShare == true,
             recipeTextIngredients = info?.recipeTextIngredients == true,
+            pantryStaples = info?.pantryStaples == true,
             recipePdfPicture = info?.recipePdfPicture == true,
             dashboards = info?.dashboards == true,
             dashboardInsights = info?.dashboardInsights == true,
@@ -240,6 +241,15 @@ class GrocyHouseholdSource(
     suspend fun pictureFromPdf(recipeId: Int, page: Int?, pdf: ByteArray): Result<Unit> = call { api ->
         api.recipePictureFromPdf(recipeId, page, pdf)
         Unit
+    }
+
+    /** The household's pantry staples (pantry_staples). */
+    suspend fun pantryStaples(): Result<com.basil.grocyscanner.domain.model.PantryStaples> = call { api ->
+        api.getPantryStaples().let { com.basil.grocyscanner.domain.model.PantryStaples(it.staples, it.choices, it.saved) }
+    }
+
+    suspend fun savePantryStaples(staples: List<String>): Result<com.basil.grocyscanner.domain.model.PantryStaples> = call { api ->
+        api.putPantryStaples(staples).let { com.basil.grocyscanner.domain.model.PantryStaples(it.staples, it.choices, it.saved) }
     }
 
     /** Saves [recipeId]'s text-only ingredients as [list]: one removed, say. */

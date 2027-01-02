@@ -151,6 +151,8 @@ object MealSuggestions {
         today: LocalDate = LocalDate.now(),
         count: Int = DEFAULT_COUNT,
         request: MealRequest? = null,
+        // The household's pantry staples (PantryStaples)
+        staples: List<String> = Staples.DEFAULT,
     ): String {
         val inStock = items
             .filter { it.quantity > 0 && it.name.isNotBlank() }
@@ -204,7 +206,7 @@ object MealSuggestions {
             "Use up the expiring items first: every suggestion should use at least one of them if any are listed,",
             "and together the suggestions should cover as many of them as is sensible.",
         ) + leftoverLines + listOf(
-            "Assume basic pantry staples (salt, pepper, cooking oil, water) are available.",
+            if (staples.isEmpty()) "Assume no pantry staples are available beyond the stock below." else "Assume these pantry staples are available: ${staples.joinToString()}.",
             "Use them freely where a dish needs them, but don't build a suggestion around one or count it as using up stock,",
             "and leave them out of \"uses\", \"uses_expiring\" and \"missing\". List them in \"ingredients\" with \"from\": \"staple\".",
             "Keep the missing ingredients to a short list, and none at all where you can.",

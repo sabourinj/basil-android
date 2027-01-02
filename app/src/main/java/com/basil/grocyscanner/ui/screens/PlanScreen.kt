@@ -185,6 +185,8 @@ fun PlanScreen(
     onRequestMeals: (MealRequest) -> Unit,
     onAddMealIdea: (MealSuggestion, LocalDate, MealPlanSection?) -> Unit,
     onDismissMealIdeas: () -> Unit,
+    // The household's pantry staples on meal ideas' question, with Basil Server
+    mealIdeaStaples: (@Composable () -> Unit)? = null,
     // Plan on screen with Basil in front (true) or not: meal idea news is shown here or notified
     onPlanOnScreen: (Boolean) -> Unit = {},
     onSetMealDone: (MealPlanEntry, Boolean) -> Unit = { _, _ -> },
@@ -627,6 +629,7 @@ fun PlanScreen(
                 slot = mealIdeas.slot,
                 onAsk = { onSuggestMeals(mealIdeas.slot) },
                 onDismiss = onDismissMealIdeas,
+                staples = mealIdeaStaples,
             )
         }
     }

@@ -1293,7 +1293,7 @@ class BasilViewModel(
             _mealIdeas.value = MealIdeasUiState(slot = mealIdeasSlot, request = request, error = "Nothing in stock to cook from yet.")
             return
         }
-        val prompt = MealSuggestions.buildPrompt(state.allItems, state.settings.expiringSoonDays, request = request)
+        val prompt = MealSuggestions.buildPrompt(state.allItems, state.settings.expiringSoonDays, request = request, staples = more.staples.value.staples)
         mealIdeasJob?.cancel()
         _mealIdeas.value = MealIdeasUiState(slot = mealIdeasSlot, request = request, isLoading = true)
         // As work, so it keeps going when Basil leaves the screen; the worker says when it's done
@@ -1421,7 +1421,7 @@ class BasilViewModel(
                 val reply = com.basil.grocyscanner.data.GeminiClient.shared.generateText(
                     access,
                     GeminiConfig.model(prefs),
-                    com.basil.grocyscanner.domain.model.RecipeImport.buildPrompt(products, produce),
+                    com.basil.grocyscanner.domain.model.RecipeImport.buildPrompt(products, produce, more.stapleNames()),
                     schema = com.basil.grocyscanner.domain.model.RecipeImport.SCHEMA,
                     attachments = parts.map { it.first },
                 )
