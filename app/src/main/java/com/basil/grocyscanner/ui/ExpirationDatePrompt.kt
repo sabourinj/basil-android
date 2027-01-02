@@ -70,7 +70,8 @@ fun ExpirationDatePrompt(
     }
 
     // First, where the camera can read it: read the date, or type it. The camera reads the
-    // package's printed date; it fills the date below, and Save confirms it
+    // package's printed date with the screen to itself; only then does the sheet below appear,
+    // on the date read (or the usual date, when nothing was read), and Save confirms it
     val context = LocalContext.current
     val inPreview = LocalInspectionMode.current
     val canReadDate = remember { !inPreview && CameraScanning.hasCamera(context) }
@@ -79,21 +80,38 @@ fun ExpirationDatePrompt(
     var readingDate by remember { mutableStateOf(false) }
     var triedCamera by remember { mutableStateOf(false) }
     var readNote by remember { mutableStateOf<String?>(null) }
+    // The camera opened from the Read-or-Type question, not the sheet's Read it again: its Cancel
+    // cancels the prompt, as the question's does, since there's no sheet yet to go back to
+    var firstRead by remember { mutableStateOf(false) }
     val openCamera = rememberCameraPermission {
         onReadingDate()
+        firstRead = choosing
         choosing = false
         triedCamera = true
         readingDate = true
     }
     if (readingDate) {
+        // Alone on screen: the sheet isn't shown while the camera reads, so it can't cover it
         DueDateCameraDialog(
             onFound = { date, byGemini ->
                 readingDate = false
                 selectedCalendar = date.toCalendar()
                 readNote = if (byGemini) "Gemini read this date: check it, then Save" else "Read from the package: check it, then Save"
             },
-            onDismiss = { readingDate = false },
+            onType = {
+                readingDate = false
+                readNote = null
+            },
+            onTimeout = {
+                readingDate = false
+                readNote = "No date read: set it by hand"
+            },
+            onDismiss = {
+                readingDate = false
+                if (firstRead) onCancel()
+            },
         )
+        return
     }
     if (choosing) {
         DueDateChoiceDialog(productName = product.name, onRead = openCamera, onType = { choosing = false }, onDismiss = onCancel)

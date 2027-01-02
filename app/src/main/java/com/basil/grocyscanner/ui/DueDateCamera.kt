@@ -150,9 +150,17 @@ fun DueDateChoiceDialog(productName: String, onRead: () -> Unit, onType: () -> U
  * (ML Kit text recognition and [DueDateReader]; nothing leaves the phone). The first date read,
  * the same in two frames in a row, goes to [onFound]. When nothing clear is read after a few
  * seconds and Gemini is available, "Ask Gemini" sends it one photo instead ([DueDateGemini]).
+ * It has the screen to itself: the date prompt's sheet appears only once it's done. Type it
+ * ([onType]) sets the date by hand instead, and a camera that reads nothing for a while gives up
+ * ([onTimeout]); Cancel is [onDismiss].
  */
 @Composable
-fun DueDateCameraDialog(onFound: (date: LocalDate, byGemini: Boolean) -> Unit, onDismiss: () -> Unit) {
+fun DueDateCameraDialog(
+    onFound: (date: LocalDate, byGemini: Boolean) -> Unit,
+    onType: () -> Unit,
+    onTimeout: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val showMessage = rememberBasilMessage()
     val scope = rememberCoroutineScope()
@@ -170,7 +178,7 @@ fun DueDateCameraDialog(onFound: (date: LocalDate, byGemini: Boolean) -> Unit, o
     LaunchedEffect(asking) {
         if (asking) return@LaunchedEffect
         delay(DUE_DATE_CAMERA_TIMEOUT_MS)
-        onDismiss()
+        onTimeout()
     }
 
     fun askGemini() {
@@ -251,6 +259,7 @@ fun DueDateCameraDialog(onFound: (date: LocalDate, byGemini: Boolean) -> Unit, o
             }
             Row(horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = onDismiss) { Text("Cancel", color = BasilInkMuted) }
+                TextButton(onClick = onType, modifier = Modifier.testTag("due_date_camera_type")) { Text("Type it") }
             }
         }
     }
