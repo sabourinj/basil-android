@@ -1,5 +1,6 @@
 package com.basil.grocyscanner.ui.scan
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -119,6 +120,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -465,16 +467,18 @@ fun ScanScreen(
                 },
             )
             else -> {
-                if (deviceLocationName != null && (currentMode == AppMode.PURCHASE || currentMode == AppMode.CONSUME)) {
+                // Every mode lays out the same rows, and hides the ones it doesn't use, so
+                // this section keeps one height and the camera card above (with its
+                // "Ready to Scan") stays put as the mode changes (sabourinj/Basil#28)
+                if (deviceLocationName != null) {
                     LocationLine(
-                        text = if (currentMode == AppMode.PURCHASE) "Purchases go to $deviceLocationName" else "Consumes from $deviceLocationName first",
+                        text = if (currentMode == AppMode.CONSUME) "Consumes from $deviceLocationName first" else "Purchases go to $deviceLocationName",
+                        modifier = Modifier.shownIf(currentMode == AppMode.PURCHASE || currentMode == AppMode.CONSUME),
                     )
                 }
-                if (currentMode == AppMode.CONSUME) {
-                    ConsumeChoice(nextScan) { choice ->
-                        tick()
-                        viewModel.tapNextScan(choice)
-                    }
+                ConsumeChoice(nextScan, active = currentMode == AppMode.CONSUME) { choice ->
+                    tick()
+                    viewModel.tapNextScan(choice)
                 }
                 ModeSelector(currentMode, withStock = scanOnly) { mode ->
                     if (mode != currentMode) tick()
@@ -559,7 +563,7 @@ fun ScanScreen(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ConsumeChoice(next: NextScan?, onTap: (NextScan) -> Unit) {
+internal fun ConsumeChoice(next: NextScan?, active: Boolean = true, onTap: (NextScan) -> Unit) {
     val consume = AppMode.CONSUME.accent()
     val colors = FilterChipDefaults.filterChipColors(
         selectedContainerColor = consume.copy(alpha = 0.16f),
@@ -567,7 +571,7 @@ internal fun ConsumeChoice(next: NextScan?, onTap: (NextScan) -> Unit) {
         selectedLeadingIconColor = consume,
     )
     FlowRow(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().shownIf(active),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         Text(
@@ -583,6 +587,7 @@ internal fun ConsumeChoice(next: NextScan?, onTap: (NextScan) -> Unit) {
             FilterChip(
                 selected = next == choice,
                 onClick = { onTap(choice) },
+                enabled = active,
                 label = { Text(label, fontWeight = FontWeight.SemiBold) },
                 leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 colors = colors,
@@ -651,10 +656,17 @@ internal fun ModeSelector(current: AppMode, withStock: Boolean, onSelect: (AppMo
     }
 }
 
+/**
+ * Keeps a row's space when it doesn't apply, but draws nothing there and hides it from
+ * TalkBack. Its controls must also be disabled, since they still take taps
+ */
+private fun Modifier.shownIf(shown: Boolean): Modifier =
+    if (shown) this else this.alpha(0f).clearAndSetSemantics {}
+
 @Composable
-private fun LocationLine(text: String) {
+private fun LocationLine(text: String, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier.padding(start = 4.dp),
+        modifier = modifier.padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
