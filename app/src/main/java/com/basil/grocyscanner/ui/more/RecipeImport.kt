@@ -130,6 +130,8 @@ fun AddRecipeDialog(
     onChooseFile: () -> Unit,
     onCreate: (String) -> Unit,
     onDismiss: () -> Unit,
+    // The household's pantry staples, which an import leaves out (PantryStaplesPicker), with Basil Server
+    staples: (@Composable () -> Unit)? = null,
 ) {
     var manual by rememberSaveable { mutableStateOf(!canImport) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -165,6 +167,7 @@ fun AddRecipeDialog(
                         Spacer(Modifier.width(8.dp))
                         Text("Choose a file")
                     }
+                    staples?.invoke()
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -333,6 +333,35 @@ class MoreController(
     }
 
     /** Grocy's feature flags, and what's due among the chores for the More tab's badge. */
+    // The household's pantry staples (Basil Server's pantry_staples); the default until read, and on grocy
+    private val _staples = MutableStateFlow(com.basil.grocyscanner.domain.model.PantryStaples())
+    val staples: StateFlow<com.basil.grocyscanner.domain.model.PantryStaples> = _staples.asStateFlow()
+    private var staplesRead = false
+
+    /** Reads the household's pantry staples, for meal ideas and recipe import to show and use. */
+    fun loadStaples() {
+        if (!_features.value.pantryStaples) return
+        scope.launch { source.pantryStaples().onSuccess { staplesRead = true; _staples.value = it } }
+    }
+
+    /** What Gemini is told is always at hand: the household's list, read now if it hasn't been. */
+    suspend fun stapleNames(): List<String> {
+        if (!_features.value.pantryStaples) return com.basil.grocyscanner.domain.model.Staples.DEFAULT
+        if (!staplesRead) source.pantryStaples().onSuccess { staplesRead = true; _staples.value = it }
+        return _staples.value.staples
+    }
+
+    /** Saves the list (Edit on Recipes); shown at once, and put back if it fails. */
+    fun setStaples(list: List<String>) {
+        val before = _staples.value
+        _staples.value = before.copy(staples = list)
+        scope.launch {
+            source.savePantryStaples(list)
+                .onSuccess { _staples.value = it }
+                .onFailure { e -> _staples.value = before; message("Couldn't save the staples: ${e.message ?: "Error"}") }
+        }
+    }
+
     fun load() {
         scope.launch {
             source.features().onSuccess {

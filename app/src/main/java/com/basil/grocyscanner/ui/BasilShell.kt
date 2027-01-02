@@ -287,6 +287,8 @@ fun BasilShell(
     }
     val mealPlan by viewModel.mealPlan.collectAsStateWithLifecycle()
     val planNews by viewModel.planNews.collectAsStateWithLifecycle()
+    // The household's pantry staples, on meal ideas and recipe import, with Basil Server
+    val pantryStaples by viewModel.more.staples.collectAsStateWithLifecycle()
 
     // More: Grocy's feature flags decide which of its pages show
     val features by viewModel.more.features.collectAsStateWithLifecycle()
@@ -304,6 +306,14 @@ fun BasilShell(
         onSelectTab(BasilTab.MORE)
         onOpenChoresHandled()
     }
+    LaunchedEffect(features.pantryStaples) { viewModel.more.loadStaples() }
+    val staplesPicker: (@Composable () -> Unit)? = if (!features.pantryStaples) null else ({
+        com.basil.grocyscanner.ui.more.PantryStaplesPicker(
+            state = pantryStaples,
+            canEdit = features.can("recipes", "edit"),
+            onChange = viewModel.more::setStaples,
+        )
+    })
     // The custom entity open under More
     var entityId by rememberSaveable { mutableStateOf<Int?>(null) }
     // The shopping list's add box, opened by the floating + button
@@ -822,6 +832,7 @@ fun BasilShell(
                                 aiAvailable = deviceSettings.isAiEnabled && (deviceSettings.serverGemini || (deviceSettings.hasGeminiKey && !deviceSettings.basilServer)),
                                 onSuggestMeals = viewModel::askMealIdeas,
                                 onRequestMeals = viewModel::suggestMeals,
+                                mealIdeaStaples = staplesPicker,
                                 stock = uiState.allItems,
                                 onPlanLeftover = { item, slot -> edit(planEdit, "the meal plan") { viewModel.planLeftover(item, slot) } },
                                 onAddMealIdea = { suggestion, day, section ->
@@ -1436,6 +1447,7 @@ fun BasilShell(
 
     if (addRecipeOpen) {
         AddRecipeDialog(
+            staples = staplesPicker,
             canImport = viewModel.canImportRecipes(),
             needsGemini = viewModel.recipeImportNeedsGemini(),
             onTakePicture = { addRecipeOpen = false; recipePickers.takePicture() },

@@ -366,6 +366,8 @@ fun MealIdeasSheet(
     // Back to the question, to change the meal or who's eating
     onAsk: () -> Unit,
     onDismiss: () -> Unit,
+    // The household's pantry staples to see and change, with Basil Server (PantryStaplesPicker)
+    staples: (@Composable () -> Unit)? = null,
 ) {
     // A sheet up to Basil's header, like Edit product: a swipe down, a tap above it or Back closes it
     ModalBottomSheet(
@@ -427,6 +429,7 @@ fun MealIdeasSheet(
                         initial = state.request,
                         sections = sections,
                         onSubmit = onSuggest,
+                        staples = staples,
                     )
                 }
                 state.isLoading -> Column(
@@ -504,6 +507,7 @@ private fun MealRequestForm(
     initial: MealRequest?,
     sections: List<MealPlanSection>,
     onSubmit: (MealRequest) -> Unit,
+    staples: (@Composable () -> Unit)? = null,
 ) {
     // The usual meals, and any other meal Grocy's plan has a section for
     val meals = remember(sections, initial) {
@@ -562,6 +566,7 @@ private fun MealRequestForm(
                 .fillMaxWidth()
                 .testTag("meal_request_note"),
         )
+        staples?.invoke()
         Button(
             onClick = submit,
             modifier = Modifier
