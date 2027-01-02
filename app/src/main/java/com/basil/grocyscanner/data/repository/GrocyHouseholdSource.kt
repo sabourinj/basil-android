@@ -236,8 +236,8 @@ class GrocyHouseholdSource(
         saveText(api, recipeId, rest)
     }
 
-    /** The largest photo on [pdf]'s [page] as [recipeId]'s picture (recipe_pdf_picture). */
-    suspend fun pictureFromPdf(recipeId: Int, page: Int, pdf: ByteArray): Result<Unit> = call { api ->
+    /** The largest photo in [pdf] (or on its [page]) as [recipeId]'s picture (recipe_pdf_picture). */
+    suspend fun pictureFromPdf(recipeId: Int, page: Int?, pdf: ByteArray): Result<Unit> = call { api ->
         api.recipePictureFromPdf(recipeId, page, pdf)
         Unit
     }

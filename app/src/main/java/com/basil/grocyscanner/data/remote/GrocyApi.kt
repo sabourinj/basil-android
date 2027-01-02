@@ -1699,15 +1699,15 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     suspend fun getTextIngredients(recipeId: Int): BasilTextIngredientsDto = get("basil/recipes/$recipeId/text-ingredients")
 
     /**
-     * The largest photo embedded in [pdf]'s [page] (from 0) becomes [recipeId]'s picture (recipe_pdf_picture); a 404
-     * when the page has none. A PDF can be big, so the wait is longer.
+     * The largest photo embedded in [pdf] (or in its [page], from 0) becomes [recipeId]'s picture (recipe_pdf_picture);
+     * a 404 when there's none. A PDF can be big, so the wait is longer.
      */
-    suspend fun recipePictureFromPdf(recipeId: Int, page: Int, pdf: ByteArray): BasilRecipePictureDto =
+    suspend fun recipePictureFromPdf(recipeId: Int, page: Int?, pdf: ByteArray): BasilRecipePictureDto =
         send(
             HttpMethod.Post,
             "basil/recipes/$recipeId/picture-from-pdf",
             ByteArrayContent(pdf, ContentType.Application.Pdf),
-            query = listOf("page" to "$page"),
+            query = if (page != null) listOf("page" to "$page") else emptyList(),
             socketTimeoutMillis = 120_000,
         ).orThrow().decode()
 
