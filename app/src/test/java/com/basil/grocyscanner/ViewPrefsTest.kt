@@ -5,6 +5,7 @@ import com.basil.grocyscanner.data.LocalViews
 import com.basil.grocyscanner.data.ViewPrefs
 import com.basil.grocyscanner.data.remote.GrocyJson
 import com.basil.grocyscanner.data.remote.GrocySystemInfoDto
+import com.basil.grocyscanner.domain.model.ChoresView
 import com.basil.grocyscanner.domain.model.EntityView
 import com.basil.grocyscanner.domain.model.StockSort
 import kotlinx.serialization.json.JsonNull
@@ -117,6 +118,25 @@ class ViewPrefsTest {
         val blank = GrocyJson.decodeFromString<BasilViewsDto>("""{"stock_sort":null,"stock_view":null,"chores_view":null,"chores_mine":false,"plan_days":null,"entities":{}}""")
         assertEquals("""{"stock_sort":"due","stock_view":"list"}""", ViewPrefs.plan(blank, listHere, empty).toString())
         assertTrue(ViewPrefs.hasLocal(LocalViews(stockView = EntityView.GRID)))
+    }
+
+    @Test
+    fun choresHasThreeViewsMineWinning() {
+        assertEquals(ChoresView.DUE, ChoresView.of(byPerson = false, mine = false))
+        assertEquals(ChoresView.PERSON, ChoresView.of(byPerson = true, mine = false))
+        // A saved My turn, in either old view, is Mine now
+        assertEquals(ChoresView.MINE, ChoresView.of(byPerson = false, mine = true))
+        assertEquals(ChoresView.MINE, ChoresView.of(byPerson = true, mine = true))
+        // A view the server doesn't know falls back to By due date
+        assertEquals(ChoresView.DUE, ChoresView.of(byPerson = ViewPrefs.choresViewFromServer("mine") ?: false, mine = false))
+        assertEquals(listOf("By due date", "By person", "Mine"), ChoresView.entries.map { it.label })
+    }
+
+    @Test
+    fun choresViewPatchTurnsMineOffForTheOtherTwo() {
+        assertEquals("""{"chores_view":"when","chores_mine":false}""", ViewPrefs.choresViewPatch(ChoresView.DUE).toString())
+        assertEquals("""{"chores_view":"person","chores_mine":false}""", ViewPrefs.choresViewPatch(ChoresView.PERSON).toString())
+        assertEquals("""{"chores_mine":true}""", ViewPrefs.choresViewPatch(ChoresView.MINE).toString())
     }
 
     @Test

@@ -273,9 +273,9 @@ class GrocyHouseholdSource(
         }
     }
 
-    /** Chores' view, By person (first) and My turn (second): the user's on Basil Server, else this device's. */
-    fun choresViews(): kotlinx.coroutines.flow.Flow<Pair<Boolean, Boolean>> =
-        settingsStore.settingsFlow.map { it.choresByPerson to it.choresMine }.distinctUntilChanged()
+    /** Chores' view: the user's on Basil Server, else this device's. */
+    fun choresView(): kotlinx.coroutines.flow.Flow<com.basil.grocyscanner.domain.model.ChoresView> =
+        settingsStore.settingsFlow.map { it.choresView }.distinctUntilChanged()
 
     /** Grocy's chores_due_soon_days, kept on the server for every Basil app: how far ahead Chores shows what's coming up. */
     suspend fun setChoresSoonDays(days: Int): Result<Unit> = call { api ->
@@ -283,9 +283,7 @@ class GrocyHouseholdSource(
         Unit
     }
 
-    suspend fun setChoresByPerson(on: Boolean) = settingsStore.setChoresByPerson(on)
-
-    suspend fun setChoresMine(on: Boolean) = settingsStore.setChoresMine(on)
+    suspend fun setChoresView(view: com.basil.grocyscanner.domain.model.ChoresView) = settingsStore.setChoresView(view)
 
     suspend fun choreLog(choreId: Int): Result<List<ChoreLogEntry>> = call { api ->
         ChoreMapper.toLog(api.getChoreLog(choreId), users.orEmpty())

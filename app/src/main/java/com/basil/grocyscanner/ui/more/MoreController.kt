@@ -8,6 +8,7 @@ import com.basil.grocyscanner.data.repository.GrocyHouseholdSource
 import com.basil.grocyscanner.domain.model.Chore
 import com.basil.grocyscanner.domain.model.ChoreLogEntry
 import com.basil.grocyscanner.domain.model.ChorePerson
+import com.basil.grocyscanner.domain.model.ChoresView
 import com.basil.grocyscanner.domain.model.EntityItem
 import com.basil.grocyscanner.domain.model.EntitySetup
 import com.basil.grocyscanner.domain.model.EntityNumbering
@@ -161,11 +162,8 @@ data class ChoresUiState(
     val myUserId: Int? = null,
     // Grocy's users, for By person
     val people: List<ChorePerson> = emptyList(),
-    // Just the chores whose turn is yours; in By person, just your own group
-    val onlyMine: Boolean = false,
-    // Grouped by person rather than by when they're due
-
-    val byPerson: Boolean = false,
+    // By due date, By person, or Mine: just the chores whose turn is yours
+    val view: ChoresView = ChoresView.DUE,
     // The chore open in its sheet, and its latest times done
     val openId: Int? = null,
     val log: List<ChoreLogEntry>? = null,
@@ -173,7 +171,7 @@ data class ChoresUiState(
 ) {
     val open: Chore? get() = openId?.let { id -> chores.firstOrNull { it.id == id } }
 
-    // Someone's turn is tracked for some chore: the My turn filter makes sense
+    // Someone's turn is tracked for some chore: By person and Mine make sense
     val hasAssignments: Boolean get() = chores.any { it.assigneeId != null }
 
     fun dueNow(now: LocalDateTime = LocalDateTime.now()): Int = ChoreSchedule.dueNowCount(chores, now, soonDays)
@@ -310,8 +308,8 @@ class MoreController(
             kotlinx.coroutines.delay(3_000)
             _menuReady.value = true
         }
-        // Chores' view and My turn as kept (and synced from Basil Server, which may change them)
-        scope.launch { source.choresViews().collect { (byPerson, mine) -> _chores.update { it.copy(byPerson = byPerson, onlyMine = mine) } } }
+        // Chores' view as kept (and synced from Basil Server, which may change it)
+        scope.launch { source.choresView().collect { view -> _chores.update { it.copy(view = view) } } }
         // Activity's sources as this device keeps them
         scope.launch { source.activitySources().collect { chosen -> _activity.update { it.copy(chosen = com.basil.grocyscanner.domain.model.Activity.saved(chosen)) } } }
         // and its who, which device and when
@@ -863,9 +861,9 @@ class MoreController(
         }
     }
 
-    fun setOnlyMine(on: Boolean) {
-        _chores.update { it.copy(onlyMine = on) }
-        scope.launch { runCatching { source.setChoresMine(on) } }
+    fun setChoresView(view: ChoresView) {
+        _chores.update { it.copy(view = view) }
+        scope.launch { runCatching { source.setChoresView(view) } }
     }
 
     /** How far ahead Chores shows what's coming up; kept on the server, for every Basil app. */
@@ -879,11 +877,6 @@ class MoreController(
                 message("Couldn't save it on the server")
             }
         }
-    }
-
-    fun setByPerson(on: Boolean) {
-        _chores.update { it.copy(byPerson = on) }
-        scope.launch { runCatching { source.setChoresByPerson(on) } }
     }
 
     fun openChore(id: Int) {

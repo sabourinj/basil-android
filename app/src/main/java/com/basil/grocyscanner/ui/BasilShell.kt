@@ -888,8 +888,7 @@ fun BasilShell(
                                     ChoresScreen(
                                         state = chores,
                                         onRetry = { viewModel.more.loadChores() },
-                                        onOnlyMine = viewModel.more::setOnlyMine,
-                                        onByPerson = viewModel.more::setByPerson,
+                                        onView = viewModel.more::setChoresView,
                                         onDone = if (choreRights.track) ({ id -> editAnyway(true, "Chores") { viewModel.more.trackChore(id) } }) else null,
                                         canDone = choreRights::canDone,
                                         onOpen = viewModel.more::openChore,
@@ -1041,7 +1040,7 @@ fun BasilShell(
             onPlanDaysChange = viewModel::setPlanDays,
             onStockSortChange = viewModel::setStockSort,
             onStockViewChange = viewModel::setStockView,
-            onChoresByPersonChange = if (features.chores) viewModel.more::setByPerson else null,
+            onChoresViewChange = if (features.chores) viewModel.more::setChoresView else null,
             onChoreAlertsChange = if (features.chores) viewModel::setChoreAlerts else null,
             mealSections = mealPlan.week?.sections.orEmpty(),
             grocyLists = remember(viewModel) {
