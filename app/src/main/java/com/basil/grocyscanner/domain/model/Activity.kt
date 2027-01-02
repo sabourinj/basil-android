@@ -19,8 +19,11 @@ import kotlinx.serialization.json.put
 /** A source Activity can show: products, stock, shopping, recipes, meal_plan, chores, entity:{id}, admin. */
 data class ActivitySource(val id: String, val label: String)
 
-/** Someone Activity can be filtered by (activity_filters_2): a person, or a service account after them. */
-data class ActivityPerson(val id: Int, val name: String)
+/**
+ * Someone Activity names (activity_filters_2): a person, or a [service] account (a device or integration,
+ * which /users leaves out) after them. Who offers only the people (sabourinj/Basil#33).
+ */
+data class ActivityPerson(val id: Int, val name: String, val service: Boolean = false)
 
 /** When's spans (activity_filters_2); [key] is how Basil Web keeps it. */
 enum class ActivityWhen(val key: String, val label: String) {
@@ -93,12 +96,16 @@ data class ActivityPage(
 /** Activity's words and rules, as Basil Web's activity.js has them. */
 object Activity {
 
-    fun from(dto: ActivityDto): ActivityPage = ActivityPage(
+    /**
+     * [household] is who /users lists, the people: anyone else the page names is a service account. Null
+     * when /users couldn't be read, and then everyone counts as a person.
+     */
+    fun from(dto: ActivityDto, household: Set<Int>? = null): ActivityPage = ActivityPage(
         sources = dto.sources.map { ActivitySource(it.id, it.label) },
         items = dto.items.map(::entry),
         next = dto.next?.takeIf { it.isNotBlank() },
         waiting = dto.waiting,
-        people = dto.people.map { ActivityPerson(it.id, it.name.ifBlank { "User ${it.id}" }) },
+        people = dto.people.map { ActivityPerson(it.id, it.name.ifBlank { "User ${it.id}" }, household != null && it.id !in household) },
         devices = dto.devices.filter { it.isNotBlank() }.distinct(),
     )
 
@@ -188,10 +195,16 @@ object Activity {
         sources.map { it.id to it.label }
             .let { offered -> offered + picked.filter { p -> offered.none { it.first == p } }.map { it to it } }
 
-    /** Who's choices (id to name), less None: the people, and any still picked the server no longer lists. */
+    /**
+     * Who's choices (id to name), less None: the people, not service accounts, and any still picked that
+     * isn't offered (a service account by its name, or someone the server no longer lists).
+     */
     fun personChoices(users: List<String>, people: List<ActivityPerson>): List<Pair<String, String>> =
-        people.map { "${it.id}" to it.name }
-            .let { offered -> offered + users.filter { u -> u != NONE && offered.none { it.first == u } }.map { it to "Someone removed" } }
+        people.filter { !it.service }.map { "${it.id}" to it.name }
+            .let { offered ->
+                offered + users.filter { u -> u != NONE && offered.none { it.first == u } }
+                    .map { u -> u to (people.firstOrNull { "${it.id}" == u }?.name ?: "Someone removed") }
+            }
 
     /** Device's choices (label to label), less None, in the same way. */
     fun deviceChoices(vias: List<String>, devices: List<String>): List<Pair<String, String>> =

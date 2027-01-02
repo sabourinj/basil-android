@@ -227,6 +227,21 @@ class ActivityTest {
     }
 
     @Test
+    fun `Who leaves out service accounts, the ones users leaves out`() {
+        val dto = GrocyJson.decodeFromString<ActivityDto>(
+            """{"items": [], "people": [{"id": 2, "name": "Sam"}, {"id": 1, "name": "Alex"}, {"id": 9, "name": "Kitchen tablet"}]}"""
+        )
+        val page = Activity.from(dto, household = setOf(1, 2))
+        assertEquals(listOf(false, false, true), page.people.map { it.service })
+        assertEquals(listOf("2" to "Sam", "1" to "Alex"), Activity.personChoices(emptyList(), page.people))
+        // One picked before keeps its name, to be unticked
+        assertEquals(listOf("2" to "Sam", "1" to "Alex", "9" to "Kitchen tablet"), Activity.personChoices(listOf("9"), page.people))
+        assertEquals("Kitchen tablet", Activity.whoText(listOf("9"), page.people))
+        // Without /users, everyone is offered
+        assertEquals(3, Activity.personChoices(emptyList(), Activity.from(dto).people).size)
+    }
+
+    @Test
     fun `a value picked that the server no longer lists stays, to be unticked`() {
         val people = listOf(ActivityPerson(2, "Sam"))
         assertEquals(listOf("2" to "Sam"), Activity.personChoices(listOf("2", "none"), people))
