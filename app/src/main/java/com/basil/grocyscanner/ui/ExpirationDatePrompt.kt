@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -19,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -35,6 +40,7 @@ import com.basil.grocyscanner.data.ProductDetails
 import com.basil.grocyscanner.ui.components.ShortcutPills
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Calendar
 import java.util.Locale
 
@@ -45,6 +51,8 @@ fun ExpirationDatePrompt(
     scanErrorTrigger: Long = 0L,
     // Where the date starts: the product's shelf life, or its frozen one going into a freezer
     defaultDays: Int = product.default_best_before_days,
+    // The date camera is opening: a live camera behind the prompt (Scan's) must let go of it
+    onReadingDate: () -> Unit = {},
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -54,6 +62,27 @@ fun ExpirationDatePrompt(
                 add(Calendar.DAY_OF_YEAR, defaultDays)
             }
         })
+    }
+
+    // The camera reads the package's printed date; it fills the date, and Save confirms it
+    val context = LocalContext.current
+    val inPreview = LocalInspectionMode.current
+    val canReadDate = remember { !inPreview && CameraScanning.hasCamera(context) }
+    var readingDate by remember { mutableStateOf(false) }
+    var readNote by remember { mutableStateOf<String?>(null) }
+    val openCamera = rememberCameraPermission {
+        onReadingDate()
+        readingDate = true
+    }
+    if (readingDate) {
+        DueDateCameraDialog(
+            onFound = { date, byGemini ->
+                readingDate = false
+                selectedCalendar = date.toCalendar()
+                readNote = if (byGemini) "Gemini read this date: check it, then Save" else "Read from the package: check it, then Save"
+            },
+            onDismiss = { readingDate = false },
+        )
     }
 
     // A scan that can't be used here flashes the sheet's handle
@@ -115,6 +144,23 @@ fun ExpirationDatePrompt(
             )
         }
 
+        if (canReadDate) {
+            readNote?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            }
+            TextButton(onClick = openCamera, modifier = Modifier.testTag("read_due_date")) {
+                Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(if (readNote == null) "Read the date with the camera" else "Read it again")
+            }
+        }
+
     }, bottom = { sideBySide ->
         if (!sideBySide) {
             Spacer(modifier = Modifier.height(16.dp))
@@ -153,6 +199,11 @@ fun ExpirationDatePrompt(
             }
         }
     })
+}
+
+private fun LocalDate.toCalendar(): Calendar = Calendar.getInstance().apply {
+    clear()
+    set(year, monthValue - 1, dayOfMonth)
 }
 
 @Composable
