@@ -1,6 +1,7 @@
 package com.basil.grocyscanner.viewmodel
 
 import com.basil.grocyscanner.data.GeminiAccess
+import com.basil.grocyscanner.data.NewProductGemini
 import com.basil.grocyscanner.data.Connectivity
 import com.basil.grocyscanner.ui.components.offlineMessage
 import com.basil.grocyscanner.data.repository.UnknownProductLookup
@@ -860,7 +861,7 @@ class ScannerViewModel(
             }
             val start = loaded.draft ?: ManualProduct.startingDraft(creating.barcode, options, _deviceLocationId.value)
             val read = try {
-                Result.success(identifyFromPhoto(access, photoPath, options, start))
+                Result.success(NewProductGemini.identify(access, geminiModelName, photoPath, options, start))
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -872,38 +873,10 @@ class ScannerViewModel(
             _state.value = read.fold(
                 onSuccess = { now.copy(draft = it, identifying = false, error = null) },
                 onFailure = { e ->
-                    val why = (e as? IllegalArgumentException)?.message
-                        ?: "Gemini couldn't identify it" + (e.message?.let { ": $it" } ?: "") + "."
-                    now.copy(draft = start, identifying = false, error = "$why Fill it in yourself.")
+                    now.copy(draft = start, identifying = false, error = com.basil.grocyscanner.domain.model.ProductIdentify.failure(e))
                 },
             )
         }
-    }
-
-    private suspend fun identifyFromPhoto(
-        access: GeminiAccess,
-        photoPath: String,
-        options: NewProductOptions,
-        start: ManualProductDraft,
-    ): ManualProductDraft {
-        val jpeg = withContext(Dispatchers.IO) {
-            com.basil.grocyscanner.work.ProductPictureWorker.shrink(
-                java.io.File(photoPath).readBytes(),
-                com.basil.grocyscanner.domain.model.ProductIdentify.MAX_PHOTO_EDGE,
-            )
-        } ?: throw IOException("The photo couldn't be read")
-        val reply = GeminiClient.shared.generateText(
-            access,
-            geminiModelName,
-            com.basil.grocyscanner.domain.model.ProductIdentify.buildPrompt(
-                groups = options.groups.map { it.name },
-                locations = options.locations.map { it.name },
-                units = options.units.map { it.name },
-            ),
-            schema = com.basil.grocyscanner.domain.model.ProductIdentify.SCHEMA,
-            attachments = listOf(GeminiAttachment.Inline("image/jpeg", jpeg)),
-        )
-        return com.basil.grocyscanner.domain.model.ProductIdentify.parse(reply, options, start)
     }
 
     /** Tries reading the sheet's groups, locations and units again, after it failed. */

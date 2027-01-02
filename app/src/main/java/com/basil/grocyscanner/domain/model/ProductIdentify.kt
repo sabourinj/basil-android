@@ -86,4 +86,11 @@ object ProductIdentify {
             unitId = pick(options.units, reply.unit) ?: start.unitId,
         )
     }
+
+    /** What the sheet says when identifying failed ([e]: Gemini found no product, or the call failed). */
+    fun failure(e: Throwable): String {
+        val why = (e as? IllegalArgumentException)?.message
+            ?: ("Gemini couldn't identify it" + (e.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "") + ".")
+        return "$why Fill it in yourself."
+    }
 }
