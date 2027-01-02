@@ -84,6 +84,9 @@ data class GrocySystemInfoDto(
     val recipeRequests: Boolean get() = server?.features.orEmpty().contains("recipe_requests")
     // A recipe can have a public link anyone can open without signing in (/basil/recipes/{id}/share)
     val recipeShare: Boolean get() = server?.features.orEmpty().contains("recipe_share")
+    // A recipe's ingredients linked to no product (/basil/recipes/{id}/text-ingredients); POST /basil/recipes
+    // takes "create_products": false and keeps what no product matches as those
+    val recipeTextIngredients: Boolean get() = server?.features.orEmpty().contains("recipe_text_ingredients")
     // An admin may act as another user with the BASIL-ACT-AS header (ActAs)
     val actAs: Boolean get() = server?.features.orEmpty().contains(ActAs.FEATURE)
 
@@ -1089,6 +1092,8 @@ data class BasilRecipeFromIdeaDto(
     val servings: Double,
     val steps: List<String>,
     val ingredients: List<BasilIdeaIngredientDto>,
+    // false (recipe_text_ingredients): make no products, and keep what none matches as text-only; null isn't sent
+    @SerialName("create_products") val createProducts: Boolean? = null,
 )
 
 @Serializable
@@ -1100,7 +1105,20 @@ data class BasilMadeIngredientDto(
     val created: Boolean = false,
     // Left out: a pantry staple no product matches
     val skipped: Boolean = false,
+    // Kept as a text-only ingredient, linked to no product (create_products false)
+    val text: Boolean = false,
 )
+
+/** One of Basil Server's /api/basil/recipes/{id}/text-ingredients: an ingredient linked to no product. */
+@Serializable
+data class BasilTextIngredientDto(
+    val name: String = "",
+    @SerialName("amount_text") val amountText: String? = null,
+    val note: String? = null,
+)
+
+@Serializable
+data class BasilTextIngredientsDto(val ingredients: List<BasilTextIngredientDto> = emptyList())
 
 @Serializable
 data class BasilRecipeMadeDto(
@@ -1670,6 +1688,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     // Basil Server: a recipe's steps, and a meal idea as a recipe
     suspend fun getRecipeSteps(recipeId: Int): BasilRecipeStepsDto = get("basil/recipes/$recipeId/steps")
+
+    /** [recipeId]'s ingredients linked to no product (recipe_text_ingredients). */
+    suspend fun getTextIngredients(recipeId: Int): BasilTextIngredientsDto = get("basil/recipes/$recipeId/text-ingredients")
+
+    /** Saves [recipeId]'s text-only ingredients: the whole list, in order. */
+    suspend fun putTextIngredients(recipeId: Int, ingredients: List<BasilTextIngredientDto>): BasilTextIngredientsDto =
+        send(HttpMethod.Put, "basil/recipes/$recipeId/text-ingredients", json(BasilTextIngredientsDto(ingredients))).orThrow().decode()
 
     suspend fun putRecipeSteps(recipeId: Int, steps: List<String>): BasilRecipeStepsDto =
         send(HttpMethod.Put, "basil/recipes/$recipeId/steps", json(JsonObject(mapOf("steps" to JsonArray(steps.map { JsonPrimitive(it) })))))

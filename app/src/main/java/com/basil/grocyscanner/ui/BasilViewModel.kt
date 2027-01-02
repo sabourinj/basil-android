@@ -1379,19 +1379,32 @@ class BasilViewModel(
                     throw IllegalStateException("That's too much to send at once. Try fewer pages, or a smaller file.")
                 }
                 _recipeImport.value = "Gemini is reading the recipe…"
-                val products = uiState.value.allItems.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }
+                // Every product, a generic one marked so Gemini links it rather than a brand; failing that, what's in stock
+                val products = more.importProducts().ifEmpty {
+                    uiState.value.allItems.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }
+                        .map { com.basil.grocyscanner.domain.model.ImportProduct(it, generic = false) }
+                }
+                val produce = withContext(Dispatchers.IO) { produceNames() }
                 val reply = com.basil.grocyscanner.data.GeminiClient.shared.generateText(
                     access,
                     GeminiConfig.model(prefs),
-                    com.basil.grocyscanner.domain.model.RecipeImport.buildPrompt(products),
+                    com.basil.grocyscanner.domain.model.RecipeImport.buildPrompt(products, produce),
                     schema = com.basil.grocyscanner.domain.model.RecipeImport.SCHEMA,
                     attachments = parts.map { it.first },
                 )
                 val read = com.basil.grocyscanner.domain.model.RecipeImport.parse(reply)
                 val name = com.basil.grocyscanner.domain.model.RecipeImport.freeName(read.name, more.recipes.value.recipes.map { it.name })
                 _recipeImport.value = "Saving $name…"
-                val made = repository.createRecipeFromIdea(MealSuggestion(title = name, steps = read.steps, ingredients = read.ingredients), read.servings, null)
-                    .getOrThrow()
+                // The dish's photo, cut from the user's own picture where Gemini saw one (never from a PDF or text)
+                val picture = read.photo?.let { photo ->
+                    val image = parts.getOrNull(photo.page)?.first as? com.basil.grocyscanner.data.GeminiAttachment.Inline
+                    image?.takeIf { it.mimeType.startsWith("image/") }?.let { withContext(Dispatchers.IO) { cropRecipePhoto(it.bytes, photo) } }
+                }
+                // With recipe_text_ingredients, the import makes no products: what none matches is kept as text
+                val textOn = more.features.value.recipeTextIngredients
+                val made = repository.createRecipeFromIdea(
+                    MealSuggestion(title = name, steps = read.steps, ingredients = read.ingredients), read.servings, picture, createProducts = !textOn,
+                ).getOrThrow()
                 // The new recipe in Recipes, open, and any new products in stock
                 more.loadRecipes()
                 if (made.newProducts.isNotEmpty()) refreshBackend(silent = true)
@@ -1402,7 +1415,8 @@ class BasilViewModel(
                     else -> ". New products for what's missing: ${made.newProducts.joinToString()}"
                 }
                 val left = if (made.leftOut.isEmpty()) "" else ". Left out as staples: ${made.leftOut.joinToString()}"
-                sheetState.update { it.copy(snackbarMessage = "Imported $name$newOnes$left") }
+                val loose = if (made.notLinked.isEmpty()) "" else ". ${com.basil.grocyscanner.domain.model.TextIngredient.NOT_LINKED}: ${made.notLinked.joinToString()}"
+                sheetState.update { it.copy(snackbarMessage = "Imported $name$newOnes$loose$left") }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -1416,6 +1430,27 @@ class BasilViewModel(
             }
         }
     }
+
+    // The produce catalogue's kinds, for the import prompt; read once
+    @Volatile private var produceKinds: List<String>? = null
+
+    private fun produceNames(): List<String> = produceKinds ?: runCatching {
+        val text = appContext.assets.open(com.basil.grocyscanner.domain.model.ProduceCatalog.ASSET).bufferedReader().use { it.readText() }
+        com.basil.grocyscanner.domain.model.RecipeImport.produceNames(com.basil.grocyscanner.domain.model.ProduceCatalog.parse(text))
+    }.getOrDefault(emptyList()).also { produceKinds = it }
+
+    // The dish's photo cut from [jpeg], the picture as Gemini saw it, as a recipe picture; null if it's too small
+    private fun cropRecipePhoto(jpeg: ByteArray, photo: com.basil.grocyscanner.domain.model.RecipePhoto): ByteArray? = runCatching {
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
+        val (x0, y0, x1, y1) = photo.crop(bitmap.width, bitmap.height)?.toList() ?: return null
+        val cut = android.graphics.Bitmap.createBitmap(bitmap, x0, y0, x1 - x0, y1 - y0)
+        val scale = minOf(1f, RECIPE_PICTURE_EDGE.toFloat() / maxOf(cut.width, cut.height))
+        val sized = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(cut, (cut.width * scale).toInt(), (cut.height * scale).toInt(), true) else cut
+        java.io.ByteArrayOutputStream().use { out ->
+            sized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+            out.toByteArray()
+        }
+    }.getOrNull()
 
     // A file as Gemini takes it, with its size: a picture shrunk to a readable JPEG, upright; a PDF as it
     // is; a text file as text
@@ -2374,6 +2409,8 @@ class BasilViewModel(
 
     companion object {
         private const val TAG = "BasilVM"
+        // A recipe picture cut from an imported page: its long side at most this
+        private const val RECIPE_PICTURE_EDGE = 1200
         private const val STOP_TIMEOUT_MILLIS = 5000L
         // How soon, and at most how often, to ask a server that stopped answering again
         private const val PROBE_FIRST_MILLIS = 10_000L

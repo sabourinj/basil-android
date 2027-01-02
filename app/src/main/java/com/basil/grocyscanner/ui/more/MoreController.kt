@@ -84,6 +84,8 @@ data class RecipesUiState(
     val shareOpen: Boolean = false,
     // The address this device reaches the server at, for a link when the server has no Public address
     val serverUrl: String = "",
+    // The products to link a text-only ingredient to, once read for the picker
+    val productChoices: List<com.basil.grocyscanner.domain.model.ImportProduct>? = null,
 ) {
     /** The open recipe's whole link, when it's shared and there's an address to give. */
     val shareLink: String? get() = share?.link(serverUrl)
@@ -835,7 +837,7 @@ class MoreController(
 
     private fun loadIngredients(id: Int) {
         scope.launch {
-            source.ingredients(id, _features.value.recipeAmountChecks)
+            source.ingredients(id, _features.value.recipeAmountChecks, _features.value.recipeTextIngredients)
                 .onSuccess { ingredients ->
                     _recipes.update { state ->
                         val names = state.ingredientNames + (id to ingredients.all.map { it.name })
@@ -930,6 +932,57 @@ class MoreController(
     private suspend fun refreshAfterChange(id: Int) {
         source.recipes(_features.value.recipeAmountChecks).onSuccess { list -> _recipes.update { it.copy(recipes = list) } }
         if (_recipes.value.openId == id) loadIngredients(id)
+    }
+
+    // ------------------------------------------------------------------ text-only ingredients (recipe_text_ingredients)
+
+    /** The household's products, a generic one marked, for a recipe import's prompt; empty if they can't be read. */
+    suspend fun importProducts(): List<com.basil.grocyscanner.domain.model.ImportProduct> = source.productChoices().getOrDefault(emptyList())
+
+    /** Reads the products to link a text-only ingredient to, for its picker. */
+    fun loadProductChoices() {
+        if (_recipes.value.productChoices != null) return
+        scope.launch {
+            source.productChoices()
+                .onSuccess { list -> _recipes.update { it.copy(productChoices = list) } }
+                .onFailure { e -> message("Couldn't read the products: ${e.message ?: "Error"}") }
+        }
+    }
+
+    /** Links the open recipe's text-only [ingredient] to [productName]: it becomes an ingredient checked against stock. */
+    fun linkTextIngredient(ingredient: com.basil.grocyscanner.domain.model.TextIngredient, productName: String) {
+        if (needsServer("Changing a recipe")) return
+        val id = _recipes.value.openId ?: return
+        val rest = _recipes.value.ingredients?.text.orEmpty().let { list -> list.filterIndexed { i, _ -> i != list.indexOf(ingredient) } }
+        busyRecipe {
+            source.linkTextIngredient(id, ingredient, productName, rest)
+                .onSuccess { message("${ingredient.name} is linked to $productName") }
+                .onFailure { e -> message("Couldn't link ${ingredient.name}: ${e.message}") }
+            refreshAfterChange(id)
+        }
+    }
+
+    /** Takes the text-only [ingredient] off the open recipe. */
+    fun removeTextIngredient(ingredient: com.basil.grocyscanner.domain.model.TextIngredient) {
+        if (needsServer("Changing a recipe")) return
+        val id = _recipes.value.openId ?: return
+        val rest = _recipes.value.ingredients?.text.orEmpty().let { list -> list.filterIndexed { i, _ -> i != list.indexOf(ingredient) } }
+        busyRecipe {
+            source.saveTextIngredients(id, rest)
+                .onSuccess { message("Removed ${ingredient.name}") }
+                .onFailure { e -> message("Couldn't remove ${ingredient.name}: ${e.message}") }
+            refreshAfterChange(id)
+        }
+    }
+
+    /** The word the ingredient row [recipePosId]'s count reads with: [label] is its whole amount, "6 nuggets". */
+    fun setCountLabel(recipePosId: Int, label: String) {
+        if (needsServer("Changing a recipe")) return
+        val id = _recipes.value.openId ?: return
+        busyRecipe {
+            source.setCountLabel(recipePosId, label).onFailure { e -> message("Couldn't change the ingredient: ${e.message}") }
+            refreshAfterChange(id)
+        }
     }
 
     /** Fixes an ingredient's amount as Basil Server's amount check says ([fix]), or keeps it as it is. */

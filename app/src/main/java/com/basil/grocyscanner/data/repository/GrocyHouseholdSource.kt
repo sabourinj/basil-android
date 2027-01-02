@@ -47,6 +47,8 @@ import com.basil.grocyscanner.domain.model.ChoreSchedule
 import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeIngredients
 import com.basil.grocyscanner.domain.model.RecipeSteps
+import com.basil.grocyscanner.domain.model.RecipeImport
+import com.basil.grocyscanner.domain.model.TextIngredient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -58,6 +60,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -130,6 +133,7 @@ class GrocyHouseholdSource(
             recipeAmountChecks = info?.recipeAmountChecks == true,
             recipeRequests = info?.recipeRequests == true,
             recipeShare = info?.recipeShare == true,
+            recipeTextIngredients = info?.recipeTextIngredients == true,
             dashboards = info?.dashboards == true,
             dashboardInsights = info?.dashboardInsights == true,
             chorePause = info?.chorePause == true,
@@ -182,12 +186,66 @@ class GrocyHouseholdSource(
         }
     }
 
-    suspend fun ingredients(recipeId: Int, checks: Boolean = false): Result<RecipeIngredients> = call { api ->
+    /**
+     * A recipe's ingredients; with [checks], Basil Server's amount checks; with [text] (recipe_text_ingredients),
+     * its ingredients linked to no product, and which rows only check one unit is in stock (for their count's word).
+     */
+    suspend fun ingredients(recipeId: Int, checks: Boolean = false, text: Boolean = false): Result<RecipeIngredients> = call { api ->
         coroutineScope {
             val rows = async { api.getRecipeIngredients(recipeId) }
             val found = async { if (checks) runCatchingIo { api.getAmountChecks(recipeId).checks }.orEmpty() else emptyList() }
-            RecipeMapper.toIngredients(rows.await(), products, units, conversions, RecipeMapper.toChecks(found.await(), units))
+            val loose = async { if (text) runCatchingIo { api.getTextIngredients(recipeId).ingredients }.orEmpty() else emptyList() }
+            val single = async {
+                if (!text) emptySet()
+                else runCatchingIo { api.objectRows("recipes_pos", listOf("recipe_id=$recipeId")) }.orEmpty()
+                    .filter { (it["only_check_single_unit_in_stock"] as? JsonPrimitive)?.contentOrNull?.trim() == "1" }
+                    .mapNotNull { (it["id"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() }
+                    .toSet()
+            }
+            RecipeMapper.toIngredients(rows.await(), products, units, conversions, RecipeMapper.toChecks(found.await(), units), single.await())
+                .copy(text = loose.await().map { TextIngredient(it.name, it.amountText, it.note) }.filter { it.name.isNotBlank() })
         }
+    }
+
+    /** The household's products to link an ingredient to: active ones, generic ones marked, by name. */
+    suspend fun productChoices(): Result<List<com.basil.grocyscanner.domain.model.ImportProduct>> = call { api ->
+        products = api.getProducts()
+        RecipeImport.products(products.map { RecipeImport.ProductRow(it.id, it.name, it.isActive, it.parentProductId, it.noOwnStock == 1, it.isFlagged(com.basil.grocyscanner.data.remote.ProductFlag.PARENT_PRODUCT)) })
+    }
+
+    /**
+     * Links [recipeId]'s text-only [ingredient] to the product called [productName]: an ingredient row for it, one
+     * of its stock unit that only checks some is in stock and reads as the recipe wrote it, then the list saved
+     * without it ([rest]).
+     */
+    suspend fun linkTextIngredient(recipeId: Int, ingredient: TextIngredient, productName: String, rest: List<TextIngredient>): Result<Unit> = call { api ->
+        if (products.none { it.name.equals(productName, ignoreCase = true) }) products = api.getProducts()
+        val product = products.filter { it.name.equals(productName, ignoreCase = true) }.minByOrNull { if (it.active != 0) 0 else 1 }
+            ?: throw IllegalStateException("There's no product called $productName.")
+        val row = buildMap<String, kotlinx.serialization.json.JsonElement> {
+            put("recipe_id", JsonPrimitive(recipeId))
+            put("product_id", JsonPrimitive(product.id))
+            put("amount", JsonPrimitive(1))
+            product.quIdStock?.let { put("qu_id", JsonPrimitive(it)) }
+            put("only_check_single_unit_in_stock", JsonPrimitive(1))
+            put("variable_amount", JsonPrimitive(ingredient.linkedLabel))
+            ingredient.note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", JsonPrimitive(it)) }
+        }
+        api.createObject("recipes_pos", JsonObject(row)).orThrow()
+        saveText(api, recipeId, rest)
+    }
+
+    /** Saves [recipeId]'s text-only ingredients as [list]: one removed, say. */
+    suspend fun saveTextIngredients(recipeId: Int, list: List<TextIngredient>): Result<Unit> = call { api -> saveText(api, recipeId, list) }
+
+    private suspend fun saveText(api: com.basil.grocyscanner.data.remote.GrocyApi, recipeId: Int, list: List<TextIngredient>) {
+        api.putTextIngredients(recipeId, list.map { com.basil.grocyscanner.data.remote.BasilTextIngredientDto(it.name, it.amountText, it.note) })
+    }
+
+    /** The words an ingredient row's count reads with: its variable_amount, "6 nuggets". */
+    suspend fun setCountLabel(recipePosId: Int, label: String): Result<Unit> = call { api ->
+        api.updateObject("recipes_pos", recipePosId, JsonObject(mapOf("variable_amount" to JsonPrimitive(label)))).orThrow()
+        Unit
     }
 
     /** Fixes an ingredient's amount as its check says, or keeps it as it is ([fix] false). */
