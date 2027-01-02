@@ -775,6 +775,7 @@ fun EntityItemSheet(
                         onPicture = { bytes -> setPicture(field, bytes) },
                         serverUrl = serverUrl,
                     )
+                    lookups.credits[field.name]?.let { com.basil.grocyscanner.ui.TmdbCredit(it) }
                 }
             }
         }

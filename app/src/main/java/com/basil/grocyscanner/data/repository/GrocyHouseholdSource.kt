@@ -648,7 +648,8 @@ class GrocyHouseholdSource(
             )
         }
         val dto = reply.decode<LookupResultDto>()
-        LookupResult(dto.source.ifBlank { source }, dto.code.ifBlank { code }, dto.foundIn, dto.values.mapValues { it.value.orEmpty() })
+        LookupResult(dto.source.ifBlank { source }, dto.code.ifBlank { code }, dto.foundIn, dto.values.mapValues { it.value.orEmpty() },
+            dto.attribution?.notice.orEmpty())
     }
 
     /** A picture a lookup found, from its own site, as a JPEG the way a picture is saved; null when it isn't one. */

@@ -111,6 +111,10 @@ class FieldLookupTest {
         // A UPC may be an EAN's start; a DOI has no set length: both wait for the field to be left
         assertFalse(FieldCodes.isComplete("music", "036000291452"))
         assertFalse(FieldCodes.isComplete("papers", "10.1000/xyz123"))
+        // Movies: a disc's barcode is looked up at once, a typed title when the field is left
+        assertTrue(FieldCodes.isComplete("movies", "0883929039159"))
+        assertFalse(FieldCodes.isComplete("movies", "The Matrix"))
+        assertEquals("The Matrix (1999)", FieldCodes.clean("movies", "  The Matrix (1999) "))
     }
 
     // ------------------------------------------------------------------ the field's setting

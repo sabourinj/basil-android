@@ -1,9 +1,11 @@
 package com.basil.grocyscanner.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -20,14 +22,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.basil.grocyscanner.R
 
 /**
  * Work Basil bundles that isn't a code library: data, sounds and fonts. Libraries are credited
  * apart, in Open source licenses, which the AboutLibraries plugin builds from the dependencies.
  * Basil Web keeps the same list (settings.js, ATTRIBUTIONS).
  */
-data class Attribution(val what: String, val who: String, val license: String, val url: String?)
+data class Attribution(val what: String, val who: String, val license: String, val url: String?, val logo: Int? = null)
+
+const val TMDB_URL = "https://www.themoviedb.org"
 
 val ATTRIBUTIONS = listOf(
     // Where Basil came from: the 2010 original, and grocy, which brought it back
@@ -40,6 +46,14 @@ val ATTRIBUTIONS = listOf(
     // res/font; the licence text is in assets/licenses
     Attribution("Plus Jakarta Sans", "Tokotype", "SIL Open Font License", "https://github.com/tokotype/PlusJakartaSans"),
     Attribution("JetBrains Mono", "JetBrains", "SIL Open Font License", "https://github.com/JetBrains/JetBrainsMono"),
+    // Basil Server's movies lookup, when its admin saved a TMDB key (TMDB's terms ask for this notice in About)
+    Attribution(
+        "Movie data",
+        "With a TMDB key on your server: this product uses the TMDB API but is not endorsed or certified by TMDB",
+        "TMDB",
+        TMDB_URL,
+        R.drawable.tmdb_logo,
+    ),
 )
 
 /** Settings › About › Attributions: each one with a link opens its source. */
@@ -68,6 +82,8 @@ fun AttributionsDialog(onDismiss: () -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        // A logo the source asks for (TMDB's), smaller than Basil's own
+                        a.logo?.let { Image(painterResource(it), contentDescription = a.license, modifier = Modifier.padding(start = 12.dp).height(12.dp)) }
                         if (a.url != null) Icon(
                             Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = "Open",
@@ -80,4 +96,24 @@ fun AttributionsDialog(onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
+}
+
+/**
+ * TMDB's logo and notice under a field it filled (Basil Server's movies lookup), as TMDB's terms ask
+ * where its data is used. Tapping it opens TMDB's site.
+ */
+@Composable
+fun TmdbCredit(notice: String) {
+    val uri = LocalUriHandler.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { runCatching { uri.openUri(TMDB_URL) } }
+            .padding(top = 4.dp, bottom = 8.dp)
+            .testTag("tmdb_credit"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(painterResource(R.drawable.tmdb_logo), contentDescription = "TMDB", modifier = Modifier.padding(end = 8.dp).height(10.dp))
+        Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
