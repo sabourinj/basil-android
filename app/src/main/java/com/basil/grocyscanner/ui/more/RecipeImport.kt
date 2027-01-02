@@ -50,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.basil.grocyscanner.domain.model.RecipeImport
 import com.basil.grocyscanner.ui.components.rememberBasilMessage
@@ -205,18 +204,30 @@ fun AddRecipeDialog(
     )
 }
 
-/** What a recipe import is doing now ("Gemini is reading the recipe…"), under the juggling chef; it can't be closed. */
+/** The same words as meal ideas' wait */
+const val IMPORT_WAIT = "This takes a while.\nIf you leave, Basil will notify you when ready."
+
+/**
+ * What a recipe import is doing now ("Gemini is reading the recipe…"), under the juggling chef. Closing it
+ * ([onLeave]) leaves the import going, as meal ideas do: Basil says when it's done.
+ */
 @Composable
-fun RecipeImportProgress(message: String) {
+fun RecipeImportProgress(message: String, onLeave: () -> Unit) {
     AlertDialog(
-        onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        onDismissRequest = onLeave,
         title = { Text("Importing a recipe", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 ChefJuggle(color = MaterialTheme.colorScheme.onSurface, cutout = AlertDialogDefaults.containerColor)
                 Spacer(Modifier.height(10.dp))
                 Text(message, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    IMPORT_WAIT,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
         },
         confirmButton = {},
