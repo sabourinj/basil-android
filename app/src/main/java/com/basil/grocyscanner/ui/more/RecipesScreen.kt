@@ -344,6 +344,8 @@ fun RecipeSheet(
     onStopSharing: () -> Unit = {},
     onCloseShare: () -> Unit = {},
     onLinkCopied: () -> Unit = {},
+    // Text-only ingredients linked or removed, and counts' words (recipe_text_ingredients); null without Edit on Recipes
+    edits: RecipeIngredientEdits? = null,
 ) {
     val recipe = state.open ?: return
     var planning by remember { mutableStateOf(false) }
@@ -480,14 +482,22 @@ fun RecipeSheet(
             when {
                 state.ingredientsError != null -> Text(state.ingredientsError, color = MaterialTheme.colorScheme.error)
                 ingredients == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                ingredients.all.isEmpty() -> Text(
+                ingredients.isEmpty -> Text(
                     "No ingredients yet. Add them in Basil Web, and Basil checks them against your stock.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> ingredients.groups.forEach { (group, rows) ->
-                    group?.let { Text(it, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp)) }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { rows.forEach { IngredientRow(it, enabled = !state.isBusy, onAmountCheck = onAmountCheck) } }
+                else -> {
+                    ingredients.groups.forEach { (group, rows) ->
+                        group?.let { Text(it, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp)) }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rows.forEach { IngredientRow(it, enabled = !state.isBusy, onAmountCheck = onAmountCheck, onCountLabel = edits?.countLabel) }
+                        }
+                    }
+                    // Those linked to no product, after the rest
+                    if (ingredients.text.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ingredients.text.forEach { TextIngredientRow(it, enabled = !state.isBusy, edits = edits) }
+                    }
                 }
             }
             recipe.costs?.let { costs ->
@@ -699,7 +709,15 @@ private fun ServingsStepper(recipe: Recipe, enabled: Boolean, onServings: (Int) 
 }
 
 @Composable
-private fun IngredientRow(ingredient: RecipeIngredient, enabled: Boolean = true, onAmountCheck: ((Int, Boolean) -> Unit)? = { _, _ -> }) {
+private fun IngredientRow(
+    ingredient: RecipeIngredient,
+    enabled: Boolean = true,
+    onAmountCheck: ((Int, Boolean) -> Unit)? = { _, _ -> },
+    // A count that reads with its words ("6 chicken nuggets") can pick the one it goes with; null can't
+    onCountLabel: ((Int, String) -> Unit)? = null,
+) {
+    var labelling by remember { mutableStateOf(false) }
+    val canLabel = onCountLabel != null && ingredient.countChips.isNotEmpty()
     val (icon, tint) = when {
         ingredient.inStock -> Icons.Default.Check to MaterialTheme.colorScheme.secondary
         ingredient.onList -> Icons.Default.ShoppingCart to AmberContent
@@ -719,9 +737,21 @@ private fun IngredientRow(ingredient: RecipeIngredient, enabled: Boolean = true,
                 color = if (ingredient.inStock) MaterialTheme.colorScheme.onSurfaceVariant else tint,
             )
         }
-        Text(ingredient.amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        if (canLabel) {
+            TextButton(onClick = { labelling = true }, enabled = enabled, modifier = Modifier.testTag("count_label")) {
+                Text(ingredient.amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            Text(ingredient.amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        }
     }
     ingredient.check?.let { AmountCheckCard(it, enabled, onAmountCheck) }
+    if (labelling && onCountLabel != null) {
+        CountLabelDialog(ingredient, onPick = { label ->
+            labelling = false
+            if (label != ingredient.amount) onCountLabel(ingredient.id, label)
+        }, onDismiss = { labelling = false })
+    }
 }
 
 /** Basil Server's question about an amount that looks like the wrong unit, with its fix, as on Basil Web. */

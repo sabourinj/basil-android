@@ -227,6 +227,8 @@ data class RecipeIdeaOutcome(
     val pictureSaved: Boolean,
     // Pantry staples no product matched, left out of the recipe
     val leftOut: List<String> = emptyList(),
+    // Ingredients no product matched, kept as text-only (an import, with recipe_text_ingredients)
+    val notLinked: List<String> = emptyList(),
 )
 
 /** What made it into Grocy when a meal idea was planned. */

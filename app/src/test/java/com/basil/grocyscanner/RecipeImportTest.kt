@@ -1,8 +1,14 @@
 package com.basil.grocyscanner
 
+import com.basil.grocyscanner.domain.model.ImportProduct
 import com.basil.grocyscanner.domain.model.MealIngredient
+import com.basil.grocyscanner.domain.model.PluItem
 import com.basil.grocyscanner.domain.model.RecipeImport
+import com.basil.grocyscanner.domain.model.RecipePhoto
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,8 +68,88 @@ class RecipeImportTest {
 
     @Test
     fun promptListsProductsAndShape() {
-        val prompt = RecipeImport.buildPrompt(listOf("Bananas", "Flour"))
-        assertTrue(prompt.contains("Bananas"))
+        val prompt = RecipeImport.buildPrompt(listOf(ImportProduct("Bananas", false), ImportProduct("Eggs", true)), listOf("Apples", "Peppers"))
+        assertTrue(prompt.contains("\nBananas\n"))
+        assertTrue(prompt.contains("\nEggs (generic)\n"))
+        assertTrue(prompt.contains("Apples, Peppers"))
         assertTrue(prompt.contains("stock_item"))
+        assertTrue(prompt.contains("\"photo\""))
+        assertTrue(prompt.contains("Produce names:\nApples, Peppers\n"))
+        // None to list says so, as on Basil Web
+        assertTrue(RecipeImport.buildPrompt(emptyList()).contains("The household's products:\n(none)\n\nProduce names:\n(none)\n"))
+        assertFalse(prompt.contains("(none)"))
+    }
+
+    @Test
+    fun genericProductsAreParentsOrKeepNoStock() {
+        val listed = RecipeImport.products(
+            listOf(
+                RecipeImport.ProductRow(1, "Eggs", active = true, parentId = null, noOwnStock = false),
+                RecipeImport.ProductRow(2, "Large Brown Eggs", active = true, parentId = 1, noOwnStock = false),
+                RecipeImport.ProductRow(3, "Water", active = true, parentId = null, noOwnStock = true),
+                RecipeImport.ProductRow(4, "Old Flour", active = false, parentId = null, noOwnStock = false),
+                // A parent only an inactive product points at isn't generic
+                RecipeImport.ProductRow(5, "Milk", active = true, parentId = null, noOwnStock = false),
+                RecipeImport.ProductRow(6, "Old Milk", active = false, parentId = 5, noOwnStock = false),
+                // Basil's Parent Product mark, with no brands yet
+                RecipeImport.ProductRow(7, "Cheese", active = true, parentId = null, noOwnStock = false, isParent = true),
+            ),
+        )
+        assertEquals(
+            listOf(ImportProduct("Cheese", true), ImportProduct("Eggs", true), ImportProduct("Large Brown Eggs", false), ImportProduct("Milk", false), ImportProduct("Water", true)),
+            listed,
+        )
+    }
+
+    @Test
+    fun stockItemLosesTheGenericMark() {
+        val read = RecipeImport.parse(
+            """{"found": true, "title": "Eggs", "ingredients": [{"amount": 2, "unit": "", "name": "eggs", "stock_item": "Eggs (generic)", "from": "stock"}], "steps": ["Boil."]}""",
+        )
+        assertEquals("Eggs", read.ingredients.single().stockItem)
+    }
+
+    @Test
+    fun readsThePhotosPlace() {
+        val read = RecipeImport.parse(
+            """{"found": true, "title": "Pie", "steps": ["Bake."], "photo": {"found": true, "page": 1, "box": [100, 200, 600, 900]}}""",
+        )
+        assertEquals(RecipePhoto(page = 1, top = 100, left = 200, bottom = 600, right = 900), read.photo)
+        // Not found, an empty box or one the wrong way round: no photo
+        listOf(
+            """"photo": {"found": false, "page": 0, "box": [0, 0, 0, 0]}""",
+            """"photo": {"found": true, "page": 0, "box": [0, 0, 0, 0]}""",
+            """"photo": {"found": true, "page": 0, "box": [500, 0, 100, 1000]}""",
+            """"photo": {"found": true, "page": 0, "box": [0, 0, 1000]}""",
+            """"photo": {"found": true, "page": -1, "box": [0, 0, 1000, 1000]}""",
+        ).forEach { photo ->
+            assertNull(photo, RecipeImport.parse("""{"found": true, "title": "Pie", "steps": ["Bake."], $photo}""").photo)
+        }
+        // Out of range, clamped
+        val wide = RecipeImport.parse("""{"found": true, "title": "Pie", "steps": ["Bake."], "photo": {"found": true, "page": 0, "box": [-5, 0, 1200, 1000]}}""")
+        assertEquals(RecipePhoto(0, 0, 0, 1000, 1000), wide.photo)
+    }
+
+    @Test
+    fun cropsThePhotoInPixels() {
+        // The top half's right two thirds of a 3000 × 2000 picture
+        val box = RecipePhoto(page = 0, top = 0, left = 333, bottom = 500, right = 1000).crop(3000, 2000)!!
+        assertArrayEquals(intArrayOf(999, 0, 3000, 1000), box)
+        // Rounding out, never past the edges
+        assertArrayEquals(intArrayOf(0, 0, 1001, 1001), RecipePhoto(0, 0, 0, 1000, 1000).crop(1001, 1001))
+        // A sliver, or a tiny picture, is no photo
+        assertNull(RecipePhoto(0, 0, 0, 50, 1000).crop(2000, 2000))
+        assertNull(RecipePhoto(0, 0, 0, 1000, 1000).crop(50, 50))
+        assertNull(RecipePhoto(0, 0, 0, 1000, 1000).crop(0, 100))
+    }
+
+    @Test
+    fun produceNamesOnceEach() {
+        val items = listOf(
+            PluItem("4011", "Fruits", "BANANAS", "Yellow", "", ""),
+            PluItem("4237", "Fruits", "BANANAS", "Red", "", ""),
+            PluItem("4088", "Vegetables", "PEPPERS (CAPSICUMS)", "Red", "", ""),
+        )
+        assertEquals(listOf("Bananas", "Peppers"), RecipeImport.produceNames(items))
     }
 }

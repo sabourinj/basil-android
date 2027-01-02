@@ -1188,6 +1188,18 @@ fun BasilShell(
             onSaveSteps = { steps -> recipes.openId?.let { viewModel.more.saveSteps(it, steps) } },
             onDismiss = viewModel.more::closeRecipe,
             onAmountCheck = if (recipesEdit) viewModel.more::settleAmountCheck else null,
+            // Linking or removing an ingredient linked to no product, and a count's word (Basil Server's recipe_text_ingredients)
+            edits = if (recipesEdit && features.recipeTextIngredients) {
+                com.basil.grocyscanner.ui.more.RecipeIngredientEdits(
+                    products = recipes.productChoices,
+                    loadProducts = viewModel.more::loadProductChoices,
+                    link = viewModel.more::linkTextIngredient,
+                    remove = viewModel.more::removeTextIngredient,
+                    countLabel = viewModel.more::setCountLabel,
+                )
+            } else {
+                null
+            },
         )
     }
 

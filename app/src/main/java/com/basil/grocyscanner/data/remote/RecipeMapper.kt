@@ -56,6 +56,8 @@ object RecipeMapper {
         conversions: List<GrocyUnitConversionDto>,
         // Basil Server's amount checks, by ingredient row
         checks: Map<Int, AmountCheck> = emptyMap(),
+        // Rows that only check one unit is in stock (recipes_pos' only_check_single_unit_in_stock), where read
+        singleUnit: Set<Int> = emptySet(),
     ): RecipeIngredients {
         val productsById = products.associateBy { it.id }
         val unitsById = units.associateBy { it.id }
@@ -90,6 +92,7 @@ object RecipeMapper {
                 onList = !inStock && row.needFulfilledWithShoppingList == 1,
                 status = status,
                 check = checks[row.id],
+                singleUnit = row.id in singleUnit,
             )
         }
         return RecipeIngredients.of(ingredients)

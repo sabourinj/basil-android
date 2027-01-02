@@ -96,6 +96,7 @@ import coil.compose.AsyncImage
 import kotlin.math.roundToInt
 import com.basil.grocyscanner.domain.model.Recipe
 import com.basil.grocyscanner.domain.model.RecipeIngredients
+import com.basil.grocyscanner.domain.model.TextIngredient
 import com.basil.grocyscanner.ui.theme.BasilAccent
 import com.basil.grocyscanner.ui.theme.BasilBackground
 import com.basil.grocyscanner.ui.theme.BasilHeader
@@ -269,7 +270,7 @@ private fun CookingPages(
                         modifier = Modifier.testTag("cooking_position"),
                     )
                 }
-                if (ingredients != null && ingredients.all.isNotEmpty()) {
+                if (ingredients != null && !ingredients.isEmpty) {
                     OutlinedButton(
                         onClick = { showIngredients = true },
                         modifier = Modifier.testTag("cooking_ingredients"),
@@ -490,45 +491,60 @@ private fun IngredientsPanel(
                     Text(it, color = BasilAccent, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp, top = 8.dp))
                 }
                 rows.forEach { ingredient ->
-                    val done = ingredient.id in ticked
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onTick(ingredient.id) }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(if (done) BasilAccent else BasilInk.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (done) Icon(Icons.Default.Check, contentDescription = "Ticked off", tint = BasilOnAccent, modifier = Modifier.size(18.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                ingredient.name,
-                                color = if (done) BasilInk.copy(alpha = 0.5f) else BasilInk,
-                                style = MaterialTheme.typography.titleMedium,
-                                textDecoration = if (done) TextDecoration.LineThrough else null,
-                            )
-                            ingredient.note?.let {
-                                Text(it, color = BasilInk.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        Text(
-                            ingredient.amount,
-                            color = if (done) BasilInk.copy(alpha = 0.5f) else BasilAccent,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    TickRow(ingredient.name, ingredient.note, ingredient.amount, done = ingredient.id in ticked) { onTick(ingredient.id) }
                 }
             }
+            // Those linked to no product, after the rest; ticked by a key of their own, below any row's id
+            ingredients.text.forEachIndexed { i, ingredient ->
+                val key = -1 - i
+                TickRow(
+                    ingredient.name,
+                    listOfNotNull(ingredient.note?.takeIf { it.isNotBlank() }, TextIngredient.NOT_LINKED).joinToString(" · "),
+                    ingredient.amount,
+                    done = key in ticked,
+                ) { onTick(key) }
+            }
         }
+    }
+}
+
+// One ingredient to tick off as it goes in
+@Composable
+private fun TickRow(name: String, note: String?, amount: String, done: Boolean, onTick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onTick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(if (done) BasilAccent else BasilInk.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (done) Icon(Icons.Default.Check, contentDescription = "Ticked off", tint = BasilOnAccent, modifier = Modifier.size(18.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                name,
+                color = if (done) BasilInk.copy(alpha = 0.5f) else BasilInk,
+                style = MaterialTheme.typography.titleMedium,
+                textDecoration = if (done) TextDecoration.LineThrough else null,
+            )
+            note?.let {
+                Text(it, color = BasilInk.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Text(
+            amount,
+            color = if (done) BasilInk.copy(alpha = 0.5f) else BasilAccent,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }

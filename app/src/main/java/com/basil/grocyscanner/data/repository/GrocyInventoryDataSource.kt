@@ -2408,7 +2408,7 @@ class GrocyInventoryDataSource(
      * product for one to buy that none matches; a pantry staple none matches is left out), its
      * steps, and [picture] as the recipe's picture.
      */
-    suspend fun createRecipeFromIdea(idea: MealSuggestion, servings: Int, picture: ByteArray?): Result<RecipeIdeaOutcome> {
+    suspend fun createRecipeFromIdea(idea: MealSuggestion, servings: Int, picture: ByteArray?, createProducts: Boolean = true): Result<RecipeIdeaOutcome> {
         return try {
             val settings = settingsStore.getCurrentSettings()
             val api = createConfiguredClient(settings)
@@ -2421,6 +2421,8 @@ class GrocyInventoryDataSource(
                         ingredients = idea.ingredients.map {
                             BasilIdeaIngredientDto(name = it.name, amount = it.amount, unit = it.unit, stockItem = it.stockItem, from = it.from, note = it.note)
                         },
+                        // An import (recipe_text_ingredients) makes no products: what none matches is kept as text
+                        createProducts = if (createProducts) null else false,
                     ),
                 )
                 val recipeId = made.createdObjectId.takeIf { it > 0 } ?: throw IllegalStateException("Basil Server made no recipe")
@@ -2442,6 +2444,7 @@ class GrocyInventoryDataSource(
                     newProducts = made.ingredients.filter { it.created }.mapNotNull { it.productName ?: it.name.takeIf { n -> n.isNotBlank() } },
                     pictureSaved = pictureSaved,
                     leftOut = made.ingredients.filter { it.skipped }.map { it.name }.filter { it.isNotBlank() },
+                    notLinked = made.ingredients.filter { it.text }.map { it.name }.filter { it.isNotBlank() },
                 )
             }
             Result.success(outcome)

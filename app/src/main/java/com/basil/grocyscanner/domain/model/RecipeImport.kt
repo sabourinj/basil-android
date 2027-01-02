@@ -17,14 +17,44 @@ data class ImportedRecipe(
     val servings: Int,
     val ingredients: List<MealIngredient>,
     val steps: List<String>,
+    // Where the photo of the finished dish is in what was sent, if Gemini saw one
+    val photo: RecipePhoto? = null,
 )
 
 /**
+ * The photo of the dish Gemini saw on [page] (the attachment's index, from 0), inside [box]: its edges as
+ * Gemini gives them, top, left, bottom and right, each from 0 to 1000 across the image. The app cuts it from the
+ * user's own picture; nothing is drawn.
+ */
+data class RecipePhoto(val page: Int, val top: Int, val left: Int, val bottom: Int, val right: Int) {
+    /**
+     * The photo in pixels of an image [width] × [height]: left, top, right and bottom, or null when it's
+     * too small to be a picture of the recipe (under an eighth of either side, or 64 pixels).
+     */
+    fun crop(width: Int, height: Int): IntArray? {
+        if (width <= 0 || height <= 0) return null
+        val x0 = (left * width / 1000.0).toInt().coerceIn(0, width)
+        val x1 = Math.ceil(right * width / 1000.0).toInt().coerceIn(0, width)
+        val y0 = (top * height / 1000.0).toInt().coerceIn(0, height)
+        val y1 = Math.ceil(bottom * height / 1000.0).toInt().coerceIn(0, height)
+        val w = x1 - x0
+        val h = y1 - y0
+        if (w < 64 || h < 64 || w < width / 8 || h < height / 8) return null
+        return intArrayOf(x0, y0, x1, y1)
+    }
+}
+
+/** One of the household's products as a recipe import lists it for Gemini: a generic one is marked. */
+data class ImportProduct(val name: String, val generic: Boolean)
+
+/**
  * A recipe from a photo or a file: Gemini reads it into the shape Basil Server's POST /api/basil/recipes
- * takes (as a saved meal idea is), and the server matches each ingredient to a product, or makes one
- * for what's missing. Basil Web's recipes.js asks Gemini the same, word for word: change both together.
+ * takes (as a saved meal idea is), and the server matches each ingredient to a product; with its
+ * recipe_text_ingredients, the rest are kept as text, linked to no product. Basil Web's recipes.js asks
+ * Gemini the same, word for word: change both together.
  */
 object RecipeImport {
+    const val GENERIC = " (generic)"
     // What Gemini is sent at most: Basil Server passes on 20 MB, and base64 makes a file a third bigger
     const val MAX_BYTES = 14 * 1024 * 1024
     const val MAX_PRODUCTS = 1000
@@ -34,8 +64,27 @@ object RecipeImport {
     // What Choose a file offers
     val FILE_TYPES = arrayOf("image/*", "application/pdf", "text/plain", "text/markdown", "text/html")
 
-    fun buildPrompt(products: List<String>): String {
-        val listed = products.take(MAX_PRODUCTS)
+    /**
+     * The household's active products for the prompt, by name, a generic one marked: one an active product has as
+     * its generic product (grocy's parent), or that keeps no stock of its own. [rows] are id, name, active,
+     * parent product id and no own stock.
+     */
+    fun products(rows: List<ProductRow>): List<ImportProduct> {
+        val generic = rows.filter { it.active }.mapNotNull { it.parentId }.toSet() + rows.filter { it.noOwnStock || it.isParent }.map { it.id }
+        return rows.filter { it.active && it.name.isNotBlank() }
+            .map { ImportProduct(it.name.trim(), it.id in generic) }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    // [isParent]: Basil's Parent Product mark (a column on Basil Server, a userfield on grocy)
+    data class ProductRow(val id: Int, val name: String, val active: Boolean, val parentId: Int?, val noOwnStock: Boolean, val isParent: Boolean = false)
+
+    /** The produce catalogue's kinds ("Apples", "Peppers"), once each, for the prompt. */
+    fun produceNames(items: List<PluItem>): List<String> =
+        items.map { it.commodityLabel.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+
+    fun buildPrompt(products: List<ImportProduct>, produce: List<String> = emptyList()): String {
+        val listed = products.take(MAX_PRODUCTS).map { if (it.generic) it.name + GENERIC else it.name }
         return (
             listOf(
                 "You are reading a recipe for Basil, a household's kitchen app, from what's attached: a photo of a cookbook page or a handwritten card, a screenshot, or a document.",
@@ -53,10 +102,18 @@ object RecipeImport {
                 "- \"amount\": a number: 0.5 for ½, 1.5 for 1 ½, 0.33 for ⅓. For a range (\"2-3\"), the smaller number. null when the line has no amount (\"salt to taste\", \"oil for frying\").",
                 "- \"unit\": for these units, one of g, kg, mg, ml, l, tsp, tbsp, cup, oz, lb, however the recipe writes them (\"tablespoons\" is tbsp, \"grams\" is g). Any other unit as one short singular word, as written (\"clove\", \"can\", \"pinch\", \"slice\", \"stick\", \"bunch\"). \"\" for a plain count (\"3 eggs\", \"2 onions\"). Keep the recipe's own unit: never convert one unit into another. When a line gives two (\"1 cup (240 ml)\"), use the first.",
                 "- \"note\": the rest of the line, short: preparation, size and anything else (\"finely chopped\", \"softened\", \"large\", \"optional\", \"plus more to serve\"), and a range or second unit you didn't use (\"2-3\", \"240 ml\"). \"\" when there's nothing.",
-                "- \"stock_item\": when the ingredient is plainly one of the household's products listed below, that product's name exactly as listed; otherwise \"\". Only the same food: \"Large Brown Eggs\" for eggs, but not \"Butter\" for margarine or \"Milk\" for buttermilk.",
+                "- \"stock_item\": when the ingredient is plainly one of the household's products listed below, that product's name exactly as listed, without \" (generic)\"; otherwise \"\". Only the same food: not \"Butter\" for margarine or \"Milk\" for buttermilk.",
+                "  A product marked \"(generic)\" stands for every brand and kind of that food. Whenever a generic product fits, give it rather than a brand or a particular kind: \"Eggs\" for eggs, not \"Large Brown Eggs\".",
+                "  Fresh produce goes by its plain name, as in the produce names below: \"Roma tomatoes\" are Tomatoes and \"Granny Smith apples\" are Apples, so a listed \"Tomatoes\" or \"Apples\" fits them.",
                 "- \"from\": \"stock\" when \"stock_item\" is set; otherwise \"staple\" for salt, pepper, cooking oil and water; otherwise \"buy\".",
                 "",
                 "\"steps\": the method, in order: one step for each numbered step or paragraph, worded as the recipe words it, without the numbers. Keep the amounts, times and temperatures in them. Leave out stories, tips, nutrition and serving suggestions that aren't part of making it.",
+                "",
+                "\"photo\": where a photo of the finished dish is printed in what's attached, to use as the recipe's picture. Only a photograph of the dish as made: never a drawing, a diagram, a photo of the ingredients or of a step, or a page of text.",
+                "- \"found\": true when there is such a photo; otherwise false.",
+                "- \"page\": which attachment it is in, counting from 0 in the order they are attached.",
+                "- \"box\": [ymin, xmin, ymax, xmax] around the photo alone, without its caption or the page around it, each from 0 to 1000 across that attachment's height and width.",
+                "When there is none, \"found\" is false, \"page\" is 0 and \"box\" is [0, 0, 0, 0].",
                 "",
                 "The household's products:",
             ) +
@@ -64,8 +121,11 @@ object RecipeImport {
                 (if (products.size > listed.size) listOf("(and ${products.size - listed.size} more)") else emptyList()) +
                 listOf(
                     "",
+                    "Produce names:",
+                    produce.joinToString(", ").ifEmpty { "(none)" },
+                    "",
                     "Answer only with JSON in exactly this shape:",
-                    "{\"found\": true, \"problem\": \"\", \"title\": \"the recipe's name\", \"servings\": 4, \"ingredients\": [{ \"amount\": 2, \"unit\": \"tbsp\", \"name\": \"olive oil\", \"note\": \"\", \"stock_item\": \"Olive Oil\", \"from\": \"stock\" }], \"steps\": [\"one step of the method\"]}",
+                    "{\"found\": true, \"problem\": \"\", \"title\": \"the recipe's name\", \"servings\": 4, \"ingredients\": [{ \"amount\": 2, \"unit\": \"tbsp\", \"name\": \"olive oil\", \"note\": \"\", \"stock_item\": \"Olive Oil\", \"from\": \"stock\" }], \"steps\": [\"one step of the method\"], \"photo\": { \"found\": true, \"page\": 0, \"box\": [120, 80, 560, 920] }}",
                 )
             ).joinToString("\n")
     }
@@ -81,7 +141,7 @@ object RecipeImport {
             if (nullable) put("nullable", true)
         }
         put("type", "OBJECT")
-        names("found", "problem", "title", "servings", "ingredients", "steps")
+        names("found", "problem", "title", "servings", "ingredients", "steps", "photo")
         putJsonObject("properties") {
             typed("found", "BOOLEAN")
             typed("problem", "STRING")
@@ -109,6 +169,18 @@ object RecipeImport {
                 put("type", "ARRAY")
                 putJsonObject("items") { put("type", "STRING") }
             }
+            putJsonObject("photo") {
+                put("type", "OBJECT")
+                names("found", "page", "box")
+                putJsonObject("properties") {
+                    typed("found", "BOOLEAN")
+                    typed("page", "INTEGER")
+                    putJsonObject("box") {
+                        put("type", "ARRAY")
+                        putJsonObject("items") { put("type", "NUMBER") }
+                    }
+                }
+            }
         }
     }
 
@@ -120,6 +192,14 @@ object RecipeImport {
         val servings: Double? = null,
         val ingredients: List<ReplyIngredient>? = null,
         val steps: List<String?>? = null,
+        val photo: ReplyPhoto? = null,
+    )
+
+    @Serializable
+    private class ReplyPhoto(
+        val found: Boolean? = null,
+        val page: Double? = null,
+        val box: List<Double?>? = null,
     )
 
     @Serializable
@@ -156,7 +236,8 @@ object RecipeImport {
                 amount = g.amount?.takeIf { it > 0 },
                 unit = g.unit?.trim().orEmpty(),
                 name = name,
-                stockItem = g.stockItem?.trim().orEmpty(),
+                // The product's name as listed, without the mark a generic one has there
+                stockItem = g.stockItem?.trim().orEmpty().removeSuffix(GENERIC.trim()).trim(),
                 from = g.from?.takeIf { it in FROM } ?: MealIngredient.FROM_BUY,
                 note = g.note?.trim().orEmpty(),
             )
@@ -168,7 +249,17 @@ object RecipeImport {
         }
         val servings = reply.servings?.let { Math.round(it).toInt() }?.takeIf { it in 1..100 } ?: 4
         val name = titleCase(reply.title?.trim().orEmpty()).ifEmpty { "Imported recipe" }
-        return ImportedRecipe(name = name, servings = servings, ingredients = ingredients, steps = steps)
+        return ImportedRecipe(name = name, servings = servings, ingredients = ingredients, steps = steps, photo = photoOf(reply.photo))
+    }
+
+    // The dish's photo as Gemini placed it: found, on an attachment, with a box that has some size
+    private fun photoOf(p: ReplyPhoto?): RecipePhoto? {
+        if (p?.found != true) return null
+        val page = p.page?.let { Math.round(it).toInt() }?.takeIf { it >= 0 } ?: return null
+        val box = p.box?.takeIf { it.size == 4 && it.all { n -> n != null } }?.map { Math.round(it!!).toInt().coerceIn(0, 1000) } ?: return null
+        val (top, left, bottom, right) = box
+        if (bottom <= top || right <= left) return null
+        return RecipePhoto(page, top, left, bottom, right)
     }
 
     // A title still in capitals, as a cookbook prints it, in title case

@@ -355,8 +355,8 @@ class InventoryRepository(
         aiGenerated: Boolean = false,
     ) = grocyDataSource.addMealPlanIdea(day, sectionId, title, instructions, picture, aiGenerated)
 
-    suspend fun createRecipeFromIdea(idea: com.basil.grocyscanner.domain.model.MealSuggestion, servings: Int, picture: ByteArray?) =
-        grocyDataSource.createRecipeFromIdea(idea, servings, picture)
+    suspend fun createRecipeFromIdea(idea: com.basil.grocyscanner.domain.model.MealSuggestion, servings: Int, picture: ByteArray?, createProducts: Boolean = true) =
+        grocyDataSource.createRecipeFromIdea(idea, servings, picture, createProducts)
 
     suspend fun addProductsToShoppingList(products: List<Pair<Int, Double>>, listId: Int = 1): Result<Int> =
         grocyDataSource.addProductsToShoppingList(products, listId)

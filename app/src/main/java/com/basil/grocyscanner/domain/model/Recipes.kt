@@ -65,11 +65,23 @@ data class RecipeIngredient(
     val status: String,
     // Its amount looks like the wrong unit
     val check: AmountCheck? = null,
-)
+    // Only checks one unit is in stock, and reads as [amount] says ("6 chicken nuggets"); known with recipe_text_ingredients
+    val singleUnit: Boolean = false,
+) {
+    /** The words its count can read with, as chips: "chicken", "nuggets", "chicken nuggets"; none when it isn't such a count. */
+    val countChips: List<String> get() = if (singleUnit) CountLabel.chips(amount) else emptyList()
+}
 
 /** A recipe's ingredients, grouped as the recipe groups them: ungrouped first, then by name. */
-data class RecipeIngredients(val groups: List<Pair<String?, List<RecipeIngredient>>>) {
+data class RecipeIngredients(
+    val groups: List<Pair<String?, List<RecipeIngredient>>>,
+    // Ingredients linked to no product (Basil Server's recipe_text_ingredients), shown after the rest, with no stock status
+    val text: List<TextIngredient> = emptyList(),
+) {
     val all: List<RecipeIngredient> get() = groups.flatMap { it.second }
+
+    /** Nothing to list: no ingredient, linked or not. */
+    val isEmpty: Boolean get() = all.isEmpty() && text.isEmpty()
 
     /** Ingredients neither in stock nor on the shopping list: what Missing to list would add. */
     val shortCount: Int get() = all.count { !it.inStock && !it.onList }
