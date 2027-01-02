@@ -856,7 +856,11 @@ private fun AddShoppingListItemSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    if (group.isOutOfStock) "Out of stock" else "${group.quantity} ${group.unit}".trim() + " in stock",
+                                    // The brand too: a search by brand finds it
+                                    listOfNotNull(
+                                        group.primary.brand?.takeIf { it.isNotBlank() },
+                                        if (group.isOutOfStock) "Out of stock" else "${group.quantity} ${group.unit}".trim() + " in stock",
+                                    ).joinToString(" \u00B7 "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

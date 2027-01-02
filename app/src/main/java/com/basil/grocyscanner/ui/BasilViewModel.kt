@@ -2,6 +2,7 @@ package com.basil.grocyscanner.ui
 
 import com.basil.grocyscanner.data.GeminiAccess
 import com.basil.grocyscanner.domain.model.ProductDueRules
+import com.basil.grocyscanner.domain.model.ProductSearch
 import com.basil.grocyscanner.domain.model.ShoppingListNote
 import com.basil.grocyscanner.data.local.UnknownBarcodeLookup
 import com.basil.grocyscanner.notifications.MealIdeasNotifier
@@ -361,15 +362,7 @@ class BasilViewModel(
         val visibleScopeItems = if (filters.showOutOfStock) allItems else allItems.filter { it.quantity > 0 }
         val itemLocationKey: (InventoryItem) -> String = { item -> item.locationId.orEmpty() }
 
-        val queryTrimmed = filters.query.trim().lowercase()
-        val matchesQuery: (InventoryItem) -> Boolean = { item ->
-            queryTrimmed.isBlank() ||
-                item.name.lowercase().contains(queryTrimmed) ||
-                item.effectiveCategoryName.lowercase().contains(queryTrimmed) ||
-                item.effectiveLocationName.lowercase().contains(queryTrimmed) ||
-                item.barcode?.lowercase()?.contains(queryTrimmed) == true ||
-                item.notes.lowercase().contains(queryTrimmed)
-        }
+        val matchesQuery: (InventoryItem) -> Boolean = { item -> ProductSearch.matches(item, filters.query) }
         // The product group picked on Stock: the location cards count only what's in it
         val pickedCategoryId = filters.selectedCategoryId?.takeIf { id ->
             id == UNGROUPED_CATEGORY_ID || id == LEFTOVERS_CATEGORY_ID || core.categories.isEmpty() || core.categories.any { it.id == id }

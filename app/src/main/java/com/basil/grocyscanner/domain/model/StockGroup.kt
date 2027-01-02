@@ -58,7 +58,8 @@ data class StockGroup(
             return of(items)
                 .mapNotNull { group ->
                     val rank = nameRank(group.primary.name, q)
-                        ?: 3.takeIf { group.rows.any { it.barcode?.startsWith(q) == true } }
+                        ?: 3.takeIf { group.primary.brand?.let { nameRank(it, q) } != null }
+                        ?: 4.takeIf { group.rows.any { it.barcode?.startsWith(q) == true } }
                         ?: return@mapNotNull null
                     rank to group
                 }
@@ -80,9 +81,13 @@ data class StockGroup(
                 .map { it.second }
         }
 
-        // 0 when [name] starts with [q], 1 when one of its words does, 2 when it's in there
-        private fun nameRank(name: String, q: String): Int? {
-            val at = name.indexOf(q, ignoreCase = true)
+        // 0 when [name] starts with [q], 1 when one of its words does, 2 when it's in there; both
+        // folded as Stock's search folds them (no case, accents or apostrophes)
+        private fun nameRank(rawName: String, rawQ: String): Int? {
+            val name = ProductSearch.fold(rawName)
+            val q = ProductSearch.fold(rawQ)
+            if (q.isEmpty()) return null
+            val at = name.indexOf(q)
             return when {
                 at == 0 -> 0
                 at > 0 && !name[at - 1].isLetterOrDigit() -> 1

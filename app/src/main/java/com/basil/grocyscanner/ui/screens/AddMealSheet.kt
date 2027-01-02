@@ -265,7 +265,10 @@ internal fun AddMealSheet(
                             items(productChoices, key = { "p_${it.productKey}" }) { group ->
                                 ChoiceRow(
                                     title = group.primary.name,
-                                    sub = if (!showStock) null else if (group.isOutOfStock) "Out of stock" else "${group.quantity} ${group.unit}".trim() + " in stock",
+                                    sub = listOfNotNull(
+                                        group.primary.brand?.takeIf { it.isNotBlank() },
+                                        if (!showStock) null else if (group.isOutOfStock) "Out of stock" else "${group.quantity} ${group.unit}".trim() + " in stock",
+                                    ).joinToString(" \u00B7 ").ifEmpty { null },
                                     imageUrl = group.primary.imageUrl,
                                     icon = StockIcons.Filled,
                                     selected = group.productKey == pickedId?.toString(),
