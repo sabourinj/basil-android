@@ -4,9 +4,10 @@ import android.content.SharedPreferences
 import com.basil.grocyscanner.data.remote.ActAs
 
 /**
- * How Basil reaches Gemini: with a key saved on this device, straight to Google, or through
- * Basil Server, which adds its own key (/api/basil/gemini). The server's way is there only when
- * the server lists "gemini" in /api/system/info for this user; grocy never does.
+ * How Basil reaches Gemini. On Basil Server, always through the server, which adds its own key
+ * (/api/basil/gemini), so the admin decides who uses it; a key saved on this device is ignored
+ * there. The server's way is there only when it lists "gemini" in /api/system/info for this user.
+ * On grocy, which has no such thing, with a key saved on this device, straight to Google.
  */
 sealed interface GeminiAccess {
     /** Where Gemini's v1beta API is, without a trailing slash. */
@@ -36,15 +37,19 @@ sealed interface GeminiAccess {
         const val PREF_ENABLED = "AI_ENABLED"
         // Set from /api/system/info each time Basil connects
         const val PREF_SERVER = "SERVER_GEMINI"
+        // Set with it: connected to Basil Server rather than grocy
+        const val PREF_BASIL_SERVER = "BASIL_SERVER"
         const val FEATURE = "gemini"
         // From Basil Server's /api/basil/me: false when an admin turned AI off for this user
         const val PREF_ALLOWED = "AI_ALLOWED"
 
-        /** This device's own key, else the server's, whether or not AI is switched on. */
+        /** Basil Server's key on Basil Server, else this device's own, whether or not AI is switched on. */
         fun available(prefs: SharedPreferences): GeminiAccess? {
             // Not allowed: no key works, this device's own included
             if (!prefs.getBoolean(PREF_ALLOWED, true)) return null
-            prefs.getString(PREF_OWN_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }?.let { return OwnKey(it) }
+            if (!prefs.getBoolean(PREF_BASIL_SERVER, false)) {
+                return prefs.getString(PREF_OWN_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }?.let { OwnKey(it) }
+            }
             if (!prefs.getBoolean(PREF_SERVER, false)) return null
             val url = prefs.getString("API_URL", null)?.takeIf { it.isNotBlank() } ?: return null
             val token = prefs.getString("API_TOKEN", null)?.takeIf { it.isNotBlank() } ?: return null

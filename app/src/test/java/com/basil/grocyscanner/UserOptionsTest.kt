@@ -29,6 +29,30 @@ class UserOptionsTest {
     }
 }
 
+/** On Basil Server the server's key wins; a key saved on the device only works on grocy. */
+class GeminiServerFirstTest {
+    private fun prefs(vararg extra: Pair<String, Any>) = MemoryPrefs(mapOf(
+        GeminiAccess.PREF_OWN_KEY to "AIzaOwnKey", GeminiAccess.PREF_ENABLED to true,
+        "API_URL" to "https://basil.example.com/api", "API_TOKEN" to "token", *extra,
+    ))
+
+    @Test
+    fun onGrocyTheDevicesKeyIsUsed() {
+        assertTrue(GeminiAccess.resolve(prefs()) is GeminiAccess.OwnKey)
+    }
+
+    @Test
+    fun onBasilServerItsKeyWinsOverTheDevices() {
+        val p = prefs(GeminiAccess.PREF_BASIL_SERVER to true, GeminiAccess.PREF_SERVER to true)
+        assertTrue(GeminiAccess.resolve(p) is GeminiAccess.Server)
+    }
+
+    @Test
+    fun onBasilServerWithoutAKeyTheDevicesIsNotUsed() {
+        assertNull(GeminiAccess.resolve(prefs(GeminiAccess.PREF_BASIL_SERVER to true)))
+    }
+}
+
 /** Just enough SharedPreferences for GeminiAccess. */
 private class MemoryPrefs(initial: Map<String, Any>) : SharedPreferences {
     val values = initial.toMutableMap()

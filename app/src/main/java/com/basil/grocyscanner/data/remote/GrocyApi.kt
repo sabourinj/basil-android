@@ -37,6 +37,9 @@ data class GrocySystemInfoDto(
     /** The server holds a Gemini key that this API key's user may use. */
     val serverGemini: Boolean get() = server?.features.orEmpty().contains("gemini")
 
+    /** Basil Server, rather than grocy: Gemini goes through it, never straight from this device. */
+    val basilServer: Boolean get() = server != null
+
     /** Products have a brand of their own (Basil Server); grocy has no such field. */
     val productBrand: Boolean get() = server?.features.orEmpty().contains("product_brand")
 

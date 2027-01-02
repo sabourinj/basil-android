@@ -235,6 +235,7 @@ class GrocyInventoryDataSource(
                             locations = locations,
                             isCleartextHttp = valid.isCleartextHttp,
                             serverGemini = info.serverGemini,
+                            basilServer = info.basilServer,
                         ),
                     )
                 }
