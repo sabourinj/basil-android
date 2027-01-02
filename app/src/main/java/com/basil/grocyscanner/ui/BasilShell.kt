@@ -724,7 +724,6 @@ fun BasilShell(
                                 onToggleDueSoonOnly = viewModel::toggleDueSoonOnly,
                                 onToggleShowOutOfStock = viewModel::toggleShowOutOfStock,
                                 onShowAllItems = viewModel::showAllItems,
-                                onStockViewChange = viewModel::setStockView,
                                 onOpenProduct = { group ->
                                     val productId = group.productKey.toIntOrNull()
                                     if (productId != null) {

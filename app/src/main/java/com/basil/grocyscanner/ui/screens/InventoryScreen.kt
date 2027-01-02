@@ -119,7 +119,6 @@ import com.basil.grocyscanner.domain.model.EntityView
 import com.basil.grocyscanner.domain.model.StockCards
 import com.basil.grocyscanner.domain.model.StockStatus
 import com.basil.grocyscanner.domain.model.StockTone
-import com.basil.grocyscanner.ui.more.EntityViewSwitcher
 import kotlinx.coroutines.launch
 
 @Composable
@@ -142,7 +141,6 @@ fun InventoryScreen(
     // Opens the camera to search by barcode; null on hardware scanner devices, where a scan searches
     onScanSearch: (() -> Unit)? = null,
     // List, Grid or Tiles, from the switcher beside the chips; Settings › Stock has it too
-    onStockViewChange: (EntityView) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -194,12 +192,11 @@ fun InventoryScreen(
             }
 
             item(key = "filters") {
-                // What's on hand or everything, low stock, and the locations; they scroll, and the
-                // view switcher stays put at the end, as beside a custom list's chips
+                // What's on hand or everything, low stock, and the locations; they scroll to the
+                // screen's edges. The view (List, Grid or Tiles) is picked in Settings, as a custom
+                // list's is, so it doesn't crowd the chips
                 Row(
-                    modifier = gap
-                        .bleedHorizontally(16.dp)
-                        .padding(end = 16.dp),
+                    modifier = gap.bleedHorizontally(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // The chips' 8dp of touch padding above and below is trimmed from the layout
@@ -209,7 +206,7 @@ fun InventoryScreen(
                             .weight(1f)
                             .trimVertically(8.dp)
                             .horizontalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 8.dp),
+                            .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         // Which stock the list shows: what's on hand, or everything Grocy knows
@@ -301,7 +298,6 @@ fun InventoryScreen(
                             )
                         }
                     }
-                    EntityViewSwitcher(view, onStockViewChange, tagPrefix = "stock_view")
                 }
             }
 
