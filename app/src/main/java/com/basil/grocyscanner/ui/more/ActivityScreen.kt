@@ -115,6 +115,9 @@ fun ActivityScreen(
     onRetry: () -> Unit,
     // To review's Share with Open Food Facts; null where the server has no OFF account
     off: OffShareActions? = null,
+    // To review's Delete: a product's warning, and deleting it; null hides it
+    deleteWarning: (suspend (com.basil.grocyscanner.domain.model.RecentProduct) -> String)? = null,
+    onDelete: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val iconOf: (String) -> ImageVector = { id -> iconForSource(id, sourceIcon) }
@@ -141,6 +144,8 @@ fun ActivityScreen(
             onRetry = onRetry,
             top = filters,
             off = off,
+            deleteWarning = deleteWarning,
+            onDelete = onDelete,
             modifier = modifier,
         )
         return

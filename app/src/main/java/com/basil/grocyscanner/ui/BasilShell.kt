@@ -940,6 +940,8 @@ fun BasilShell(
                                         onSaveFix = viewModel.more::saveRecentFix,
                                         onRetry = { viewModel.more.loadActivity() },
                                         off = if (features.offShare) viewModel.more.offShare else null,
+                                        deleteWarning = viewModel.more::recentDeleteWarning,
+                                        onDelete = viewModel.more::deleteRecent,
                                     )
                                 }
                                 MorePage.DASHBOARDS -> PullToRefresh(dashboard.isLoading, { viewModel.more.loadDashboard(announce = true) }) {

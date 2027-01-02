@@ -1065,7 +1065,7 @@ fun QuantityStepperBox(
  * Do Not Buy warning: Cancel is the easy way out, Delete is in the warning colour.
  */
 @Composable
-private fun DeleteProductPrompt(
+internal fun DeleteProductPrompt(
     productName: String,
     // What goes with it; null while it's being read, and Delete waits
     message: String?,

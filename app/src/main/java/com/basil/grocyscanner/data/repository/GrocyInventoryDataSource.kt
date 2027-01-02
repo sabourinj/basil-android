@@ -2014,25 +2014,7 @@ class GrocyInventoryDataSource(
      */
     suspend fun deleteImpact(productId: Int): DeleteImpact? = try {
         val api = createConfiguredClient(settingsStore.getCurrentSettings())
-        withContext(Dispatchers.IO) {
-            coroutineScope {
-                suspend fun rows(entity: String, vararg filters: String) =
-                    try { api.objectRows(entity, filters.toList()) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { emptyList() }
-                fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
-                val pos = async { rows("recipes_pos", "product_id=$productId") }
-                val recipes = async { rows("recipes", "type=normal") }
-                val purchases = async { rows("stock_log", "product_id=$productId", "transaction_type=purchase", "undone=0") }
-                val plan = async { rows("meal_plan", "product_id=$productId", "type=product") }
-                val shop = async { rows("shopping_list", "product_id=$productId") }
-                val used = pos.await().mapNotNull { it.text("recipe_id") }.toSet()
-                DeleteImpact(
-                    recipes = recipes.await().filter { it.text("id") in used }.mapNotNull { it.text("name") }.sortedBy { it.lowercase() },
-                    purchases = purchases.await().size,
-                    mealPlan = plan.await().size,
-                    shopping = shop.await().size,
-                )
-            }
-        }
+        withContext(Dispatchers.IO) { readDeleteImpact(api, productId) }
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Exception) {

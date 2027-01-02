@@ -27,4 +27,19 @@ class DeleteImpactTest {
             DeleteImpact(listOf("Chili"), shopping = 3).warning(),
         )
     }
+
+    @Test
+    fun toReview_startsWithWhatsInStock() {
+        assertEquals("2 gallons", DeleteImpact.stockText(2.0, "gallon", "gallons"))
+        assertEquals("1 gallon", DeleteImpact.stockText(1.0, "gallon", "gallons"))
+        assertEquals("1.5 Pack", DeleteImpact.stockText(1.5, "Pack", ""))
+        assertEquals("3", DeleteImpact.stockText(3.0, null, null))
+        assertEquals(null, DeleteImpact.stockText(0.0, "gallon", "gallons"))
+        assertEquals(
+            "Milk has 2 gallons in stock. This removes the product and all its stock. It also comes off the shopping list. It can't be undone.",
+            DeleteImpact(shopping = 1, stock = "2 gallons").warning("Milk"),
+        )
+        // None in stock: the plain warning
+        assertEquals(DeleteImpact.BASIC, DeleteImpact().warning("Milk"))
+    }
 }
