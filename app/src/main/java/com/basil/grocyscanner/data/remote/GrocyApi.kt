@@ -82,6 +82,8 @@ data class GrocySystemInfoDto(
     val recipeAmountChecks: Boolean get() = server?.features.orEmpty().contains("recipe_amount_checks")
     // Recipes people asked to have made, once each, until marked done on the plan (/basil/recipes/requests)
     val recipeRequests: Boolean get() = server?.features.orEmpty().contains("recipe_requests")
+    // A recipe can have a public link anyone can open without signing in (/basil/recipes/{id}/share)
+    val recipeShare: Boolean get() = server?.features.orEmpty().contains("recipe_share")
     // An admin may act as another user with the BASIL-ACT-AS header (ActAs)
     val actAs: Boolean get() = server?.features.orEmpty().contains(ActAs.FEATURE)
 
@@ -910,6 +912,15 @@ data class BasilRecipeRequestDto(
     val by: List<String> = emptyList(),
 )
 
+/** Basil Server's /api/basil/recipes/{id}/share: the recipe's public link, if it has one. */
+@Serializable
+data class BasilRecipeShareDto(
+    val shared: Boolean = false,
+    val token: String? = null,
+    val path: String? = null,
+    val url: String? = null,
+)
+
 /** Basil Server's /api/basil/activity: a page of what's happened across the household, newest first. */
 @Serializable
 data class ActivityDto(
@@ -1695,6 +1706,13 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
     /** Asks for [recipeId] to be made ([on]), once, or takes the caller's request back. -> its requests now */
     suspend fun setRecipeRequest(recipeId: Int, on: Boolean): BasilRecipeRequestDto =
         send(if (on) HttpMethod.Put else HttpMethod.Delete, "basil/recipes/$recipeId/request").orThrow().decode()
+
+    /** [recipeId]'s public link, if it has one. */
+    suspend fun getRecipeShare(recipeId: Int): BasilRecipeShareDto = get("basil/recipes/$recipeId/share")
+
+    /** Shares [recipeId] as a public link ([on]: the same link every time), or stops sharing it for good. */
+    suspend fun setRecipeShare(recipeId: Int, on: Boolean): BasilRecipeShareDto =
+        send(if (on) HttpMethod.Put else HttpMethod.Delete, "basil/recipes/$recipeId/share").orThrow().decode()
 
     suspend fun createRecipeFromIdea(body: BasilRecipeFromIdeaDto): BasilRecipeMadeDto =
         send(HttpMethod.Post, "basil/recipes", json(body)).orThrow().decode()

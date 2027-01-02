@@ -74,7 +74,19 @@ data class RecipesUiState(
     val planned: Map<Int, com.basil.grocyscanner.domain.model.PlannedRecipe> = emptyMap(),
     // A request being sent for this recipe: its button waits
     val requesting: Int? = null,
+    // Basil Server's recipe_share: a recipe can have a public link, and its card has Share
+    val shareOn: Boolean = false,
+    // The open recipe's link, once read (null until then, or without recipe_share)
+    val share: com.basil.grocyscanner.domain.model.RecipeShare? = null,
+    // Sharing or stopping: Share waits
+    val sharing: Boolean = false,
+    // The "is shared" dialog, with the link, Send, Copy link and Stop sharing
+    val shareOpen: Boolean = false,
+    // The address this device reaches the server at, for a link when the server has no Public address
+    val serverUrl: String = "",
 ) {
+    /** The open recipe's whole link, when it's shared and there's an address to give. */
+    val shareLink: String? get() = share?.link(serverUrl)
     val shown: List<Recipe> get() = RecipeList.filter(recipes, if (!requestsOn && filter == RecipeFilter.REQUESTED) RecipeFilter.ALL else filter, query, ingredientNames, requests)
     val open: Recipe? get() = openId?.let { id -> recipes.firstOrNull { it.id == id } }
     fun requestOf(id: Int): RecipeRequest? = requests.firstOrNull { it.recipeId == id }
@@ -643,11 +655,16 @@ class MoreController(
             val requests = if (requestsOn) async { source.recipeRequests().getOrNull() } else null
             val planOn = _features.value.mealPlan
             val planned = if (planOn) async { source.plannedRecipes(LocalDate.now()).getOrNull() } else null
+            val shareOn = _features.value.recipeShare
+            val serverUrl = source.serverUrl()
             source.recipes(_features.value.recipeAmountChecks)
                 .onSuccess { list ->
                     val asked = requests?.await()
                     val onPlan = if (planOn) planned?.await() else emptyMap()
-                    _recipes.update { it.copy(recipes = list, loaded = true, isLoading = false, requestsOn = requestsOn, requests = asked ?: it.requests, planned = onPlan ?: it.planned) }
+                    _recipes.update {
+                        it.copy(recipes = list, loaded = true, isLoading = false, requestsOn = requestsOn, requests = asked ?: it.requests, planned = onPlan ?: it.planned,
+                            shareOn = shareOn, serverUrl = serverUrl)
+                    }
                     if (announce) message("Recipes synced")
                 }
                 .onFailure { e -> _recipes.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the recipes.") } }
@@ -688,9 +705,74 @@ class MoreController(
     }
 
     fun openRecipe(id: Int) {
-        _recipes.update { it.copy(openId = id, ingredients = null, ingredientsError = null, steps = null, cooking = false, editingSteps = false) }
+        _recipes.update { it.copy(openId = id, ingredients = null, ingredientsError = null, steps = null, cooking = false, editingSteps = false, share = null, shareOpen = false) }
         loadIngredients(id)
         loadSteps(id)
+        loadShare(id)
+    }
+
+    // ------------------------------------------------------------------ sharing (Basil Server's recipe_share)
+
+    private fun loadShare(id: Int) {
+        if (!_recipes.value.shareOn) return
+        scope.launch {
+            source.recipeShare(id).onSuccess { s -> _recipes.update { if (it.openId == id) it.copy(share = s) else it } }
+        }
+    }
+
+    /**
+     * Share on a recipe's card, as on Basil Web: an unshared recipe gets its public link, and [send] opens the
+     * share sheet with it; a shared one (or one with no address to give) opens the dialog with the link, Send,
+     * Copy link and Stop sharing.
+     */
+    fun shareRecipe(id: Int, send: (name: String, link: String) -> Unit) {
+        val state = _recipes.value
+        if (state.sharing || state.openId != id) return
+        if (state.share?.shared == true) {
+            _recipes.update { it.copy(shareOpen = true) }
+            return
+        }
+        if (needsServer("Sharing a recipe")) return
+        _recipes.update { it.copy(sharing = true) }
+        scope.launch {
+            source.setRecipeShare(id, true)
+                .onSuccess { s ->
+                    _recipes.update { if (it.openId == id) it.copy(share = s, sharing = false) else it.copy(sharing = false) }
+                    val now = _recipes.value
+                    val link = s.link(now.serverUrl)
+                    val name = now.recipes.firstOrNull { it.id == id }?.name.orEmpty()
+                    if (link != null && now.openId == id) {
+                        message("Shared. Anyone with the link can see the recipe.")
+                        send(name, link)
+                    } else if (now.openId == id) _recipes.update { it.copy(shareOpen = true) }
+                }
+                .onFailure { e ->
+                    _recipes.update { it.copy(sharing = false) }
+                    message("Couldn't share it: ${e.message ?: "Error"}")
+                }
+        }
+    }
+
+    fun closeShare() = _recipes.update { it.copy(shareOpen = false) }
+
+    fun linkCopied() = message("Link copied")
+
+    /** Stop sharing: the link stops working for anyone who has it, and sharing again makes a new one. */
+    fun stopSharing(id: Int) {
+        if (_recipes.value.sharing) return
+        if (needsServer("Stopping sharing")) return
+        _recipes.update { it.copy(sharing = true, shareOpen = false) }
+        scope.launch {
+            source.setRecipeShare(id, false)
+                .onSuccess { s ->
+                    _recipes.update { if (it.openId == id) it.copy(share = s, sharing = false) else it.copy(sharing = false) }
+                    message("Stopped sharing: the link no longer works")
+                }
+                .onFailure { e ->
+                    _recipes.update { it.copy(sharing = false) }
+                    message("Couldn't stop sharing: ${e.message ?: "Error"}")
+                }
+        }
     }
 
     /**
@@ -714,7 +796,7 @@ class MoreController(
     }
 
     fun closeRecipe() = _recipes.update {
-        it.copy(openId = null, ingredients = null, ingredientsError = null, steps = null, cooking = false, editingSteps = false)
+        it.copy(openId = null, ingredients = null, ingredientsError = null, steps = null, cooking = false, editingSteps = false, share = null, shareOpen = false)
     }
 
     private fun loadSteps(id: Int) {

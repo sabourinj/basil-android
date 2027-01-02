@@ -129,6 +129,7 @@ class GrocyHouseholdSource(
             recipeSteps = info?.recipeSteps == true,
             recipeAmountChecks = info?.recipeAmountChecks == true,
             recipeRequests = info?.recipeRequests == true,
+            recipeShare = info?.recipeShare == true,
             dashboards = info?.dashboards == true,
             dashboardInsights = info?.dashboardInsights == true,
             chorePause = info?.chorePause == true,
@@ -209,6 +210,19 @@ class GrocyHouseholdSource(
     suspend fun setRecipeRequest(recipeId: Int, on: Boolean): Result<RecipeRequest> = call { api ->
         api.setRecipeRequest(recipeId, on).let { RecipeRequest(it.recipeId, it.count, it.mine, it.by) }
     }
+
+    /** [recipeId]'s public link, if it has one (Basil Server's recipe_share). */
+    suspend fun recipeShare(recipeId: Int): Result<com.basil.grocyscanner.domain.model.RecipeShare> = call { api ->
+        api.getRecipeShare(recipeId).toShare()
+    }
+
+    /** Shares [recipeId] as a public link ([on]), or stops sharing it: the link stops working for good. */
+    suspend fun setRecipeShare(recipeId: Int, on: Boolean): Result<com.basil.grocyscanner.domain.model.RecipeShare> = call { api ->
+        api.setRecipeShare(recipeId, on).toShare()
+    }
+
+    private fun com.basil.grocyscanner.data.remote.BasilRecipeShareDto.toShare() =
+        com.basil.grocyscanner.domain.model.RecipeShare(shared, token, path, url)
 
     /** A new recipe called [name], with nothing in it yet, as Basil Web's Add recipe makes one; its id. */
     suspend fun createRecipe(name: String): Result<Int> = call { api ->
