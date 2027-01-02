@@ -79,6 +79,21 @@ object RecipeImport {
     // [isParent]: Basil's Parent Product mark (a column on Basil Server, a userfield on grocy)
     data class ProductRow(val id: Int, val name: String, val active: Boolean, val parentId: Int?, val noOwnStock: Boolean, val isParent: Boolean = false)
 
+    /**
+     * Where the dish's [photo] is when it's in a PDF, for Basil Server's picture-from-pdf: the attachment, by its
+     * index in [types] (each attachment's MIME type, in the order sent), and the PDF's page, from 0. Gemini counts
+     * attachments, but given one PDF alone it may well count its pages, so there its number is the page; otherwise
+     * it names a PDF among the attachments, and the photo is taken from its first page. Null when it's no PDF's.
+     */
+    fun pdfPhoto(photo: RecipePhoto, types: List<String>): Pair<Int, Int>? {
+        fun pdf(i: Int) = types.getOrNull(i) == "application/pdf"
+        return when {
+            types.size == 1 && pdf(0) -> 0 to photo.page
+            pdf(photo.page) -> photo.page to 0
+            else -> null
+        }
+    }
+
     /** The produce catalogue's kinds ("Apples", "Peppers"), once each, for the prompt. */
     fun produceNames(items: List<PluItem>): List<String> =
         items.map { it.commodityLabel.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }

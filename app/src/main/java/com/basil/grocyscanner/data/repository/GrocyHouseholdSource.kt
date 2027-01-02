@@ -134,6 +134,7 @@ class GrocyHouseholdSource(
             recipeRequests = info?.recipeRequests == true,
             recipeShare = info?.recipeShare == true,
             recipeTextIngredients = info?.recipeTextIngredients == true,
+            recipePdfPicture = info?.recipePdfPicture == true,
             dashboards = info?.dashboards == true,
             dashboardInsights = info?.dashboardInsights == true,
             chorePause = info?.chorePause == true,
@@ -233,6 +234,12 @@ class GrocyHouseholdSource(
         }
         api.createObject("recipes_pos", JsonObject(row)).orThrow()
         saveText(api, recipeId, rest)
+    }
+
+    /** The largest photo on [pdf]'s [page] as [recipeId]'s picture (recipe_pdf_picture). */
+    suspend fun pictureFromPdf(recipeId: Int, page: Int, pdf: ByteArray): Result<Unit> = call { api ->
+        api.recipePictureFromPdf(recipeId, page, pdf)
+        Unit
     }
 
     /** Saves [recipeId]'s text-only ingredients as [list]: one removed, say. */

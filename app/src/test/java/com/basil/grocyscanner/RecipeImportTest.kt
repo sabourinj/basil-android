@@ -144,6 +144,19 @@ class RecipeImportTest {
     }
 
     @Test
+    fun aPhotoInAPdfIsItsPage() {
+        val pdf = "application/pdf"
+        // One PDF alone: Gemini's number is its page
+        assertEquals(0 to 2, RecipeImport.pdfPhoto(RecipePhoto(2, 0, 0, 500, 500), listOf(pdf)))
+        // A PDF among pictures: that attachment, its first page
+        assertEquals(1 to 0, RecipeImport.pdfPhoto(RecipePhoto(1, 0, 0, 500, 500), listOf("image/jpeg", pdf)))
+        // A picture, text, or an attachment that isn't there: not a PDF's
+        assertNull(RecipeImport.pdfPhoto(RecipePhoto(0, 0, 0, 500, 500), listOf("image/jpeg", pdf)))
+        assertNull(RecipeImport.pdfPhoto(RecipePhoto(0, 0, 0, 500, 500), listOf("")))
+        assertNull(RecipeImport.pdfPhoto(RecipePhoto(3, 0, 0, 500, 500), listOf("image/jpeg", pdf)))
+    }
+
+    @Test
     fun produceNamesOnceEach() {
         val items = listOf(
             PluItem("4011", "Fruits", "BANANAS", "Yellow", "", ""),

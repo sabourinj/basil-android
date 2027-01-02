@@ -87,6 +87,8 @@ data class GrocySystemInfoDto(
     // A recipe's ingredients linked to no product (/basil/recipes/{id}/text-ingredients); POST /basil/recipes
     // takes "create_products": false and keeps what no product matches as those
     val recipeTextIngredients: Boolean get() = server?.features.orEmpty().contains("recipe_text_ingredients")
+    // A recipe's picture from a PDF's page: the largest photo on it (POST /basil/recipes/{id}/picture-from-pdf)
+    val recipePdfPicture: Boolean get() = server?.features.orEmpty().contains("recipe_pdf_picture")
     // An admin may act as another user with the BASIL-ACT-AS header (ActAs)
     val actAs: Boolean get() = server?.features.orEmpty().contains(ActAs.FEATURE)
 
@@ -1117,6 +1119,10 @@ data class BasilTextIngredientDto(
     val note: String? = null,
 )
 
+/** Basil Server's POST /api/basil/recipes/{id}/picture-from-pdf: the recipe's picture now. */
+@Serializable
+data class BasilRecipePictureDto(@SerialName("picture_file_name") val pictureFileName: String? = null)
+
 @Serializable
 data class BasilTextIngredientsDto(val ingredients: List<BasilTextIngredientDto> = emptyList())
 
@@ -1691,6 +1697,19 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
 
     /** [recipeId]'s ingredients linked to no product (recipe_text_ingredients). */
     suspend fun getTextIngredients(recipeId: Int): BasilTextIngredientsDto = get("basil/recipes/$recipeId/text-ingredients")
+
+    /**
+     * The largest photo embedded in [pdf]'s [page] (from 0) becomes [recipeId]'s picture (recipe_pdf_picture); a 404
+     * when the page has none. A PDF can be big, so the wait is longer.
+     */
+    suspend fun recipePictureFromPdf(recipeId: Int, page: Int, pdf: ByteArray): BasilRecipePictureDto =
+        send(
+            HttpMethod.Post,
+            "basil/recipes/$recipeId/picture-from-pdf",
+            ByteArrayContent(pdf, ContentType.Application.Pdf),
+            query = listOf("page" to "$page"),
+            socketTimeoutMillis = 120_000,
+        ).orThrow().decode()
 
     /** Saves [recipeId]'s text-only ingredients: the whole list, in order. */
     suspend fun putTextIngredients(recipeId: Int, ingredients: List<BasilTextIngredientDto>): BasilTextIngredientsDto =
