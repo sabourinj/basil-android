@@ -70,6 +70,8 @@ data class RecipesUiState(
     // Basil Server's requests: people ask for recipes, and Requested lists them (requestsOn)
     val requestsOn: Boolean = false,
     val requests: List<RecipeRequest> = emptyList(),
+    // On plan: recipes on the meal plan from today on, with the first day each is on (empty with the meal plan off)
+    val planned: Map<Int, com.basil.grocyscanner.domain.model.PlannedRecipe> = emptyMap(),
     // A request being sent for this recipe: its button waits
     val requesting: Int? = null,
 ) {
@@ -632,10 +634,13 @@ class MoreController(
         recipesJob = scope.launch {
             val requestsOn = _features.value.recipeRequests
             val requests = if (requestsOn) async { source.recipeRequests().getOrNull() } else null
+            val planOn = _features.value.mealPlan
+            val planned = if (planOn) async { source.plannedRecipes(LocalDate.now()).getOrNull() } else null
             source.recipes(_features.value.recipeAmountChecks)
                 .onSuccess { list ->
                     val asked = requests?.await()
-                    _recipes.update { it.copy(recipes = list, loaded = true, isLoading = false, requestsOn = requestsOn, requests = asked ?: it.requests) }
+                    val onPlan = if (planOn) planned?.await() else emptyMap()
+                    _recipes.update { it.copy(recipes = list, loaded = true, isLoading = false, requestsOn = requestsOn, requests = asked ?: it.requests, planned = onPlan ?: it.planned) }
                     if (announce) message("Recipes synced")
                 }
                 .onFailure { e -> _recipes.update { it.copy(isLoading = false, error = e.message ?: "Couldn't load the recipes.") } }
@@ -808,6 +813,12 @@ class MoreController(
             source.planRecipe(id, day, sectionId, recipe.servings)
                 .onSuccess {
                     message("Planned ${recipe.name} for $whenText")
+                    // Its chip at once: the first day it's on from today
+                    if (day >= LocalDate.now()) _recipes.update { s ->
+                        val had = s.planned[id]
+                        if (had != null && had.day <= day) s
+                        else s.copy(planned = s.planned + (id to com.basil.grocyscanner.domain.model.PlannedRecipe(day, sectionId?.takeIf { it > 0 })))
+                    }
                     onPlanned()
                 }
                 .onFailure { e -> message("Couldn't plan ${recipe.name}: ${e.message}") }

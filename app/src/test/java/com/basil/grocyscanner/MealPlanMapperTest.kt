@@ -178,4 +178,26 @@ class MealPlanMapperTest {
         assertFalse(other.leftover)
         assertNull(other.imageUrl)
     }
+
+    @Test
+    fun `recipes on plan are those from today on, not done, at their first day`() {
+        val today = LocalDate.of(2027, 1, 1)
+        assertEquals(listOf("day>=2027-01-01"), MealPlanMapper.upcomingFilters(today))
+        val planned = MealPlanMapper.plannedRecipes(
+            listOf(
+                GrocyMealPlanEntryDto(id = 1, day = "2026-12-31", type = "recipe", recipeId = 10),
+                GrocyMealPlanEntryDto(id = 2, day = "2027-01-03", type = "recipe", recipeId = 11, sectionId = 2),
+                GrocyMealPlanEntryDto(id = 3, day = "2027-01-01 00:00:00", type = "recipe", recipeId = 11, sectionId = -1),
+                GrocyMealPlanEntryDto(id = 4, day = "2027-01-02", type = "recipe", recipeId = 12, done = 1),
+                GrocyMealPlanEntryDto(id = 5, day = "2027-01-02", type = "note", note = "Leftovers"),
+                GrocyMealPlanEntryDto(id = 6, day = "2027-01-02", type = "product", productId = 5),
+                GrocyMealPlanEntryDto(id = 7, day = "2027-01-05", type = "recipe", recipeId = 13, sectionId = 2),
+            ),
+            today,
+        )
+        assertEquals(setOf(11, 13), planned.keys)
+        assertEquals(today, planned.getValue(11).day)
+        assertNull(planned.getValue(11).sectionId)
+        assertEquals(2, planned.getValue(13).sectionId)
+    }
 }

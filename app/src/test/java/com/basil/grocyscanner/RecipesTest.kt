@@ -263,4 +263,17 @@ class RecipesTest {
         assertEquals(eggs, ingredients.all.first { it.id == 7 }.check)
         assertNull(ingredients.all.first { it.id == 10 }.check)
     }
+
+    @Test
+    fun `the plan's day reads as Basil Web says it`() {
+        val today = java.time.LocalDate.of(2027, 1, 1)
+        val en = java.util.Locale.US
+        fun text(days: Long, section: String? = null) =
+            RecipeList.planText(com.basil.grocyscanner.domain.model.PlannedRecipe(today.plusDays(days)), today, section, en)
+        assertEquals("today", text(0))
+        assertEquals("tomorrow dinner", text(1, "Dinner"))
+        assertEquals("Sunday", text(2, ""))
+        assertEquals("Thursday", text(6))
+        assertEquals("Fri, Jan 8", text(7, "Dinner"))
+    }
 }

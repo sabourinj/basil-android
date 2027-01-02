@@ -192,6 +192,11 @@ class GrocyHouseholdSource(
         Unit
     }
 
+    /** Recipes on the meal plan from [today] on, with the first day each is on: Recipes' On plan chips. */
+    suspend fun plannedRecipes(today: java.time.LocalDate): Result<Map<Int, com.basil.grocyscanner.domain.model.PlannedRecipe>> = call { api ->
+        com.basil.grocyscanner.data.remote.MealPlanMapper.plannedRecipes(api.getMealPlan(com.basil.grocyscanner.data.remote.MealPlanMapper.upcomingFilters(today)), today)
+    }
+
     /** Recipes people asked for, most wanted first (Basil Server's requests). */
     suspend fun recipeRequests(): Result<List<RecipeRequest>> = call { api ->
         api.getRecipeRequests().requests.map { RecipeRequest(it.recipeId, it.count, it.mine, it.by) }

@@ -100,6 +100,9 @@ data class RecipeRequest(val recipeId: Int, val count: Int, val mine: Boolean, v
     val label: String get() = if (count == 1) "1 request" else "$count requests"
 }
 
+/** A recipe's first time on the meal plan from today on, not yet marked done: its On plan chip. */
+data class PlannedRecipe(val day: java.time.LocalDate, val sectionId: Int? = null)
+
 enum class RecipeFilter(val label: String) {
     ALL("All"),
     // With Basil Server's requests: the recipes people asked for, most wanted first
@@ -150,6 +153,21 @@ object RecipeList {
 
     fun count(recipes: List<Recipe>, filter: RecipeFilter, requests: List<RecipeRequest> = emptyList()): Int =
         filter(recipes, filter, "", requests = requests).size
+
+    /**
+     * When [planned] is, as the recipe's sheet says it: "today", "tomorrow" or a weekday within the week, with
+     * [sectionName] ("tomorrow dinner"); a day further out by its date ("Sat, Jan 16").
+     */
+    fun planText(planned: PlannedRecipe, today: java.time.LocalDate, sectionName: String? = null, locale: java.util.Locale = java.util.Locale.getDefault()): String {
+        val days = java.time.temporal.ChronoUnit.DAYS.between(today, planned.day)
+        val day = when {
+            days == 0L -> "today"
+            days == 1L -> "tomorrow"
+            days in 2..6 -> planned.day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, locale)
+            else -> return java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", locale).format(planned.day)
+        }
+        return listOfNotNull(day, sectionName?.takeIf { it.isNotBlank() }?.lowercase()).joinToString(" ")
+    }
 
     fun servingsText(servings: Double): String {
         val n = if (servings % 1.0 == 0.0) servings.toLong().toString() else servings.toString()
