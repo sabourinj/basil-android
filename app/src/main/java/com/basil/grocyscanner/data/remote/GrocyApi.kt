@@ -1670,6 +1670,12 @@ class GrocyApi(baseUrl: String, private val apiKey: String, private val client: 
         return response.bodyAsBytes()
     }
 
+    /** A product's picture, at the size it was saved (grocy names a file by its base64 name). */
+    suspend fun productPicture(fileName: String): ByteArray = downloadPicture(
+        base + "files/productpictures/" + java.util.Base64.getEncoder().encodeToString(fileName.toByteArray(Charsets.UTF_8)) +
+            "?force_serve_as=picture",
+    )
+
     suspend fun getRecipes(): List<GrocyRecipeDto> = get("objects/recipes")
 
     suspend fun getRecipesFulfillment(): List<GrocyRecipeFulfillmentDto> = get("recipes/fulfillment")

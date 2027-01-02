@@ -525,6 +525,7 @@ class MoreController(
         override suspend fun preview(productId: Int) = source.offPreview(productId)
         override suspend fun send(productId: Int, send: com.basil.grocyscanner.domain.model.OffSend) = source.offSend(productId, send)
         override suspend fun decline(productId: Int, barcode: String) = source.offDecline(productId, barcode)
+        override suspend fun picture(fileName: String) = source.productPicture(fileName)
     }
 
     /**

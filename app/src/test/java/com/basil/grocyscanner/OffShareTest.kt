@@ -97,6 +97,16 @@ class OffShareTest {
     }
 
     @Test
+    fun `the product's picture is a front photo only when it's big enough for Open Food Facts`() {
+        assertTrue(OffShare.fitsOff(640, 160))
+        assertTrue(OffShare.fitsOff(160, 640))
+        assertTrue(OffShare.fitsOff(1600, 1200))
+        assertFalse(OffShare.fitsOff(639, 480))
+        assertFalse(OffShare.fitsOff(1600, 159))
+        assertFalse(OffShare.fitsOff(200, 200))
+    }
+
+    @Test
     fun `the body leaves out blank fields and sends photos as JPEG data URLs`() {
         val body = OffShare.body(OffSend("0044000032029", mapOf("brands" to " Nabisco ", "quantity" to ""), mapOf("front" to byteArrayOf(1, 2, 3)), true))
         assertEquals("0044000032029", body["barcode"]!!.jsonPrimitive.content)
