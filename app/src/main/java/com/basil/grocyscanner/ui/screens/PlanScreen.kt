@@ -536,31 +536,29 @@ fun PlanScreen(
                             item(key = "earlier_head") { PlanHeading("Earlier today") }
                             item(key = "earlier") { dayCard(PlanDay(today, tonight.earlier), false) }
                         }
-                        placed.firstOrNull { it.leftovers.isNotEmpty() }?.let { cards ->
-                            val sections = week.sections
-                            item(key = "leftovers_head") {
-                                PlanHeading("Leftovers to eat", sub = "for " + periodLabel(MealPeriod(cards.slot.date, cards.slot.section?.id), sections, today))
-                            }
-                            item(key = "leftovers") {
-                                LeftoversShelf(
-                                    leftovers = cards.leftovers,
-                                    today = today,
-                                    planned = plannedLeftovers,
-                                    onPlan = { placingLeftover = it to cards.slot },
-                                    onSave = onSaveLeftovers,
-                                )
-                            }
-                        }
-                        placed.firstOrNull { it.suggest }?.let { cards ->
-                            item(key = "meal_ideas") {
+                        // What to eat: leftovers still good for the next open meal, then ideas for the one after (or the
+                        // same one), in one card, as on Basil Web
+                        val loCards = placed.firstOrNull { it.leftovers.isNotEmpty() }
+                        val ideaCards = placed.firstOrNull { it.suggest }
+                        if (loCards != null || ideaCards != null) {
+                            item(key = "what_to_eat") {
                                 MealIdeasCard(
                                     aiAvailable = aiAvailable,
                                     isLoading = mealIdeas.isLoading,
-                                    onSuggest = { onSuggestMeals(cards.slot) },
-                                    cookable = if (onOpenRecipe != null) cookable else emptyList(),
+                                    onSuggest = { (ideaCards ?: loCards)?.let { onSuggestMeals(it.slot) } },
+                                    cookable = if (onOpenRecipe != null && ideaCards != null) cookable else emptyList(),
                                     requests = recipeRequests,
                                     onOpenRecipe = onOpenRecipe?.let { open -> { r -> open(r.id) } },
-                                    onPlanRecipe = if (canAdd) ({ r -> placingRecipe = r to cards.slot }) else null,
+                                    onPlanRecipe = if (canAdd && ideaCards != null) ({ r -> placingRecipe = r to ideaCards.slot }) else null,
+                                    leftovers = loCards?.let { cards ->
+                                        LeftoverLead(
+                                            items = cards.leftovers,
+                                            forMeal = periodLabel(MealPeriod(cards.slot.date, cards.slot.section?.id), week.sections, today),
+                                            today = today,
+                                            planned = plannedLeftovers,
+                                            onPlan = { placingLeftover = it to cards.slot },
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -958,7 +956,7 @@ private fun WeekSwitcher(
     }
 }
 
-/** A heading on Plan: "Dinner · now" with a green dot, or "Leftovers to eat" with who they're for. */
+/** A heading on Plan: "Dinner · now" with a green dot, or "Coming up". */
 @Composable
 private fun PlanHeading(text: String, now: Boolean = false, end: String? = null, sub: String? = null, first: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1556,100 +1554,6 @@ private fun EntryCard(
     }
 }
 
-/**
- * Cooked leftovers still good for the next open meal, soonest due first, as picture cards in a row
- * that scrolls sideways: Plan puts one in that meal. [onSave] adds a card to save more.
- */
-@Composable
-private fun LeftoversShelf(
-    leftovers: List<com.basil.grocyscanner.domain.model.InventoryItem>,
-    today: LocalDate,
-    // Product keys already sent to the plan, whose buttons stay off
-    planned: Set<String>,
-    onPlan: (com.basil.grocyscanner.domain.model.InventoryItem) -> Unit,
-    onSave: (() -> Unit)?,
-) {
-    val cardShape = RoundedCornerShape(18.dp)
-    val outline = MaterialTheme.colorScheme.outline
-    androidx.compose.foundation.lazy.LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().testTag("plan_leftovers"),
-    ) {
-        items(leftovers, key = { it.productKey }) { item ->
-            Card(
-                shape = cardShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, outline.copy(alpha = 0.35f)),
-                modifier = Modifier.width(ShelfCardWidth).height(ShelfCardHeight),
-            ) {
-                val fallback: @Composable () -> Unit = {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(96.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                ) {
-                    if (item.imageUrl != null) {
-                        SubcomposeAsyncImage(
-                            model = item.imageUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            loading = { fallback() },
-                            error = { fallback() },
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    } else {
-                        fallback()
-                    }
-                }
-                Column(modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp).weight(1f)) {
-                    Text(item.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    com.basil.grocyscanner.domain.model.Leftovers.dueDate(item)?.let { due ->
-                        Text(goodUntil(due, today), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    FilledTonalButton(
-                        onClick = { onPlan(item) },
-                        enabled = item.productKey !in planned,
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.height(36.dp).testTag("plan_leftover_${item.productKey}"),
-                    ) { Text("Plan") }
-                }
-            }
-        }
-        if (onSave != null) {
-            item(key = "save_leftovers") {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                    modifier = Modifier
-                        .width(ShelfCardWidth)
-                        .height(ShelfCardHeight)
-                        .clip(cardShape)
-                        .drawBehind {
-                            drawRoundRect(
-                                color = outline.copy(alpha = 0.6f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),
-                                style = Stroke(1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
-                            )
-                        }
-                        .clickable(onClick = onSave)
-                        .testTag("plan_shelf_save_leftovers"),
-                ) {
-                    Icon(Icons.Outlined.TakeoutDining, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-                    Text("Save leftovers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-private val ShelfCardWidth = 150.dp
-private val ShelfCardHeight = 212.dp
 
 // Done, move or delete: behind the three dots, so a tap on the card opens what it is
 @Composable
@@ -1872,7 +1776,7 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
     }
 }
 
-/** What an open meal on the plan shows: leftovers to eat, the meal ideas card, or both. */
+/** What an open meal on the plan offers in What to eat: leftovers, meal ideas, or both. */
 internal data class OpenMealCards(
     val slot: MealSlot,
     val leftovers: List<com.basil.grocyscanner.domain.model.InventoryItem>,
