@@ -36,6 +36,8 @@ data class GrocyConnectionTestResult(
     val isCleartextHttp: Boolean,
     // Basil Server holds a Gemini key this API key's user may use
     val serverGemini: Boolean = false,
+    // Basil Server rather than grocy: a key saved on this device isn't used
+    val basilServer: Boolean = false,
 )
 
 object GrocyMapper {

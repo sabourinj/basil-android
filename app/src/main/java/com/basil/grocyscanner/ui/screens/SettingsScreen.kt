@@ -175,8 +175,10 @@ class DeviceSettings(
     val onGeminiModelChange: (String) -> Unit,
     // A Gemini key is saved on this device, whether or not AI is switched on
     val hasGeminiKey: Boolean,
-    // Basil Server offers its own Gemini key, used when this device has none
+    // Basil Server offers its own Gemini key
     val serverGemini: Boolean = false,
+    // Basil Server rather than grocy: only the server's key is used, never this device's
+    val basilServer: Boolean = false,
     val onForgetGeminiKey: () -> Unit,
     val loadGeminiModels: suspend () -> List<GeminiModelOption>,
     val resetDurationSeconds: Int,
@@ -765,14 +767,16 @@ fun SettingsSheet(
                     title = "Gemini AI",
                     subtitle = if (!device.aiAllowed) {
                         "Turned off for your account by an admin on Basil Server"
-                    } else if (device.serverGemini && !device.hasGeminiKey) {
+                    } else if (device.basilServer && !device.serverGemini) {
+                        "Basil Server has no Gemini key. An admin adds one on the server's admin page"
+                    } else if (device.basilServer || (device.serverGemini && !device.hasGeminiKey)) {
                         "Names products, reads expiry dates and estimates prices, with Basil Server's key"
                     } else {
                         "Names products, reads expiry dates and estimates prices"
                     },
                     checked = device.isAiEnabled,
                     onCheckedChange = device.onToggleAi,
-                    enabled = device.aiAllowed,
+                    enabled = device.aiAllowed && (!device.basilServer || device.serverGemini),
                 )
             })
             if (device.isAiEnabled) {
@@ -790,7 +794,11 @@ fun SettingsSheet(
                     NavRow(
                         icon = Icons.Default.LinkOff,
                         title = "Remove Gemini key",
-                        subtitle = if (device.serverGemini) "Use Basil Server's key instead" else "Forget the API key saved on this device",
+                        subtitle = when {
+                            device.basilServer -> "Not used on Basil Server, which uses its own key"
+                            device.serverGemini -> "Use Basil Server's key instead"
+                            else -> "Forget the API key saved on this device"
+                        },
                         onClick = { confirmForgetGemini = true },
                         showChevron = false,
                         testTag = "settings_forget_gemini",

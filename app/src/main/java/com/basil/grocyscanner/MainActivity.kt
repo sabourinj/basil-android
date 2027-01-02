@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
     private var grocyKeyUser by mutableStateOf<String?>(null)
     // Basil Server holds a Gemini key this device may use: checked each time Basil connects
     private var serverGemini by mutableStateOf(false)
+    // Basil Server rather than grocy: Gemini only through the server's key
+    private var basilServer by mutableStateOf(false)
     // Set for this user by an admin on Basil Server (/api/basil/me): Scan only, which the device
     // can't turn off, and whether AI is allowed at all. Kept, so they hold offline too.
     private var userScanOnly by mutableStateOf(false)
@@ -277,6 +279,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
         val savedUrl = sharedPrefs.getString("API_URL", null)
         val savedToken = sharedPrefs.getString("API_TOKEN", null)
         serverGemini = sharedPrefs.getBoolean(GeminiAccess.PREF_SERVER, false)
+        basilServer = sharedPrefs.getBoolean(GeminiAccess.PREF_BASIL_SERVER, false)
         userScanOnly = sharedPrefs.getBoolean(USER_SCAN_ONLY, false)
         aiAllowed = sharedPrefs.getBoolean(GeminiAccess.PREF_ALLOWED, true)
 
@@ -521,7 +524,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                         (application as BasilApplication).inventoryRepository.testGrocyConnection(url, key)
                                             .onSuccess { result ->
                                                 serverGemini = result.serverGemini
-                                                sharedPrefs.edit { putBoolean(GeminiAccess.PREF_SERVER, result.serverGemini) }
+                                                basilServer = result.basilServer
+                                                sharedPrefs.edit {
+                                                    putBoolean(GeminiAccess.PREF_SERVER, result.serverGemini)
+                                                    putBoolean(GeminiAccess.PREF_BASIL_SERVER, result.basilServer)
+                                                }
                                                 // Setup's next sheet leaves out what an admin set for this user
                                                 runCatching { GrocyClientFactory.create(url, key).getSystemInfo() }
                                                     .onSuccess { loadUserOptions(url, key, it.userOptions, sharedPrefs) }
@@ -557,7 +564,8 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     // A scan from a built-in scanner during setup suggests a dedicated one
                                     defaultScanOnly = scanOnly || sawHardwareScan,
                                     scanOnlyLocked = userScanOnly,
-                                    aiAllowed = aiAllowed,
+                                    // Basil Server without a key: there's no Gemini to offer
+                                    aiAllowed = aiAllowed && (!basilServer || serverGemini),
                                 )
                             }
                         }
@@ -602,7 +610,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                     sharedPrefs.edit { putBoolean("AI_ENABLED", enabled) }
 
                                     // With no key of its own, Basil Server's will do; else ask for one
-                                    if (enabled && sharedPrefs.getString("GEMINI_KEY", null).isNullOrBlank() && !serverGemini) {
+                                    if (enabled && sharedPrefs.getString("GEMINI_KEY", null).isNullOrBlank() && !basilServer) {
                                         showGeminiSheet = true
                                     } else {
                                         initializeApi(
@@ -614,6 +622,7 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
                                 geminiModel = geminiModelState,
                                 hasGeminiKey = hasGeminiKey,
                                 serverGemini = serverGemini,
+                                basilServer = basilServer,
                                 onForgetGeminiKey = {
                                     // AI stays on where Basil Server's key can take over
                                     val keepAi = aiEnabledState && serverGemini
@@ -978,7 +987,11 @@ class MainActivity : ComponentActivity(), ScannerKeyHost {
             systemInfo
                 .onSuccess { info ->
                     serverGemini = info.serverGemini
-                    prefs.edit { putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini) }
+                    basilServer = info.basilServer
+                    prefs.edit {
+                        putBoolean(GeminiAccess.PREF_SERVER, info.serverGemini)
+                        putBoolean(GeminiAccess.PREF_BASIL_SERVER, info.basilServer)
+                    }
                     (application as BasilApplication).settingsStore.setUnknownBarcodeLookup(info.unknownBarcodeLookup)
                     (application as BasilApplication).settingsStore.setProductBrand(info.productBrand)
                     (application as BasilApplication).settingsStore.setDuplicateNames(info.duplicateNames)
